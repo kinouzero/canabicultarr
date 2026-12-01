@@ -20,3 +20,8 @@
  }
  .plant-detail .record-management-actions .record-action-label { display: none; }
 }
+@media (max-width: 360px) {
+ .plant-detail .record-actions,
+ .plant-detail .record-management-actions { column-gap: var(--space-1); }
+ .n-card.app-dialog .plant-detail .record-care-actions .n-button { padding-inline: var(--space-1-5); }
+}
