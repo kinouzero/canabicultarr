@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { toRef } from 'vue';
+import { pwaUpdate } from '../../pwa';
+import { useOfflineSync } from '../../lib/offline-sync';
 import { queryField, useCollectionQuery } from '../../lib/collection-query';
 import { locationIcons } from '../../lib/location';
 import CollectionPagination from '../../components/CollectionPagination.vue';
@@ -259,6 +261,8 @@ async function loadScope() {
 onMounted(() => { void initialize(); interval = setInterval(() => { if (!document.hidden && !loading.value && !batchOpen.value && !batchSelection.value.length && !waterTarget.value && !lifecycleTarget.value && !creatingPlant.value && !selectedPlantId.value && site.value) void load(); }, 60_000); });
 onUnmounted(() => { dashboardController?.abort(); sequence++; if (interval) clearInterval(interval); });
 
+const { available: updateAvailable, applying: updating, failed: updateFailed, apply: applyUpdate } = pwaUpdate;
+const { running: synchronizingOfflineChanges } = useOfflineSync();
 const selectionHeader = ref<HTMLElement | null>(null);
 </script>
 <template><PlantRegistry v-if="creatingPlant" detail-only initial-action="create" :can-manage="canManage" :initial-location="creationLocation" @close="closeCreation" @created="plantCreated" @access-lost="failure" />
@@ -266,6 +270,14 @@ const selectionHeader = ref<HTMLElement | null>(null);
  <section class="plant-home" data-testid="plant-home"><PlantLifecycleDialog v-if="lifecycleTarget" :plant-id="lifecycleTarget.id" :name="lifecycleTarget.name" :action="lifecycleTarget.action" @close="lifecycleTarget = null" @saved="lifecycleSaved" @access-lost="failure" />
   <PlantWateringDialog v-if="waterTarget" :plant-id="waterTarget.id" :name="waterTarget.name" @close="waterTarget = null" @saved="watered" @access-lost="failure" />
   <div class="home-heading"><div><p class="eyebrow">{{ t('plantHome.eyebrow') }}</p><PageTitle icon="home">{{ t('plantHome.title') }}</PageTitle><p class="home-description">{{ t('plantHome.description') }}</p></div></div>
+  <Message v-if="updateAvailable" type="info">
+   <div class="pwa-update-notice">
+    <span role="status">{{ t(updateFailed ? 'pwa.updateFailed' : 'pwa.updateAvailable') }}</span>
+    <Button size="small" type="primary" :loading="updating" :disabled="synchronizingOfflineChanges" @click="applyUpdate">
+     <template #icon><AppIcon name="refresh" /></template>{{ t('pwa.update') }}
+    </Button>
+   </div>
+  </Message>
   <div class="dashboard-toolbar"><div class="site-controls"><label class="site-selector" for="dashboard-site"><AppIcon :name="locationIcons.site" /><span class="site-label">{{ t('plantHome.site') }}</span><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty'), query: siteCatalog.query.value, onSearch: siteCatalog.search, pending: siteCatalog.loading.value || siteCatalog.failed.value, failed: siteCatalog.failed.value, more: siteCatalog.more.value && !siteCatalog.failed.value ? { label: siteCatalog.loading.value ? t('selectControl.loading') : t('selectControl.more'), load: siteCatalog.loadMore } : undefined }" id="dashboard-site" :aria-label="t('plantHome.chooseSite')" :value="site?.id ?? ''" :disabled="loadingSites || !siteCatalog.initialized.value" @change="choose(($event.target as HTMLSelectElement).value)"><option v-if="!siteOptions.length" value="">{{ t(loadingSites ? 'plantHome.loading' : noSites ? 'plantHome.noSites' : 'plantHome.chooseSite') }}</option><option v-for="option in siteOptions" :key="option.id" :value="option.id" :disabled="siteCatalog.loading.value || siteCatalog.failed.value || option.disabled">{{ option.name }}</option></select></label></div>
    <div ref="selectionHeader" class="page-actions dashboard-actions">
     <ListActionButton v-if="hasLocationChannels" class="dashboard-channels-toggle" :icon="channelsExpanded ? 'eye' : 'eyeOff'" :label="t(channelsExpanded ? 'plantHome.collapseChannels' : 'plantHome.expandChannels')" :aria-expanded="channelsExpanded" @click="toggleAllChannels" />
@@ -374,4 +386,11 @@ const selectionHeader = ref<HTMLElement | null>(null);
 .home-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 20rem; padding: var(--space-8); border: 1px dashed var(--theme-border, #cfdbca); border-radius: 1.2rem; text-align: center; background: var(--theme-surface, #fbfcf8); }.empty-symbol { display: grid; place-items: center; background: var(--theme-subtle, #edf3e7); border-radius: 1.5rem; width: 5rem; height: 5rem; color: var(--theme-muted, #91a77e); margin-bottom: var(--ui-content-gap); }.empty-symbol svg { width: 2.5rem; height: 2.5rem; }.home-empty h3 { font-size: 1.15rem; letter-spacing: -.03em; }.home-empty p { font-size: .8rem; color: var(--theme-muted, #63745e); max-width: 28rem; line-height: 1.8; }.loading-state { color: var(--theme-muted, #63745e); padding: var(--space-8) 0; }button:focus-visible { outline: 2px solid var(--theme-focus, #648752); outline-offset: -3px; }.refresh-button:disabled { opacity: .5; }h3, h4 { overflow-wrap: anywhere; }
 @media (max-width: 700px) { .dashboard-toolbar { gap: var(--space-2); }.site-controls { flex: 1 1 0; }.dashboard-actions { flex: 0 0 auto; flex-wrap: nowrap; }.home-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }.home-metrics p { justify-self: start; }.plant-image { height: 13rem; } }
 @media (prefers-reduced-motion: reduce) { .photo-plant { transition: none; }.photo-plant:hover { transform: none; } }
+.pwa-update-notice {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ justify-content: space-between;
+ gap: var(--ui-content-gap);
+}
 </style>

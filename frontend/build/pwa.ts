@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { offlineDraftRejections } from '../src/lib/offline-draft-rejections.ts';
 import en from '../src/locales/en/common.json' with { type: 'json' };
@@ -26,7 +28,8 @@ export function publicOfflineFallback(): Plugin {
   return {
     name: 'canabicultarr-public-offline',
     apply: 'build',
-    generateBundle() {
+    enforce: 'post',
+    generateBundle: { order: 'post', handler(_options, bundle) {
       const script = [new URL('../src/lib/offline-sites.js', import.meta.url), new URL('../pwa/offline-sites-view.js', import.meta.url)]
         .map(path => readFileSync(path, 'utf8')).join('\n');
       const scriptHash = 'sha256-' + createHash('sha256').update(script).digest('base64');
@@ -154,9 +157,19 @@ h1{font-size:1.5rem;margin-top:0}a{display:inline-block;background:#17372b;color
 </style></head><body><!-- canabicultarr-public-offline --><main><header>Canabicultarr</header>${sections}</main><script type="module">${script}</script></body></html>`;
       const template = readFileSync(new URL('../pwa/sw.js', import.meta.url), 'utf8').replace('__PUSH_MESSAGES__', JSON.stringify({ en: en.pushNotifications, fr: fr.pushNotifications }));
       const version = createHash('sha256').update(html).update(template).digest('hex').slice(0, 20);
+      const fingerprint = createHash('sha256');
+      for (const [name, output] of Object.entries(bundle).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+        fingerprint.update(name).update('\0').update(output.type === 'chunk' ? output.code : output.source);
+      }
+      const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
+      for (const name of readdirSync(publicDir, { encoding: 'utf8', recursive: true }).sort()) {
+        const path = join(publicDir, name);
+        if (statSync(path).isFile()) fingerprint.update(name).update('\0').update(readFileSync(path));
+      }
+      const build = fingerprint.digest('hex').slice(0, 20);
       const integrity = 'sha256-' + createHash('sha256').update(html).digest('base64');
       this.emitFile({ type: 'asset', fileName: 'offline.html', source: html });
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: template.replace('__OFFLINE_SCRIPT_HASH__', scriptHash).replace('__OFFLINE_VERSION__', version).replace('__OFFLINE_INTEGRITY__', integrity) });
-    },
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: template.replace('__APP_BUILD__', build).replace('__OFFLINE_SCRIPT_HASH__', scriptHash).replace('__OFFLINE_VERSION__', version).replace('__OFFLINE_INTEGRITY__', integrity) });
+    } },
   };
 }

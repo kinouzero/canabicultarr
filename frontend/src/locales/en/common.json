@@ -647,6 +647,9 @@
     "manage": "Measurement reports"
   },
   "pwa": {
+    "updateAvailable": "An app update is ready.",
+    "update": "Update app",
+    "updateFailed": "The update could not be applied. Check your connection and try again.",
     "install": "Install application",
     "closeHelp": "Close installation help",
     "installHelp": "Installation help",

@@ -647,6 +647,9 @@
     "manage": "Rapports de mesures"
   },
   "pwa": {
+    "updateAvailable": "Une mise à jour de l’application est prête.",
+    "update": "Mettre à jour",
+    "updateFailed": "La mise à jour a échoué. Vérifiez votre connexion et réessayez.",
     "install": "Installer l’application",
     "closeHelp": "Fermer l’aide à l’installation",
     "installHelp": "Aide à l’installation",

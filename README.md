@@ -74,6 +74,7 @@ The **[illustrated handbook](https://github.com/kinouzero/canabicultarr/wiki/Hom
 - Configure optional connections in the administrator UI or through environment variables. Environment-provided values lock the corresponding UI fields.
 - Use private local storage or an S3-compatible destination for uploads. Changing the default destination does not migrate existing files.
 - Back up PostgreSQL, uploaded files and the original application key together. See the [operations guide](https://github.com/kinouzero/canabicultarr/wiki/deployment).
+- When the server deploys a new app build, the PWA checks for it in the background. Use **Update app** on the dashboard to switch to it.
 - A paired PWA can save an encrypted copy of authorized sites, plant summaries and selected files. It can queue journal notes, planned plants, care actions and photos to send when the server is reachable. Device commands require a live connection.
 
 ## Architecture

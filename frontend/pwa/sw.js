@@ -1,3 +1,4 @@
+// Application build: __APP_BUILD__
 /* Only the build-generated public fallback may enter this worker's cache. */
 const CACHE_PREFIX = 'canabicultarr-public-offline-';
 const CACHE_NAME = CACHE_PREFIX + '__OFFLINE_VERSION__';
@@ -50,6 +51,7 @@ self.addEventListener('fetch', event => {
 
 const PUSH_MESSAGES = __PUSH_MESSAGES__;
 self.addEventListener('message', event => {
+  if (event.data?.type === 'canabicultarr.apply-update') event.waitUntil(self.skipWaiting());
   if (event.data?.type === 'canabicultarr.push-capabilities' && event.ports?.[0]) event.ports[0].postMessage({ pushVersion: 1 });
 });
 self.addEventListener('push', event => {
