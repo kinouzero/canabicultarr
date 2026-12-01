@@ -320,9 +320,10 @@ const selectionHeader = ref<HTMLElement | null>(null);
 <style scoped>
 .room-zone-pagination { display: flex; align-items: center; gap: var(--ui-control-gap); margin-inline-start: auto; flex-shrink: 0; font-size: .7rem; font-weight: 400; white-space: nowrap; }
 .room-heading > h3 { flex: 1; min-width: 0; }
-/* Nest the group headings without narrowing the horizontal plant galleries. */
+/* Align each zone’s channel section with its heading while keeping plant galleries full width. */
 .home-room > .home-zone { margin-top: var(--space-3); }
-.home-zone > .zone-heading { width: calc(100% - .85rem); margin-inline-start: var(--space-3); }
+.home-zone > .zone-heading,
+.home-zone > :deep(.location-readings) { width: auto; margin-inline-start: var(--space-3); }
 .home-zone > .zone-gallery { margin-top: var(--space-2); }
 .unassigned-heading { display: flex; align-items: center; gap: var(--space-1-5); margin: var(--space-3) var(--space-3) var(--space-2); color: var(--theme-muted); font-size: .75rem; font-weight: 550; }
 .unassigned-heading svg { width: .9rem; height: .9rem; flex-shrink: 0; }

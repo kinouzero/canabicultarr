@@ -154,6 +154,17 @@ test('room and zone tiles precede galleries, retain binary zero and open sensor 
  await expect(roomTiles).toContainText(/22[,.]5/);
  await expect(zoneTiles).toContainText('Zone switch');
  await expect(zoneTiles.locator('.reading-value').first()).toHaveText(/Off|Éteint/);
+ for (const width of [1280, 390]) {
+  await page.setViewportSize({ width, height: 900 });
+  for (const [location, tiles] of [[room, roomTiles], [zone, zoneTiles]]) {
+   const heading = await location.locator(':scope > summary').boundingBox();
+   const channels = await tiles.locator(':scope > summary').boundingBox();
+   expect(heading).not.toBeNull();
+   expect(channels).not.toBeNull();
+   expect(channels!.x).toBeCloseTo(heading!.x);
+   expect(channels!.width).toBeCloseTo(heading!.width);
+  }
+ }
  expect(await zoneTiles.evaluate(node => Boolean(node.compareDocumentPosition(node.parentElement!.querySelector('.zone-gallery')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
  await zone.locator(':scope > summary').click();
  await expect(zoneTiles).toHaveCount(0);
