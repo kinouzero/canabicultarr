@@ -19,7 +19,7 @@ function previewPdf() {
 const durations = { curing: 14, flowering: 56, flush: 14, germination: 7, growth: 21, hanging_drying: 7, rack_drying: 7, sowing: 3 };
 const recordLocations: FixtureLocationNode[] = [{ id: 'site-one', kind: 'site', name: 'Fictional Site', canSelect: true, children: [{ id: 'room-one', kind: 'room', name: 'Fictional Room', canSelect: true, children: [{ id: 'zone-one', kind: 'zone', name: 'Fictional Zone', canSelect: true, children: [] }] }] }];
 
-async function session(page: Page, canManage = true, rich = false, age: { day?: number | null; week?: number | null; phase?: string; nextAction?: string; notes?: string; photoUrl?: string; hasOwnPhoto?: boolean; measurements?: PlantMeasurement[]; summarySensorIds?: string[] | null; devices?: { id: string; name: string; status: string; category?: string; canActivate?: boolean }[] } & Partial<Pick<Plant, 'startedAt' | 'phaseStartedAt' | 'phaseDueAt' | 'container' | 'harvestWeightGrams'>> = {}, cardCount = 1, configuredStages = lifecycleStages, strainLineage = 'Fictional lineage') {
+async function session(page: Page, canManage = true, rich = false, age: { day?: number | null; week?: number | null; phase?: string; nextAction?: string; notes?: string; photoUrl?: string; hasOwnPhoto?: boolean; measurements?: PlantMeasurement[]; summarySensorIds?: string[] | null; devices?: { id: string; name: string; status: string; category?: string; canActivate?: boolean }[] } & Partial<Pick<Plant, 'startedAt' | 'phaseStartedAt' | 'phaseDueAt' | 'container' | 'harvestWeightGrams' | 'watering'>> = {}, cardCount = 1, configuredStages = lifecycleStages, strainLineage = 'Fictional lineage') {
  const preferences = uiPreferencesFixture('reader');
  const errors: string[] = []; const requests: string[] = []; const mutations: { path: string; input: Record<string, unknown> }[] = [];
  page.on('pageerror', error => errors.push(error.message));
@@ -2920,6 +2920,38 @@ test('plant summary tiles show known dates and container above its overview', as
  expect(errors).toEqual([]);
 });
 
+test('mobile plant details keep archiving and management actions on one row', async ({ page }) => {
+ await page.emulateMedia({ colorScheme: 'dark' });
+ await page.setViewportSize({ width: 390, height: 844 });
+ await session(page, true, false, {
+  phase: 'maturation', nextAction: 'archive', harvestWeightGrams: '50',
+  watering: { status: 'unavailable', last: null, nextWithProducts: null, flushStartsAt: null, flushDays: 14 },
+ });
+ await page.getByTestId('plant-card-plant-one').locator('.open-plant').click();
+ const actions = page.getByRole('dialog', { name: 'Fictional Plant', exact: true }).locator('.record-actions');
+ await expect(actions.getByRole('button', { name: 'Archiver — Fictional Plant' })).toBeVisible();
+ const buttons = actions.getByRole('button');
+ await expect(buttons).toHaveCount(4);
+ for (const width of [390, 320]) {
+  await page.setViewportSize({ width, height: 844 });
+  await expect.poll(() => buttons.evaluateAll(elements => {
+   const rectangles = elements.map(element => element.getBoundingClientRect());
+   const first = rectangles[0]!;
+   return rectangles.every((rectangle, index) => {
+    const previous = rectangles[index - 1];
+    return rectangle.height > 0 && Math.abs(rectangle.top - first.top) < 1 && (!previous || previous.right <= rectangle.left);
+   });
+  })).toBe(true);
+  if (process.env.PLANT_ACTIONS_REVIEW) await actions.screenshot({ path: test.info().outputPath(`plant-actions-${width}.png`) });
+ }
+ await expect(actions.getByRole('button', { name: 'QR code' })).toBeVisible();
+ await expect(actions.getByRole('button', { name: 'Modifier Fictional Plant' })).toBeVisible();
+ await expect(actions.getByRole('button', { name: 'Supprimer Fictional Plant' })).toBeVisible();
+ await page.setViewportSize({ width: 1280, height: 900 });
+ await expect(actions.getByText('Modifier', { exact: true })).toBeVisible();
+ await expect(actions.getByText('Supprimer', { exact: true })).toBeVisible();
+});
+
 test('plant summary omits unknown dates and maturation deadlines while preserving harvest weight', async ({ page }) => {
  const { errors } = await session(page, false, false, { phase: 'maturation', startedAt: null, phaseStartedAt: null, phaseDueAt: '2026-11-22T12:00:00Z', day: null, week: null, harvestWeightGrams: '125.5' });
  await page.getByTestId('plant-card-plant-one').locator('.open-plant').click();
@@ -3121,6 +3153,35 @@ test('device assignment trails navigate to exact location and plant records', as
  await expect(page).toHaveURL(/\/plants\?plant=plant-one/);
  await expect(page.getByRole('dialog', { name: 'Fictional Plant', exact: true })).toBeVisible();
  expect(mutations).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('long card titles truncate beside their arrows while keeping the open action accessible', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const { plants } = await session(page, true, false, {}, 3);
+ const siteName = 'Fictional site with a long name '.repeat(3).trim();
+ await page.route('**/api/v1/sites?*', route => route.fulfill({ json: {
+  data: [{ id: 'site-one', kind: 'site', name: siteName, parentId: null, childrenCount: 0, canSelect: true }],
+  meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+ } }));
+ for (const [module, name] of [
+  ['plants', plants[2]!.name.trim()],
+  ['catalog', `Fictional Strain 2 ${'Long name '.repeat(8).trim()}`],
+  ['locations', siteName],
+ ] as const) {
+  await openModule(page, module);
+  const open = page.getByRole('button', { name: `Ouvrir ${name}`, exact: true });
+  await expect(open).toBeVisible();
+  const title = page.locator('.record-card-title-text').and(page.getByText(name, { exact: true }));
+  await expect(title).toBeVisible();
+  await expect.poll(() => title.evaluate(element => {
+   const row = element.closest('.record-card-title-row')!;
+   const arrow = row.querySelector('svg')!.getBoundingClientRect();
+   const text = element.getBoundingClientRect();
+   return element.scrollWidth > element.clientWidth
+    && arrow.left >= text.right
+    && arrow.top < text.bottom && arrow.bottom > text.top;
+  })).toBe(true);
+ }
 });
 
 test('plant card location links remain independently clickable above the card opener', async ({ page }) => {

@@ -44,7 +44,7 @@ const quantity = (value: string) => new Intl.NumberFormat(locale.value, { maximu
     <StrainGeneticsTag class="photo-genetics" :classification="strain.classification" /><span class="photo-reference card-reference" :title="strain.id">#{{ strain.id.slice(0, 8) }}</span>
    </RecordCardMedia>
    <span class="plant-card-body">
-    <span class="plant-card-top"><span class="plant-name record-card-title">{{ strain.name }}</span><AppIcon name="arrow" /></span>
+    <span class="record-card-title-row"><span class="record-card-title record-card-title-text">{{ strain.name }}</span><AppIcon name="arrow" /></span>
     <span v-if="strain.lineage" :id="lineageId" class="plant-strain strain-lineage" :title="strain.lineage">{{ strain.lineage }}</span>
     <span v-if="strain.thc || strain.cbd" class="strain-card-facts"><span v-if="strain.thc">{{ t('catalog.thc') }} · {{ strain.thc }}</span><span v-if="strain.cbd">{{ t('catalog.cbd') }} · {{ strain.cbd }}</span></span>
     <span v-if="strain.theoreticalYield != null" class="card-watering"><strong><AppIcon name="scissors" /><span>{{ t('catalog.theoreticalYield') }}</span></strong><span>{{ t('catalog.yieldValue', { count: n(Number(strain.theoreticalYield), { maximumFractionDigits: 2 }) }) }}</span></span>
