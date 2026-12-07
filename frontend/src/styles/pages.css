@@ -95,8 +95,6 @@
 #workspace-content.workspace-pages .home-metrics strong { font-size: 1.25rem; }
 #workspace-content.workspace-pages .home-metrics p { margin: 0; font-size: .65rem; }
 #workspace-content.workspace-pages .metric-switch.selected { background: color-mix(in srgb, var(--theme-focus, #6d8752) 12%, var(--theme-surface, #fff)); border-color: var(--theme-focus, #6d8752); }
-#workspace-content.workspace-pages .home-room { margin-bottom: var(--space-3); }
-#workspace-content.workspace-pages .home-zone { margin-bottom: var(--space-3); }
 #workspace-content.workspace-pages .plant-photo-grid { gap: var(--space-3); }
 #workspace-content.workspace-pages .card-watering { margin-top: var(--space-3); padding-top: var(--space-3); }
 #workspace-content.workspace-pages .home-empty { min-height: 14rem; background: var(--theme-surface, white); border-radius: var(--app-radius); }

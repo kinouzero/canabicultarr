@@ -2,7 +2,7 @@
 .n-button.list-action-button,
 #workspace-content.workspace-pages .n-button.list-action-button,
 .n-card.app-dialog .n-button.list-action-button {
- width: 2.15rem; height: 2.15rem; min-width: 2.15rem; min-height: 2.15rem;
+ width: var(--list-action-size, 2.15rem); height: var(--list-action-size, 2.15rem); min-width: var(--list-action-size, 2.15rem); min-height: var(--list-action-size, 2.15rem);
  padding: 0; gap: 0; flex: 0 0 auto; border-radius: .55rem;
 }
 .n-button.list-action-button svg { width: 1rem; height: 1rem; flex-shrink: 0; }
@@ -12,7 +12,7 @@
 @media(max-width: 700px) {
  .n-button.list-action-button,
  #workspace-content.workspace-pages .n-button.list-action-button,
- .n-card.app-dialog .n-button.list-action-button { width: 2.5rem; height: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; }
+ .n-card.app-dialog .n-button.list-action-button { width: var(--list-action-size, 2.5rem); height: var(--list-action-size, 2.5rem); min-width: var(--list-action-size, 2.5rem); min-height: var(--list-action-size, 2.5rem); }
 }
 /* Share semantic colors between icon actions, record actions and confirmations. */
 [data-action-icon="water"] { --action-tone: var(--theme-action-water); }

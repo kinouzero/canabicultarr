@@ -90,17 +90,21 @@ function optionAttributes(option: SelectOption | SelectGroupOption) {
 const options = computed(() => readings.value.map(reading => ({ value: reading.sensorId, label: `${reading.device.name} · ${reading.sensorName}` })));
 </script>
 <template>
- <details v-if="readings.length" :open="channelsExpanded" class="location-readings" @toggle="rememberChannels">
-  <DisclosureSummary :level="3" icon="sensor">
-   <span>{{ t('plantHome.locationChannels') }}</span>
-   <small>{{ t('plantHome.tileCount', { count: visible.length, total }) }}</small>
-  </DisclosureSummary>
-  <div class="location-readings-toolbar">
-   <NButton v-if="readings.length < total" size="small" :loading="loading" @click="more"><template #icon><AppIcon name="expand" /></template>{{ t(failed ? 'actions.retry' : 'selectControl.more') }}</NButton>
-   <ListActionButton icon="settings" :label="t('plantHome.chooseTiles')" @click="open = true" />
-  </div>
-  <PlantReadings :context-key="contextKey" :readings="visible" tiles inline show-empty @access-lost="emit('accessLost', $event)" />
- </details>
+ <div v-if="readings.length" class="location-readings">
+  <ListActionButton class="location-readings-settings" icon="settings" :label="t('plantHome.chooseTiles')" aria-haspopup="dialog" @click="open = true" />
+  <details :open="channelsExpanded" @toggle="rememberChannels">
+   <DisclosureSummary :level="3" icon="sensor" class="location-readings-summary">
+    <span class="location-readings-title">{{ t('plantHome.locationChannels') }}</span>
+    <small>{{ t('plantHome.tileCount', { count: visible.length, total }) }}</small>
+   </DisclosureSummary>
+   <div class="location-readings-content">
+    <div v-if="readings.length < total" class="location-readings-toolbar">
+     <NButton size="small" :loading="loading" @click="more"><template #icon><AppIcon name="expand" /></template>{{ t(failed ? 'actions.retry' : 'selectControl.more') }}</NButton>
+    </div>
+    <PlantReadings :context-key="contextKey" :readings="visible" tiles inline show-empty @access-lost="emit('accessLost', $event)" />
+   </div>
+  </details>
+ </div>
  <FormDialog v-if="open" :visible="true" size="compact" icon="sensor" :title="t('plantHome.chooseTiles')" :close-label="t('actions.close')" @update:visible="open = $event">
   <p class="location-readings-help">{{ t('plantHome.tileSelectionHelp') }}</p>
   <label class="location-readings-label" :for="selectId">{{ t('plants.measurements.summaryChannels') }}</label>
@@ -125,8 +129,13 @@ const options = computed(() => readings.value.map(reading => ({ value: reading.s
  </FormDialog>
 </template>
 <style scoped>
-.location-readings { min-width: 0; margin: var(--space-3) 0; }
-.location-readings-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-2) 0; }
+.location-readings { --channel-header-size: 2.25rem; position: relative; min-width: 0; }
+.location-readings-settings { --list-action-size: var(--channel-header-size); position: absolute; inset-block-start: 0; inset-inline-start: 0; }
+.location-readings-summary { height: var(--channel-header-size); width: auto; margin-inline-start: calc(var(--channel-header-size) + var(--space-2)); }
+.location-readings-summary > .location-readings-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.location-readings-summary > small { flex-shrink: 0; white-space: nowrap; }
+.location-readings-content { display: grid; min-width: 0; gap: var(--ui-content-gap); padding-block-start: var(--ui-content-gap); }
+.location-readings-toolbar { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--ui-content-gap); }
 .location-readings-help { margin: 0 0 var(--space-3); color: var(--theme-muted); font-size: .8rem; }
 .location-readings-label { display: block; margin-bottom: var(--space-2); font-size: .78rem; }
 .location-readings-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-3); width: 100%; }

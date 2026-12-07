@@ -13,6 +13,8 @@
     "loadFailed": "Impossible de charger les canaux.",
     "noChannels": "Aucun canal de mesure sur ces matériels.",
     "title": "Mesures",
+    "disclosureTitle": "Canaux",
+    "availableCount": "{count} disponible | {count} disponibles",
     "controlFor": "Commander · {name}",
     "noReading": "Aucune mesure",
     "fresh": "Mesure récente",

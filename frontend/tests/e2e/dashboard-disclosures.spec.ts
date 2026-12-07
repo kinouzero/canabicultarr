@@ -154,16 +154,37 @@ test('room and zone tiles precede galleries, retain binary zero and open sensor 
  await expect(roomTiles).toContainText(/22[,.]5/);
  await expect(zoneTiles).toContainText('Zone switch');
  await expect(zoneTiles.locator('.reading-value').first()).toHaveText(/Off|Éteint/);
+ await expect(zone.locator('.zone-gallery .photo-plant').first()).toBeVisible();
  for (const width of [1280, 390]) {
   await page.setViewportSize({ width, height: 900 });
   for (const [location, tiles] of [[room, roomTiles], [zone, zoneTiles]]) {
    const heading = await location.locator(':scope > summary').boundingBox();
-   const channels = await tiles.locator(':scope > summary').boundingBox();
+   const settings = await tiles.getByRole('button', { name: 'Choisir les tuiles', exact: true }).boundingBox();
+   const channels = await tiles.locator('summary').boundingBox();
    expect(heading).not.toBeNull();
+   expect(settings).not.toBeNull();
    expect(channels).not.toBeNull();
-   expect(channels!.x).toBeCloseTo(heading!.x);
-   expect(channels!.width).toBeCloseTo(heading!.width);
+   expect(settings!.x).toBeCloseTo(heading!.x);
+   expect(channels!.x).toBeGreaterThan(settings!.x + settings!.width);
+   expect(channels!.x + channels!.width).toBeCloseTo(heading!.x + heading!.width);
+   expect(settings!.y).toBeCloseTo(channels!.y);
+   expect(settings!.height).toBeCloseTo(channels!.height);
   }
+  const gaps = await zone.evaluate(node => {
+   const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+   const heading = rect('.zone-heading');
+   const channels = rect('.location-readings-summary');
+   const tile = rect('.location-readings .plant-reading');
+   const card = rect('.zone-gallery .photo-plant');
+   const margin = parseFloat(getComputedStyle(node.querySelector('.location-readings')!).marginBlockStart);
+   return {
+    margin,
+    values: [channels.top - heading.bottom, tile.top - channels.bottom, card.top - tile.bottom,
+     node.nextElementSibling!.getBoundingClientRect().top - card.bottom],
+   };
+  });
+  expect(gaps.margin).toBeGreaterThan(0);
+  for (const gap of gaps.values) expect(gap).toBeCloseTo(gaps.margin, 0);
  }
  expect(await zoneTiles.evaluate(node => Boolean(node.compareDocumentPosition(node.parentElement!.querySelector('.zone-gallery')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
  await zone.locator(':scope > summary').click();
@@ -185,7 +206,7 @@ test('location channels collapse independently from the plant gallery and rememb
  const roomTiles = room.locator(':scope > .location-readings');
  const zone = room.locator('.home-zone').first();
  const zoneTiles = zone.locator(':scope > .location-readings');
- const summary = zoneTiles.locator(':scope > summary');
+ const summary = zoneTiles.locator('summary');
  const firstTile = zoneTiles.locator('.plant-reading').first();
  const gallery = zone.locator('.zone-gallery');
 
@@ -201,6 +222,15 @@ test('location channels collapse independently from the plant gallery and rememb
  await expect(summary).toBeVisible();
  await expect(firstTile).toBeHidden();
  await expect(gallery).toBeVisible();
+ const settings = zoneTiles.getByRole('button', { name: 'Choisir les tuiles', exact: true });
+ await settings.focus();
+ await page.keyboard.press('Enter');
+ const dialog = page.getByRole('dialog', { name: 'Choisir les tuiles', exact: true });
+ await expect(dialog).toBeVisible();
+ await expect(firstTile).toBeHidden();
+ await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
+ await expect(dialog).toHaveCount(0);
+ await expect(settings).toBeFocused();
  await summary.click();
  await expect(firstTile).toBeVisible();
  await expect(zoneTiles.getByRole('button', { name: 'Choisir les tuiles' })).toBeVisible();

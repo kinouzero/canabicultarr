@@ -54,8 +54,11 @@ function value(reading: PlantMeasurement): string {
 function timestamp(reading: PlantMeasurement): string { return reading.observedAt ? formatDateTime(reading.observedAt, locale.value) : t('plants.measurements.noReading'); }
 </script>
 <template>
- <component :is="inline ? 'div' : 'details'" v-remember-disclosure="`${contextKey}:readings`" v-bind="$attrs" :open="inline ? undefined : true" v-if="available.length" class="plant-readings" :class="{ compact, inline, tiles }" role="group" :aria-label="t('plants.measurements.title')">
-  <DisclosureSummary v-if="!inline" class="readings-heading"><span><AppIcon name="sensor" />{{ t('plants.measurements.title') }}</span></DisclosureSummary>
+ <component :is="inline ? 'div' : 'details'" v-remember-disclosure="`${contextKey}:readings`" v-bind="$attrs" :open="inline ? undefined : true" v-if="available.length" class="plant-readings" :class="{ compact, inline, tiles }" role="group" :aria-label="t(inline ? 'plants.measurements.title' : 'plants.measurements.disclosureTitle')">
+  <DisclosureSummary v-if="!inline" class="readings-heading" icon="sensor">
+   <span>{{ t('plants.measurements.disclosureTitle') }}</span>
+   <small>{{ t('plants.measurements.availableCount', available.length) }}</small>
+  </DisclosureSummary>
   <span :id="gridId" class="readings-grid" :tabindex="tiles ? 0 : undefined" :role="tiles ? 'region' : undefined" :aria-label="tiles ? t('plants.measurements.title') : undefined">
    <component :is="interactive(reading) ? 'button' : 'div'" :type="interactive(reading) ? 'button' : undefined" :disabled="reading.measurementType.nature === 'binary' && switchControls.get(reading.sensorId)?.busy" v-for="reading in visible" @click.stop="activateReading(reading)" :aria-label="actionLabel(reading)" :key="reading.sensorId" class="plant-reading" :class="{ muted: !reading.isEnabled || reading.isStale }" :title="`${actionLabel(reading)} · ${reading.device.name} · ${timestamp(reading)}`">
     <span class="reading-name">
@@ -90,7 +93,7 @@ function timestamp(reading: PlantMeasurement): string { return reading.observedA
 .inline .reading-value { font-size: .8rem; }
 .inline :is(.reading-date, .reading-state) { grid-column: 1 / -1; }
 .plant-readings.tiles { margin: 0; }
-.tiles .readings-grid { margin: 0; display: flex; flex-direction: row; align-items: stretch; gap: var(--space-3); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--theme-border) transparent; padding: var(--space-1) var(--space-0-5) var(--space-3); }
+.tiles .readings-grid { margin: 0; display: flex; flex-direction: row; align-items: stretch; gap: var(--ui-grid-gap); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--theme-border) transparent; padding-inline: var(--space-0-5); }
 .tiles .readings-grid:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 2px; }
 .tiles .plant-reading { flex: 0 0 min(13rem, 100%); width: min(13rem, 100%); max-width: 100%; scroll-snap-align: start; box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; padding: var(--space-3); border: 1px solid var(--theme-border); border-radius: .6rem; background: var(--theme-subtle); }
 .tiles .reading-value { font-size: 1.05rem; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }

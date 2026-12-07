@@ -13,6 +13,8 @@
     "loadFailed": "Channels could not be loaded.",
     "noChannels": "No measurement channels on this hardware.",
     "title": "Measurements",
+    "disclosureTitle": "Channels",
+    "availableCount": "{count} available",
     "controlFor": "Control · {name}",
     "noReading": "No reading",
     "fresh": "Recent reading",
