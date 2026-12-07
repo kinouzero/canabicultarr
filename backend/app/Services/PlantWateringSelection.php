@@ -39,14 +39,15 @@ class PlantWateringSelection
             })
             ->selectRaw('COALESCE(alert_zone.watering_alert_days, alert_room.watering_alert_days, alert_site.watering_alert_days, ?) AS alert_days', [$settings->watering_alert_days]);
 
-        // Each eligible sensor probes the existing (sensor_id, observed_at) index.
-        // The latest visible usable non-future sample wins; freshness and unit checks remain separate.
+        // Keep the visibility predicates outside the correlated lookup so older SQLite parsers
+        // can handle the location scopes. The latest visible sample still uses the sensor/time index.
+        $readings = Measurement::usable()->select('sensor_id', 'observed_at')->where('observed_at', '<=', $now)->toBase();
         $sensors = Sensor::select('sensors.id as sensor_id', 'sensors.asset_id', 'sensors.expected_interval_seconds')
             ->where('is_enabled', true)->where('expected_interval_seconds', '>', 0)
             ->whereHas('device', fn ($asset) => $asset->where('status', AssetStatus::Active))
             ->whereHas('measurementType', fn ($type) => $type->where('nature', 'substrate_moisture')->where('unit', '%'))
-            ->selectSub(Measurement::usable()->select('measurements.observed_at')->whereColumn('sensor_id', 'sensors.id')
-                ->where('observed_at', '<=', $now)->orderByDesc('observed_at')->limit(1), 'latest_observed_at');
+            ->selectSub($connection->table('visible_moisture_readings')->select('observed_at')
+                ->whereColumn('sensor_id', 'sensors.id')->orderByDesc('observed_at')->limit(1), 'latest_observed_at');
         $minimum = $connection->query()->fromSub($sensors, 'moisture_sensors')
             ->join('plant_device', 'plant_device.asset_id', '=', 'moisture_sensors.asset_id')
             ->join('measurements as moisture_reading', function ($join) {
@@ -80,8 +81,13 @@ class PlantWateringSelection
             'sqlite' => $this->sqliteMicroseconds('COALESCE(last_watered_at, started_at)').' + alert_days * 86400000000 <= ?',
         };
 
-        return $connection->query()->fromSub($candidates, 'watering_candidates')->select('watering_candidates.id')
+        $due = $connection->query()->fromSub($candidates, 'watering_candidates')->select('watering_candidates.id')
             ->whereRaw('COALESCE(moisture < CAST(? AS NUMERIC), '.$elapsed.')', [$settings->watering_moisture_threshold, $driver === 'sqlite' ? $microseconds : $now]);
+
+        return $connection->query()->select('watering_due.id')->fromRaw(
+            '(WITH visible_moisture_readings AS ('.$readings->toSql().') '.$due->toSql().') as watering_due',
+            [...$readings->getBindings(), ...$due->getBindings()],
+        );
     }
 
     private function sqliteMicroseconds(string $timestamp): string
