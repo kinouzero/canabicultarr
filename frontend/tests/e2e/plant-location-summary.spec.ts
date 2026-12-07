@@ -61,7 +61,10 @@ test('unnamed plants keep their editable name empty and open from current locati
  const cookie = (await page.context().cookies()).find(cookie => cookie.name === 'XSRF-TOKEN')!;
  const move = await page.request.patch(`/api/v1/plants/${plant.id}`, { headers: { 'X-XSRF-TOKEN': decodeURIComponent(cookie.value) }, data: { version: current.version, location: { type: 'site', id: fixture.other } } });
  expect(move.status()).toBe(200);
- await plants.getByRole('button', { name: 'Recharger', exact: true }).click(); await expect(plants).toContainText('Aucune plante de ce statut dans cet emplacement.'); await expect(plants).not.toContainText(label);
+ await page.keyboard.press('Escape'); await expect(site).toHaveCount(0);
+ await page.getByRole('button', { name: 'Photos et informations de Summary site', exact: true }).click();
+ await expect(status).toHaveValue('planned');
+ await expect(plants).toContainText('Aucune plante de ce statut dans cet emplacement.'); await expect(plants).not.toContainText(label);
  await plants.getByRole('button', { name: 'Réinitialiser les filtres', exact: true }).click(); await expect(table).toContainText('Active summary plant');
  expect(errors).toEqual([]);
 });
