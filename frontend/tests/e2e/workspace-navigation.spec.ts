@@ -1323,7 +1323,12 @@ test('contextual channel drafts protect their parent closure and in-flight saves
  await editor.getByRole('button', { name: /^(?:Enregistrer le canal|Créer)$/, exact: true }).click();
  try { await expect.poll(() => writing).toBe(true); await page.keyboard.press('Escape'); await expect(editor).toBeVisible(); await page.goBack(); await expect(page).toHaveURL(/\/hardware(?:\?asset=draft-device)?$/); let warned = false; page.once('dialog', async prompt => { warned = prompt.type() === 'beforeunload'; await prompt.dismiss(); }); await page.reload({ timeout: 1500 }).catch(() => null); expect(warned).toBe(true); }
  finally { release(); }
- await expect(editor).toHaveCount(0); await detail.getByRole('button', { name: 'Fermer la fiche matériel', exact: true }).click(); await expect(detail).toHaveCount(0); await openModule(page, 'home'); expect(writes).toHaveLength(1); expect(failures).toEqual([]);
+ await expect(editor).toHaveCount(0);
+ const success = page.getByRole('status').filter({ hasText: 'Canal créé.' });
+ await expect(success).toBeVisible();
+ await detail.getByRole('button', { name: 'Fermer la fiche matériel', exact: true }).click({ timeout: 3000 });
+ await expect(detail).toHaveCount(0); await expect(success).toBeVisible();
+ await openModule(page, 'home'); expect(writes).toHaveLength(1); expect(failures).toEqual([]);
 });
 
 test('measurement-type drafts preserve validation failures, prevent tab loss and keep in-use semantics locked', async ({ page }) => {
