@@ -69,6 +69,10 @@ test('rule editor actions wait for the active rule list request', async ({ page 
 test('alert drafts protect close and Back while unchanged and reverted forms close freely', async ({ page }) => {
  const { writes, errors } = await alerts(page); const alertsUrl = page.url();
  await edit(page); await page.keyboard.press('Escape'); await expect(editor(page)).toHaveCount(0); await expect(discard(page)).toHaveCount(0);
+ const editRule = page.getByRole('button', { name: 'Modifier Fictional moisture rule', exact: true });
+ await page.mouse.move(0, 0);
+ await editRule.hover();
+ await expect(page.getByRole('tooltip')).toHaveText('Modifier Fictional moisture rule');
  await edit(page); await (await revealTabbedControl(page.locator('#alert-rule-name'))).fill('Local draft');
  await editor(page).getByRole('button', { name: 'Annuler', exact: true }).click(); await expect(discard(page)).toBeVisible();
  await page.keyboard.press('Escape'); await expect(discard(page)).toHaveCount(0); await expect(page.locator('#alert-rule-name')).toHaveValue('Local draft');

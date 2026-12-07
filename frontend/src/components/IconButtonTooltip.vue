@@ -98,8 +98,15 @@ onUnmounted(() => { events?.abort(); hide(); });
 </script>
 
 <template>
- <NTooltip v-if="tooltip" :show="true" trigger="manual" :placement="tooltip.placement" :flip="false" :x="tooltip.x" :y="tooltip.y"
+ <NTooltip v-if="tooltip" :show="true" trigger="manual" :placement="tooltip.placement" :x="tooltip.x" :y="tooltip.y"
   :z-index="6500" :animated="false" :show-arrow="false" content-class="icon-button-tooltip">
   <span role="tooltip">{{ tooltip.label }}</span>
  </NTooltip>
 </template>
+
+<style>
+.n-popover__content.icon-button-tooltip {
+ max-inline-size: min(18rem, calc(100vw - var(--space-4)));
+ overflow-wrap: anywhere;
+}
+</style>
