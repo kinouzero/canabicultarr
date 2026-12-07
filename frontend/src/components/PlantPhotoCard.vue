@@ -59,9 +59,9 @@ function date(value: string) { return formatDateTime(value, locale.value); }
   </div>
   <div class="plant-card-followup">
     <PlantExpectedActions :plant="plant" />
-    <span v-if="plant.watering.status !== 'unavailable'" class="card-watering">
-     <span v-if="plant.watering.last"><AppIcon name="clock" />{{ t('plants.watering.last') }} · {{ date(plant.watering.last.occurredAt) }} · {{ t(plant.watering.last.withProducts ? 'plants.watering.with' : 'plants.watering.without') }}</span>
-     <strong><AppIcon name="water" />{{ t(plant.watering.nextWithProducts === null ? 'plants.watering.noChoice' : plant.watering.nextWithProducts ? 'plants.watering.nextWith' : 'plants.watering.nextWithout') }}<span v-if="plant.watering.status === 'flush'"> · {{ t('plants.watering.flush') }}</span></strong>
+    <span v-if="plant.watering.status !== 'unavailable' && (plant.watering.last || plant.watering.showFertilizerHint !== false || plant.watering.status === 'flush')" class="card-watering">
+     <span v-if="plant.watering.last"><AppIcon name="clock" />{{ t('plants.watering.last') }} · {{ date(plant.watering.last.occurredAt) }}<span v-if="plant.watering.showFertilizerHint !== false"> · {{ t(plant.watering.last.withProducts ? 'plants.watering.with' : 'plants.watering.without') }}</span></span>
+     <strong v-if="plant.watering.showFertilizerHint !== false || plant.watering.status === 'flush'"><AppIcon name="water" /><template v-if="plant.watering.showFertilizerHint !== false">{{ t(plant.watering.nextWithProducts === null ? 'plants.watering.noChoice' : plant.watering.nextWithProducts ? 'plants.watering.nextWith' : 'plants.watering.nextWithout') }}</template><span v-if="plant.watering.status === 'flush'"><template v-if="plant.watering.showFertilizerHint !== false"> · </template>{{ t('plants.watering.flush') }}</span></strong>
     </span>
   </div>
   <PlantRecordActions :show-photos="false" :plant="plant" :loading="loading" @changed="emit('changed')" @access-lost="emit('accessLost', $event)" @edit="emit('edit')" @water="emit('water')" @maintenance="emit('maintenance')" @lifecycle="emit('lifecycle')" />

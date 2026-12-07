@@ -1239,6 +1239,35 @@ test('plant disclosures and dashboard zones remember independent choices across 
  expect(errors).toEqual([]);
 });
 
+test('fixed watering mode hides fertilizer hints and prefills an editable choice', async ({ page }) => {
+ const { errors, mutations } = await session(page, true, true, { watering: {
+  status: 'fertilizer', showFertilizerHint: false,
+  last: { occurredAt: '2026-11-05T12:00:00Z', withProducts: true },
+  nextWithProducts: true, flushStartsAt: null, flushDays: 14, need: { needed: true, reason: 'elapsed' },
+ } });
+ const card = page.getByTestId('plant-card-plant-one');
+ await expect(card).not.toContainText(/avec fertilisant/i);
+ await expect(card.getByTestId('watering-needed')).toBeVisible();
+ const form = page.getByTestId('watering-form');
+ await card.getByRole('button', { name: /^Enregistrer un arrosage pour Fictional Plant/ }).click();
+ await expect(form.locator('#plant-watering-choice')).toHaveValue('with');
+ await page.keyboard.press('Escape');
+ await expect(form).toHaveCount(0);
+
+ await card.locator('.open-plant').click();
+ const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
+ await expect(detail.getByTestId('plant-next-watering')).toHaveCount(0);
+ await expect(detail.getByTestId('plant-last-watering')).toBeVisible();
+ await expect(detail.getByTestId('plant-last-watering')).not.toContainText(/avec fertilisant/i);
+ await detail.getByRole('button', { name: 'Enregistrer un arrosage', exact: true }).click();
+ const choice = form.locator('#plant-watering-choice');
+ await expect(choice).toHaveValue('with');
+ await (await revealTabbedControl(choice)).selectOption('without');
+ await page.locator('.form-dialog button[type=submit]').click();
+ await expect.poll(() => mutations[0]?.input.with_products).toBe(false);
+ expect(errors).toEqual([]);
+});
+
 test('expected plant actions share lifecycle and watering cues while post-drying plants omit watering', async ({ page }) => {
  const { errors } = await session(page, true, true, {}, 2);
  const card = page.getByTestId('plant-card-plant-one');
@@ -2550,8 +2579,9 @@ test('strain editor orders characteristics and persists the triploid toggle', as
  await openModule(page, 'catalog');
  await page.getByRole('button', { name: 'Ouvrir Fictional Strain', exact: true }).click();
  const detail = page.getByRole('dialog', { name: 'Fictional Strain', exact: true });
- const triploidMetric = detail.locator('.record-metric').filter({ hasText: 'Triploïde' });
- await expect(triploidMetric.locator('strong')).toHaveText('Non');
+ const badges = detail.locator('.record-badges');
+ await expect(badges.getByText('F1', { exact: true })).toHaveCount(0);
+ await expect(detail.locator('.record-metric').getByText('Triploïde', { exact: true })).toHaveCount(0);
  await detail.getByRole('button', { name: 'Modifier Fictional Strain', exact: true }).click();
  const editor = page.getByRole('dialog', { name: 'Modifier la variété', exact: true });
  await expect(editor.locator('.strain-characteristics label')).toHaveText([
@@ -2559,7 +2589,7 @@ test('strain editor orders characteristics and persists the triploid toggle', as
  ]);
  await editor.getByRole('switch', { name: 'Triploïde' }).click();
  await editor.getByRole('button', { name: 'Enregistrer la variété', exact: true }).click();
- await expect(triploidMetric.locator('strong')).toHaveText('Oui');
+ await expect(badges.locator('.photo-strain-badges > span')).toHaveText(['Hybride', 'F1']);
  expect(mutations[0]?.input.is_triploid).toBe(true);
  await detail.getByRole('button', { name: 'Fermer la fiche variété', exact: true }).click();
  await expect(page.locator('.strain-photo-card .photo-strain-badges > span')).toHaveText(['Hybride', 'F1']);

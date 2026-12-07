@@ -6,7 +6,7 @@ import { emptyInventoryDraft, stockCommentContext, fertilizerPayload } from '../
 import AppIcon from './AppIcon.vue';
 import DiscardChangesDialog from './DiscardChangesDialog.vue';
 import { useUnsavedChanges } from '../lib/unsaved-changes';
-import { hasCareDraft, plantActionTab, usePlantCareValidation } from '../lib/plant-care-form';
+import { defaultWateringChoice, hasCareDraft, plantActionTab, usePlantCareValidation } from '../lib/plant-care-form';
 import { useId, computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NButton as Button } from 'naive-ui';
@@ -25,9 +25,10 @@ const attachmentBusy = ref(false); const attachmentPending = ref(false); const a
 const busy = computed(() => saving.value || attachmentBusy.value);
 const error = ref(''); const form = reactive({ choice: '', comment: '', occurredAt: '' });
 const completed = ref(false);
+const initialChoice = ref('');
 const fertilizerDraft = ref(emptyInventoryDraft());
 const fertilizerFields = ref<InstanceType<typeof PlantInventoryFields> | null>(null);
-const dirty = computed(() => !completed.value && (hasCareDraft(form, attachments.value) || busy.value || attachmentPending.value));
+const dirty = computed(() => !completed.value && (hasCareDraft({ ...form, choice: form.choice === initialChoice.value ? '' : form.choice }, attachments.value) || busy.value || attachmentPending.value));
 const unsaved = useUnsavedChanges(dirty, busy);
 const actionTab = ref('action');
 const validation = usePlantCareValidation(() => ({ ...form, documentIds: attachments.value.map(row => row.id) }), () => ({ occurred_at: 'plant-watering-date', with_products: 'plant-watering-choice', comment: 'plant-watering-comment', document_ids: 'plant-care-attachments' }), undefined, field => { actionTab.value = plantActionTab(field); });
@@ -41,7 +42,14 @@ function failure(cause: unknown) {
 }
 async function read() {
  loading.value = true; error.value = ''; validation.clear();
- try { const result = await plantsApi.get(props.plantId); if (active) plant.value = result; }
+ try {
+  const result = await plantsApi.get(props.plantId);
+  if (!active) return;
+  const choice = defaultWateringChoice(result);
+  if (form.choice === initialChoice.value) form.choice = choice;
+  initialChoice.value = choice;
+  plant.value = result;
+ }
  catch (cause) { if (active) failure(cause); }
  finally { if (active) loading.value = false; }
 }

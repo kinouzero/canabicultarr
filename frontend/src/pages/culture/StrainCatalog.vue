@@ -18,6 +18,7 @@ import { useCollectionPageSize } from '../../lib/collection-page-size';
 import CollectionPagination from '../../components/CollectionPagination.vue';
 import { useRememberDisclosure } from '../../lib/disclosure-preferences';
 import ResetFilters from '../../components/ResetFilters.vue';
+import TriploidFilterSelect from '../../components/TriploidFilterSelect.vue';
 import { useCollectionSort } from '../../lib/collection-sorting';
 import PageTitle from '../../components/PageTitle.vue';
 import { applyLifecycle, phaseLabel } from '../../lib/lifecycle';
@@ -29,6 +30,7 @@ import StrainRecordActions from '../../components/StrainRecordActions.vue';
 import PlantPhaseIcon from '../../components/PlantPhaseIcon.vue';
 import ListActionButton from '../../components/ListActionButton.vue';
 import StrainGeneticsTag from '../../components/StrainGeneticsTag.vue';
+import StrainCardBadges from '../../components/StrainCardBadges.vue';
 import { inventoryApi, type InventoryItem } from '../../api/inventory';
 import FormDialog from '../../components/FormDialog.vue';
 import DetailDialog from '../../components/DetailDialog.vue';
@@ -46,7 +48,7 @@ import Message from '../../components/AppMessage.vue';
 import DurationInput from '../../components/DurationInput.vue';
 import { ApiError } from '../../api/auth';
 import { queryString, useRecordQuery } from '../../lib/route-query';
-import { strainsApi, strainSorts, type Strain, type StrainInput, type LifecycleSettings, type DurationKey } from '../../api/strains';
+import { strainsApi, strainSorts, type Strain, type StrainInput, type LifecycleSettings, type DurationKey, type TriploidFilter } from '../../api/strains';
 import en from '../../locales/en/catalog.json';
 import fr from '../../locales/fr/catalog.json';
 import plantEn from '../../locales/en/plants.json';
@@ -76,7 +78,7 @@ const selected = ref<Strain | null>(null); const detailOpen = ref(false); const 
 const rows = ref<Strain[]>([]); const settings = ref<LifecycleSettings | null>(null);
 const durationKeys = computed(() => [...(settings.value?.stages ?? []).map(stage => stage.id).filter(id => !['planned', 'archived'].includes(id)), 'flush']);
 const sort = useCollectionSort('strains', strainSorts);
-const search = ref(''); const status = ref('active'); const page = ref(1); const lastPage = ref(1); const total = ref(0);
+const search = ref(''); const status = ref('active'); const triploid = ref<TriploidFilter>(''); const page = ref(1); const lastPage = ref(1); const total = ref(0);
 const loading = ref(false); const saving = ref(false); const editing = ref<Strain | null>(null);
 const open = ref(false); const error = ref(''); const notice = ref('');
 const seedStock = ref<Strain['seedStock']>(null);
@@ -151,7 +153,7 @@ async function load(target = 1) {
  if (props.detailOnly) return;
  const current = ++sequence; loading.value = true; error.value = ''; fields.value = {}; open.value = false;
  try {
-  const [list, global] = await Promise.all([strainsApi.list(search.value.trim(), target, status.value, sort.value, pageSize.value), strainsApi.settings()]);
+  const [list, global] = await Promise.all([strainsApi.list(search.value.trim(), target, status.value, sort.value, pageSize.value, triploid.value), strainsApi.settings()]);
   if (current !== sequence) return;
   rows.value = list.data; page.value = list.meta.current_page; lastPage.value = list.meta.last_page; total.value = list.meta.total; settings.value = global; applyLifecycle(global.stages, global.icons);
  } catch (cause) { if (current === sequence) failure(cause); }
@@ -278,7 +280,7 @@ watch(() => recordRoute.route.query.strain, value => {
  else if (!id && detailOpen.value) closeDetail(false);
 }); onUnmounted(() => { alive = false; sequence++; detailSequence++; stockSequence++; });
 const dialogId = useId();
-const collectionQuery = useCollectionQuery({ enabled: () => !props.detailOnly, paths: ['/strains'], fields: { q: queryField.text(search), status: queryField.choice(status, ['active', 'archived', 'all']), sort: queryField.choice(sort, strainSorts) }, page, pageSize, load: target => load(target) });
+const collectionQuery = useCollectionQuery({ enabled: () => !props.detailOnly, paths: ['/strains'], fields: { q: queryField.text(search), triploid: queryField.choice(triploid, ['', '1', '0']), status: queryField.choice(status, ['active', 'archived', 'all']), sort: queryField.choice(sort, strainSorts) }, page, pageSize, load: target => load(target) });
 const applyFilters = collectionQuery.apply;
 
 
@@ -329,10 +331,9 @@ const selectionHeader = ref<HTMLElement | null>(null);
     <section v-if="selected" class="strain-detail record-detail" :aria-label="selected.name"><Message v-if="notice" closable type="success" role="status">{{ t(notice) }}</Message>
      <Message v-if="plantCreated" closable type="success" role="status">{{ t('plants.created') }}</Message>
      <nav class="record-actions" :aria-label="t('recordDetails.actions')"><div v-if="canManagePlants && !selected.isArchived" class="record-action-group record-care-actions"><Button :disabled="saving || detailLoading || seedStockEmpty(selected)" :title="seedStockEmpty(selected) ? t('plants.errors.seedStockEmpty') : t('plants.add')" @click="createPlant(selected)" data-action-icon="leaf" type="primary"><AppIcon name="leaf" /><span>{{ t('plants.add') }}</span></Button></div><div class="record-action-group record-management-actions"><RecordQrButton :record="{ type: 'strain', id: selected.id, name: selected.name }" :disabled="saving || detailLoading" /><Button v-if="selected.canManage" :aria-label="t('catalog.edit', { name: selected.name })" type="default" :disabled="saving || detailLoading" @click="edit(selected)" data-action-icon="edit"><AppIcon name="edit" /><span>{{ t('recordDetails.edit') }}</span></Button><Button v-if="selected.canManage" type="error" :aria-label="t('catalog.delete', { name: selected.name })" :disabled="saving || detailLoading" @click="confirmDeletion(selected)" data-action-icon="trash"><AppIcon name="trash" /><span>{{ t('recordDetails.delete') }}</span></Button></div></nav>
-     <div class="record-badges"><RecordStatusTag :value="selected.isArchived ? 'archived' : 'active'" :options="[{ value: 'active', label: t('catalog.activeTag'), type: 'success' }, { value: 'archived', label: t('catalog.archivedTag'), type: 'default' }]" :interactive="selected.canManage" :busy="saving || loading" :label="t('collection.changeStatus', { name: selected.name })" @update:value="toggleStatus(selected)" /><StrainGeneticsTag :classification="selected.classification" /><span class="record-badge muted card-reference" :title="selected.id">#{{ selected.id.slice(0, 8) }}</span><a v-if="selected.sourceUrl" class="record-web-link" :aria-label="t('catalog.sourceUrl')" :title="t('catalog.sourceUrl')" :href="selected.sourceUrl" target="_blank" rel="noopener noreferrer"><AppIcon name="web" /></a></div>
+     <div class="record-badges"><RecordStatusTag :value="selected.isArchived ? 'archived' : 'active'" :options="[{ value: 'active', label: t('catalog.activeTag'), type: 'success' }, { value: 'archived', label: t('catalog.archivedTag'), type: 'default' }]" :interactive="selected.canManage" :busy="saving || loading" :label="t('collection.changeStatus', { name: selected.name })" @update:value="toggleStatus(selected)" /><StrainCardBadges :strain="selected" /><span class="record-badge muted card-reference" :title="selected.id">#{{ selected.id.slice(0, 8) }}</span><a v-if="selected.sourceUrl" class="record-web-link" :aria-label="t('catalog.sourceUrl')" :title="t('catalog.sourceUrl')" :href="selected.sourceUrl" target="_blank" rel="noopener noreferrer"><AppIcon name="web" /></a></div>
      <div class="record-overview"><div><PhotoGallery :key="`${selected.id}:${selected.version}`" kind="strain" :record-id="selected.id" :name="selected.name" @failure="failure"><template #actions><RecordPhotoActions overlay v-if="selected.canManage" :disabled="saving || detailLoading" :has-photo="false" :fetch-photos="photosApi.library" @select="addPhoto" :upload-file="uploadPhoto" :upload-error="error ? t(error) : ''" @access-lost="failure" /></template></PhotoGallery></div>
       <div class="record-summary"><div class="record-metrics"><div class="record-metric seed-stock"><small>{{ t('catalog.seedStock') }}</small><strong>{{ selected.seedStock ? t('catalog.seedQuantity', { count: seedQuantity(selected.seedStock.quantity) }) : t('catalog.noSeedStock') }}</strong><small v-if="selected.seedStock?.scoped">{{ t('catalog.scopedStock') }}</small></div>
-        <div class="record-metric"><small>{{ t('catalog.triploid') }}</small><strong>{{ t(selected.isTriploid ? 'catalog.triploidYes' : 'catalog.triploidNo') }}</strong></div>
         <div v-for="field in (['thc', 'cbd'] as const).filter(key => selected?.[key])" :key="field" class="record-metric"><small>{{ t(`catalog.${field}`) }}</small><strong>{{ selected[field] }}</strong></div>
         <div class="record-metric"><small>{{ t('catalog.theoreticalYield') }}</small><strong>{{ selected.theoreticalYield != null ? t('catalog.yieldValue', { count: n(Number(selected.theoreticalYield), { maximumFractionDigits: 2 }) }) : t('catalog.unspecified') }}</strong></div></div>
        <dl class="record-facts"><div v-for="field in (['lineage', 'aroma', 'reportedEffects'] as const).filter(key => selected?.[key])" :key="field"><dt>{{ t(`catalog.${field}`) }}</dt><dd v-if="field === 'lineage'"><button type="button" class="lineage-value" :title="selected.lineage ?? undefined" :aria-label="t('catalog.readLineage')" aria-haspopup="dialog" :aria-expanded="lineageExpanded" @click="showLineage"><span>{{ selected.lineage }}</span><AppIcon name="expand" /></button></dd><dd v-else>{{ selected[field] }}</dd></div></dl>
@@ -346,8 +347,9 @@ const selectionHeader = ref<HTMLElement | null>(null);
 
    <form class="catalog-toolbar search-filters" @submit.prevent="applyFilters"><div class="filter-primary"><div class="field filter-field"><label for="strain-search">{{ t('catalog.search') }}</label><InputText placeholder="" v-model:value="search" :disabled="saving" maxlength="120" :input-props="{ 'id': 'strain-search' }"></InputText></div>
      <div class="field filter-field"><label for="strain-sort">{{ t('catalog.sort') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="strain-sort" v-model="sort" :disabled="saving"><option v-for="value in strainSorts" :key="value" :value="value">{{ t(`catalog.sorts.${value}`) }}</option></select></div></div>
-    <div class="filter-secondary"><div class="field filter-field"><label for="strain-status">{{ t('catalog.status') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="strain-status" v-model="status" :disabled="saving"><option value="active">{{ t('catalog.active') }}</option><option value="archived">{{ t('catalog.archived') }}</option><option value="all">{{ t('catalog.all') }}</option></select></div></div>
-    <ResetFilters @reset="search = ''; status = 'active'; sort = 'name_asc'" /></form>
+    <div class="filter-secondary"><div class="field filter-field"><label for="strain-status">{{ t('catalog.status') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="strain-status" v-model="status" :disabled="saving"><option value="active">{{ t('catalog.active') }}</option><option value="archived">{{ t('catalog.archived') }}</option><option value="all">{{ t('catalog.all') }}</option></select></div>
+     <TriploidFilterSelect id="strain-triploid-filter" v-model="triploid" :disabled="saving" /></div>
+    <ResetFilters @reset="search = ''; status = 'active'; triploid = ''; sort = 'name_asc'" /></form>
 
    <p v-if="loading" role="status">{{ t('catalog.loading') }}</p><p v-else-if="!rows.length && !error">{{ t('catalog.empty') }}</p>
    <CollectionTable :selection-target="selectionHeader" preference-key="strains" grid-class="strain-grid photo-card-grid" :inert="detailOpen" :aria-hidden="detailOpen ? true : undefined" :rows="rows" :can-select="row => row.canManage" :row-name="row => row.name" :remove="strainsApi.remove" :loading="loading || saving" @removed="load(page)" @access-lost="failure" :columns="[{ key: 'name', label: t('collection.name') }, { key: 'stock', label: t('catalog.seedStock') }, { key: 'yield', label: t('catalog.theoreticalYield') }, { key: 'actions', label: t('collection.actions') }]">

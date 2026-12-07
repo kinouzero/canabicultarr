@@ -45,6 +45,9 @@ class StrainCatalog
         if ($status !== 'all') {
             $query->where('is_archived', $status === 'archived');
         }
+        if (isset($criteria['is_triploid'])) {
+            $query->where('is_triploid', (bool) $criteria['is_triploid']);
+        }
         if (filled($criteria['search'] ?? null)) {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Str::lower(trim($criteria['search']))).'%';
             $query->whereRaw("name_key LIKE ? ESCAPE '!'", [$pattern]);
@@ -93,7 +96,7 @@ class StrainCatalog
             $settings->automatic_relocation = $automatic;
             $settings->stages = $stages;
             $settings->durations = $durations;
-            foreach (['watering_alert_days', 'watering_moisture_threshold'] as $key) {
+            foreach (['watering_alert_days', 'watering_moisture_threshold', 'watering_default_mode'] as $key) {
                 if (array_key_exists($key, $data)) {
                     $settings->$key = $data[$key];
                 }
@@ -109,7 +112,7 @@ class StrainCatalog
         });
         Log::notice('lifecycle_settings.updated', ['actor_uuid' => $actor->uuid, 'changed' => $changed]);
 
-        request()->attributes->remove('lifecycle.stages');
+        request()->attributes->remove('lifecycle.settings');
 
         return $settings;
     }

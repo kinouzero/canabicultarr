@@ -58,6 +58,31 @@ class PlantTrackingTest extends TestCase
         return app(PlantTracking::class)->action($this->admin, $plant, ['action' => $action, 'version' => $plant->version, 'request_id' => (string) Str::uuid(), ...$extra]);
     }
 
+    public function test_plant_and_strain_lists_filter_by_triploid_status_before_pagination(): void
+    {
+        $regular = $this->create(['name' => 'Fictional A']);
+        $triploid = Strain::create(['name' => 'Fictional Triploid', 'is_triploid' => true]);
+        $first = $this->create(['name' => 'Fictional B', 'strain_id' => $triploid->id]);
+        $second = $this->create(['name' => 'Fictional C', 'strain_id' => $triploid->id]);
+        $this->create(['name' => 'Fictional Planned', 'strain_id' => $triploid->id, 'planned' => true]);
+        Strain::create(['name' => 'Fictional Archived', 'is_triploid' => true, 'is_archived' => true]);
+        $this->actingAs($this->admin);
+
+        $this->getJson('/api/v1/plants?search=Fictional&per_page=1&is_triploid=1')->assertOk()
+            ->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.id', $first->id)->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/plants?per_page=1&page=2&is_triploid=1')->assertOk()->assertJsonPath('data.0.id', $second->id);
+        $this->getJson('/api/v1/plants?is_triploid=0')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $regular->id);
+        $this->getJson('/api/v1/plants')->assertOk()->assertJsonPath('meta.total', 3);
+
+        $this->getJson('/api/v1/strains?search=Fictional&per_page=1&is_triploid=1')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $triploid->id);
+        $this->getJson('/api/v1/strains?is_triploid=0')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $this->strain->id);
+        $this->getJson('/api/v1/strains')->assertOk()->assertJsonPath('meta.total', 2);
+
+        $this->getJson('/api/v1/plants?is_triploid=invalid')->assertUnprocessable();
+        $this->getJson('/api/v1/strains?is_triploid=invalid')->assertUnprocessable();
+    }
+
     public function test_planned_plant_has_no_fabricated_dates_and_starts_only_on_sow_action(): void
     {
         $input = $this->input(['planned' => true]);

@@ -11,7 +11,7 @@ const { t } = useI18n();
 <template>
  <span v-if="strain.classification || strain.isTriploid" class="photo-strain-badges">
   <StrainGeneticsTag class="photo-genetics" :classification="strain.classification" />
-  <span v-if="strain.isTriploid" class="photo-triploid" :title="t('strainGenetics.triploid')"><AppIcon name="biceps" />F1</span>
+  <span v-if="strain.isTriploid" class="record-badge photo-triploid" :title="t('strainGenetics.triploid')"><AppIcon name="biceps" />F1</span>
  </span>
 </template>
 

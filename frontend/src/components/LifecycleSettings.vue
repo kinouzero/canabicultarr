@@ -30,7 +30,7 @@ import DurationInput from './DurationInput.vue';
 import { ApiError } from '../api/auth';
 import { locationsApi } from '../api/locations';
 import type { LocationContext } from '../api/types';
-import { strainsApi, type LifecycleSettings, type Durations, type WateringDefaults } from '../api/strains';
+import { strainsApi, wateringModes, type LifecycleSettings, type Durations, type WateringDefaults } from '../api/strains';
 import { applyLifecycle, phaseLabel, actionLabel, type LifecycleStage } from '../lib/lifecycle';
 import { locationIcons, locationLabel } from '../lib/location';
 import en from '../locales/en/catalog.json';
@@ -44,7 +44,8 @@ mergeLocaleMessage('en', { catalog: en, plants: plantsEn }); mergeLocaleMessage(
 const settings = ref<LifecycleSettings | null>(null);
 const stages = ref<LifecycleStage[]>([]); const durations = ref<Durations>({});
 const automaticRelocation = ref(false);
-const watering = ref<WateringDefaults>({ alertDays: 3, moistureThreshold: 35 });
+const defaultWatering = { alertDays: 3, moistureThreshold: 35, defaultMode: 'alternate' } as const;
+const watering = ref<WateringDefaults>({ ...defaultWatering });
 const loading = ref(false); const saving = ref(false); const error = ref(''); const notice = ref(false);
 const editing = ref<{ index: number; stage: LifecycleStage; days: number | ''; indefinite: boolean; added?: boolean } | null>(null);
 let active = true;
@@ -90,7 +91,7 @@ const stageBaseline = ref('');
 function stageSnapshot() { const draft = editing.value; return draft ? JSON.stringify([draft.stage, draft.days, draft.indefinite]) : ''; }
 const stageDirty = computed(() => !!editing.value && stageSnapshot() !== stageBaseline.value);
 const draftSnapshot = computed(() => JSON.stringify([stages.value, durations.value, watering.value, automaticRelocation.value]));
-const changed = computed(() => !!settings.value && draftSnapshot.value !== JSON.stringify([settings.value.stages, settings.value.durations, settings.value.wateringDefaults ?? { alertDays: 3, moistureThreshold: 35 }, settings.value.automaticRelocation ?? false]));
+const changed = computed(() => !!settings.value && draftSnapshot.value !== JSON.stringify([settings.value.stages, settings.value.durations, { ...defaultWatering, ...settings.value.wateringDefaults }, settings.value.automaticRelocation ?? false]));
 const dirty = computed(() => !!settings.value?.canManage && (changed.value || stageDirty.value));
 const unsaved = useUnsavedChanges(dirty, saving, { preserveDraft: (to, from) => !!props.hideHeading && !editing.value && isSettingsTabChange(to, from), flush: async () => {
  if (canSave.value && draftSnapshot.value !== failedSnapshot.value) await save();
@@ -139,7 +140,7 @@ function apply(result: LifecycleSettings) {
  failedSnapshot.value = null;
  automaticRelocation.value = result.automaticRelocation ?? false;
  validation.clear(); stageValidation.clear(); applyLifecycle(result.stages, result.icons); settings.value = result; stages.value = structuredClone(result.stages); durations.value = { ...result.durations };
- watering.value = { ...(result.wateringDefaults ?? { alertDays: 3, moistureThreshold: 35 }) };
+ watering.value = { ...defaultWatering, ...result.wateringDefaults };
  resolveDestinations();
 }
 async function load() {
@@ -242,7 +243,13 @@ onMounted(load); onUnmounted(() => { active = false; });
        <ul class="cycle-actions"><li v-for="action in stage.actions" :key="action.id"><AppIcon :name="action.icon" />{{ actionLabel(action.id, t, action) }}<AppIcon name="arrow" /><span>{{ phaseLabel(action.target, t, stages.find(value => value.id === action.target)) }}</span><AppIcon v-if="action.requires_harvest_weight" name="box" :title="t('catalog.workflow.weight')" /></li></ul></div>
       <div class="cycle-tools"><ListActionButton v-if="index > 1 && !boundary(stage.id)" icon="chevron" class="cycle-up" :label="t('catalog.workflow.moveUp')" @click="move(index, -1)" /><ListActionButton v-if="index < stages.length - 2 && !boundary(stage.id)" icon="chevron" :label="t('catalog.workflow.moveDown')" @click="move(index, 1)" /><ListActionButton v-if="!boundary(stage.id)" icon="trash" severity="danger" :label="t('catalog.workflow.removeStage')" @click="remove(index)" /><ListActionButton icon="edit" :label="t('catalog.workflow.editStage')" @click="edit(index)" /></div></li></ol></div>
     <form novalidate class="cycle-defaults" :inert="saving || loading || !settings.canManage" @submit.prevent="save"><h3>{{ t('catalog.workflow.defaults') }}</h3>
-     <div class="cycle-fields"><DurationInput id="cycle-flush" :validation-error="validation.fields.value['durations.flush']" v-model="durations.flush" :label="t('catalog.stages.flush')" :minimum="0" /><div class="field"><label for="cycle-watering-days">{{ t('catalog.wateringDays') }}</label><input id="cycle-watering-days" v-bind="validation.attrs('watering_alert_days')" v-model.number="watering.alertDays" type="number" min="1" max="3650" /><small v-if="validation.fields.value.watering_alert_days" id="cycle-watering-days-error" class="field-error" role="alert">{{ t(validation.fields.value.watering_alert_days) }}</small></div><div class="field"><label for="cycle-moisture">{{ t('catalog.wateringMoisture') }}</label><input id="cycle-moisture" v-bind="validation.attrs('watering_moisture_threshold')" v-model.number="watering.moistureThreshold" type="number" min="0" max="100" step="0.01" /><small v-if="validation.fields.value.watering_moisture_threshold" id="cycle-moisture-error" class="field-error" role="alert">{{ t(validation.fields.value.watering_moisture_threshold) }}</small></div></div></form></template>
+     <div class="cycle-fields"><DurationInput id="cycle-flush" :validation-error="validation.fields.value['durations.flush']" v-model="durations.flush" :label="t('catalog.stages.flush')" :minimum="0" /><div class="field"><label for="cycle-watering-days">{{ t('catalog.wateringDays') }}</label><input id="cycle-watering-days" v-bind="validation.attrs('watering_alert_days')" v-model.number="watering.alertDays" type="number" min="1" max="3650" /><small v-if="validation.fields.value.watering_alert_days" id="cycle-watering-days-error" class="field-error" role="alert">{{ t(validation.fields.value.watering_alert_days) }}</small></div><div class="field"><label for="cycle-moisture">{{ t('catalog.wateringMoisture') }}</label><input id="cycle-moisture" v-bind="validation.attrs('watering_moisture_threshold')" v-model.number="watering.moistureThreshold" type="number" min="0" max="100" step="0.01" /><small v-if="validation.fields.value.watering_moisture_threshold" id="cycle-moisture-error" class="field-error" role="alert">{{ t(validation.fields.value.watering_moisture_threshold) }}</small></div>
+      <div class="field"><label for="cycle-watering-mode">{{ t('catalog.wateringMode.label') }}</label>
+       <select id="cycle-watering-mode" v-model="watering.defaultMode" aria-describedby="cycle-watering-mode-help" v-app-select="{ filter: t('selectControl.filter'), empty: t('selectControl.empty'), searchable: false }"><option v-for="mode in wateringModes" :key="mode" :value="mode">{{ t(`catalog.wateringMode.${mode}`) }}</option></select>
+      </div>
+     </div>
+     <p id="cycle-watering-mode-help" class="record-note">{{ t('catalog.wateringMode.help') }}</p>
+    </form></template>
    <FormDialog v-if="editing" :visible="true" size="standard" :icon="editing.stage.icon" :title="t('catalog.workflow.editStage')" :close-label="t('catalog.cancel')" :error="error ? t(error) : ''" @update:visible="!$event && cancelEdit()"><form id="cycle-stage-form" novalidate class="dialog-form stage-editor-form" @submit.prevent="applyStage"><AppTabs type="bar" class="button-tabs stage-editor-tabs" :value="editorTab" @update:value="editorTab = String($event)" animated><NTabPane name="stage" display-directive="show:lazy"><template #tab><AppIcon :name="editing.stage.icon" />{{ t('catalog.workflow.stageTab') }}</template><div class="stage-editor-section"><div class="cycle-fields"><div class="field"><label for="stage-name">{{ t('catalog.workflow.name') }}</label><input id="stage-name" v-bind="stageValidation.attrs('name')" v-model="editing.stage.name" :placeholder="phaseLabel(editing.stage.id, t)" maxlength="80" /><small v-if="stageValidation.fields.value.name" id="stage-name-error" class="field-error" role="alert">{{ t(stageValidation.fields.value.name) }}</small></div><div class="field"><label for="stage-icon">{{ t('catalog.workflow.icon') }}</label><div class="icon-select"><AppIcon :name="editing.stage.icon" /><select id="stage-icon" v-bind="stageValidation.attrs('icon')" v-model="editing.stage.icon" v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }"><option v-for="icon in settings?.icons" :key="icon" :value="icon">{{ t(`catalog.workflow.icons.${icon}`) }}</option></select></div><small v-if="stageValidation.fields.value.icon" id="stage-icon-error" class="field-error" role="alert">{{ t(stageValidation.fields.value.icon) }}</small></div></div>
      <template v-if="!boundary(editing.stage.id)"><div class="stage-duration-row"><DurationInput v-if="!editing.indefinite" :key="editing.stage.id" id="stage-duration" :validation-error="stageValidation.fields.value.days" v-model="editing.days" :label="t('catalog.workflow.duration')" :minimum="1" />
        <AppSwitch class="cycle-check" v-model="editing.indefinite">{{ t('catalog.workflow.indefinite') }}</AppSwitch></div>

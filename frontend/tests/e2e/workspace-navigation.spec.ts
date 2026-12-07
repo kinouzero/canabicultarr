@@ -590,6 +590,35 @@ test('culture overview clears stale counts on errors and access loss', async ({ 
  await expect(view).toHaveCount(0); expect(failures).toEqual([]);
 });
 
+test('default watering mode autosaves and persists across reload', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
+ let defaultMode = 'alternate';
+ let version = 1;
+ await page.route('**/api/v1/lifecycle-settings', async route => {
+  if (route.request().method() === 'PATCH') {
+   const input = route.request().postDataJSON();
+   expect(input.version).toBe(version);
+   defaultMode = input.watering_default_mode;
+   version++;
+  }
+  await route.fulfill({ json: { data: {
+   stages: lifecycleStages, icons: lifecycleIcons,
+   durations: { sowing: 3, germination: 7, growth: 21, flowering: 56, hanging_drying: 7, rack_drying: 7, curing: 14, flush: 14 },
+   wateringDefaults: { alertDays: 3, moistureThreshold: 35, defaultMode }, version, canManage: true,
+  } } });
+ });
+ await openModule(page, 'cycleSettings');
+ const select = page.locator('#cycle-watering-mode');
+ await expect(select).toHaveValue('alternate');
+ await openSelect(select);
+ await page.getByRole('option', { name: 'Avec fertilisant', exact: true }).click();
+ await expect.poll(() => defaultMode).toBe('fertilizer');
+ await page.reload();
+ await openModule(page, 'cycleSettings');
+ await expect(select).toHaveValue('fertilizer');
+ expect(failures).toEqual([]);
+});
+
 test('lifecycle relocation uses an optional inline destination, persists the switch and retains unavailable references', async ({ page }) => {
  const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
  let missing = false;
@@ -721,6 +750,7 @@ test('menu bell shows personal unread notifications, marks a snapshot read and r
  await expect(bell).toHaveAccessibleName('Ouvrir les notifications (2 non lues)');
  await bell.click(); const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
  await expect(inbox.getByText('Fictional notification 1', { exact: true })).toBeVisible();
+ await expect(inbox.getByRole('button', { name: 'Actualiser les notifications', exact: true })).toHaveCount(0);
  await inbox.getByRole('button', { name: 'Suivant', exact: true }).click();
  await expect(inbox.getByText('Fictional notification 2', { exact: true })).toBeVisible();
  await inbox.getByRole('button', { name: 'Tout marquer comme lu', exact: true }).click();
@@ -736,8 +766,10 @@ test('menu bell shows personal unread notifications, marks a snapshot read and r
  await page.keyboard.press('Escape'); await expectControlFocused(page.getByRole('button', { name: 'Ouvrir le menu', exact: true }));
  await page.setViewportSize({ width: 1280, height: 900 }); fail = true; await bell.click();
  await expect(page.getByRole('alert').first()).toBeVisible(); fail = false;
- await inbox.getByRole('button', { name: 'Actualiser les notifications', exact: true }).click();
+ const retry = inbox.getByRole('button', { name: 'Réessayer', exact: true });
+ await retry.click();
  await expect(inbox.getByText('Fictional notification 1', { exact: true })).toBeVisible();
+ await expect(retry).toHaveCount(0);
  await inbox.getByRole('button', { name: 'Réglages des notifications', exact: true }).click();
  await expect(inbox).toHaveCount(0); await openNotificationSection(page, 'preferences');
  await expect(page.locator('#notification-locale')).toBeAttached();

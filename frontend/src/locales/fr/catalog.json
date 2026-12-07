@@ -23,8 +23,6 @@
   "unspecified": "Non renseigné",
   "genetics": "Génétique",
   "triploid": "Triploïde",
-  "triploidYes": "Oui",
-  "triploidNo": "Non",
   "lineage": "Parents",
   "thc": "THC",
   "cbd": "CBD",
@@ -112,6 +110,13 @@
   "chooseNamed": "Choisir {name}",
   "wateringTitle": "Alertes d’arrosage",
   "wateringHelp": "Une mesure récente d’humidité du sol prime sur le délai. Sans mesure utilisable, le rappel suit le délai défini pour le lieu.",
+  "wateringMode": {
+    "label": "Arrosage par défaut",
+    "water": "Eau seule",
+    "fertilizer": "Avec fertilisant",
+    "alternate": "Alterné",
+    "help": "L’indication avec ou sans fertilisant s’affiche uniquement en mode Alterné."
+  },
   "wateringDays": "Délai d’alerte par défaut (jours)",
   "wateringMoisture": "Seuil d’humidité du sol (%)",
   "weekCount": "{count} semaines",

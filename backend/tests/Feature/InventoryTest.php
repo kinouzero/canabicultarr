@@ -95,6 +95,25 @@ class InventoryTest extends TestCase
         return app(Inventory::class)->record($actor, $item, $this->input($item, $destination, $data));
     }
 
+    public function test_a_movement_without_a_reason_is_recorded_and_blank_retries_are_idempotent(): void
+    {
+        $admin = $this->admin();
+        $item = $this->item($admin);
+        $url = '/api/v1/inventory/items/'.$item->id.'/movements';
+        $input = $this->input($item, $this->location(), ['kind' => 'count', 'quantity' => '7']);
+        unset($input['reason']);
+
+        $id = $this->actingAs($admin)->postJson($url, $input)->assertCreated()
+            ->assertJsonPath('data.reason', '')->assertJsonPath('data.totalAfter', '7.000')->json('data.id');
+        foreach ([null, '', '   '] as $reason) {
+            $this->postJson($url, [...$input, 'reason' => $reason])->assertCreated()->assertJsonPath('data.id', $id);
+        }
+        $this->getJson($url)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.reason', '');
+        $this->assertSame(7000, $item->fresh()->total_units);
+        $this->postJson($url, [...$input, 'reason' => str_repeat('a', 501)])
+            ->assertUnprocessable()->assertJsonValidationErrors('reason');
+    }
+
     public function test_display_precision_defaults_persists_and_never_changes_exact_stock(): void
     {
         $admin = $this->admin();

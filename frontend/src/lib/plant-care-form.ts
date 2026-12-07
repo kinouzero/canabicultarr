@@ -1,10 +1,16 @@
 import { nextTick, onUnmounted, ref, watch } from 'vue';
+import type { Plant } from '../api/plants';
 import { ApiError } from '../api/auth';
 import { validHarvestWeight } from './harvest-weight';
 
 export function hasCareDraft(values: Record<string, string | number>, attachments: { id: string }[]) {
  return attachments.length > 0 || Object.values(values).some(value => value !== '');
 }
+export function defaultWateringChoice(plant: Plant) {
+ const next = plant.watering.nextWithProducts;
+ return next === null ? '' : next ? 'with' : 'without';
+}
+
 interface CareValues {
  comment: string; occurredAt: string; choice?: string; type?: string;
  harvestWeight?: string | number; documentIds: string[];

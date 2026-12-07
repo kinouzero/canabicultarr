@@ -31,10 +31,24 @@ class PlantWatering
         $flush = self::duringFlush($plant, CarbonImmutable::now('UTC'));
         $last = $latest ? ['occurredAt' => $latest->occurred_at->toISOString(), 'withProducts' => $latest->snapshot['watering']['with_products']] : null;
 
+        $mode = LifecycleDefinition::settings()->watering_default_mode;
+        $status = match (true) {
+            ! $available => 'unavailable',
+            $flush => 'flush',
+            $mode === 'alternate' && $last === null => 'choose',
+            default => $mode,
+        };
+
         return [
-            'status' => ! $available ? 'unavailable' : ($flush ? 'flush' : ($last ? 'alternate' : 'choose')),
+            'status' => $status,
+            'showFertilizerHint' => $mode === 'alternate',
             'last' => $last,
-            'nextWithProducts' => ! $available ? null : ($flush ? false : ($last ? ! $last['withProducts'] : null)),
+            'nextWithProducts' => match ($status) {
+                'water', 'flush' => false,
+                'fertilizer' => true,
+                'alternate' => ! $last['withProducts'],
+                default => null,
+            },
             'flushStartsAt' => self::flushStart($plant)?->toISOString(),
             'need' => app(PlantWateringNeeds::class)->state($plant),
             'flushDays' => $plant->duration_snapshot['durations']['flush'] ?? 0,

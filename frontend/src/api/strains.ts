@@ -4,7 +4,10 @@ import type { Page } from './types';
 
 export type DurationKey = string;
 export type Durations = Record<string, number>;
-export interface WateringDefaults { alertDays: number; moistureThreshold: number }
+export type TriploidFilter = '' | '1' | '0';
+export const wateringModes = ['water', 'fertilizer', 'alternate'] as const;
+export type WateringDefaultMode = typeof wateringModes[number];
+export interface WateringDefaults { alertDays: number; moistureThreshold: number; defaultMode?: WateringDefaultMode }
 export interface LifecycleSettings { automaticRelocation?: boolean; stages: LifecycleStage[]; icons: string[]; wateringDefaults?: WateringDefaults; durations: Durations; version: number; canManage: boolean }
 export const strainSorts = ['name_asc', 'name_desc', 'flowering_asc', 'flowering_desc', 'stock_asc', 'stock_desc', 'yield_asc', 'yield_desc'] as const;
 export interface Strain {
@@ -29,9 +32,9 @@ export const strainsApi = {
  remove: (record: Strain) => apiRequest<void>(`strains/${encodeURIComponent(record.id)}`, { version: record.version }, { method: 'DELETE' }),
  photo: (record: Strain, id: string) => apiRequest<Strain>(`strains/${encodeURIComponent(record.id)}`, { version: record.version, photo_document_id: id }, { method: 'PATCH' }),
  get: (id: string) => apiRequest<Strain>(`strains/${encodeURIComponent(id)}`),
- list: (search = '', page = 1, status = 'active', sort: typeof strainSorts[number] = 'name_asc', perPage = 20) => apiRequest<Page<Strain>>(`strains?${new URLSearchParams({ search, page: String(page), status, sort, per_page: String(perPage) })}`, undefined, { raw: true }),
+ list: (search = '', page = 1, status = 'active', sort: typeof strainSorts[number] = 'name_asc', perPage = 20, triploid: TriploidFilter = '') => apiRequest<Page<Strain>>(`strains?${new URLSearchParams({ search, page: String(page), status, sort, per_page: String(perPage), ...(triploid ? { is_triploid: triploid } : {}) })}`, undefined, { raw: true }),
  create: (input: StrainInput) => apiRequest<Strain>('strains', input),
  update: (id: string, input: StrainInput) => apiRequest<Strain>(`strains/${encodeURIComponent(id)}`, input, { method: 'PATCH' }),
  settings: () => apiRequest<LifecycleSettings>('lifecycle-settings'),
- saveSettings: (version: number, durations: Durations, watering?: WateringDefaults, stages?: LifecycleStage[], automaticRelocation?: boolean) => apiRequest<LifecycleSettings>('lifecycle-settings', { version, durations, ...(automaticRelocation === undefined ? {} : { automatic_relocation: automaticRelocation }), ...(stages ? { stages } : {}), ...(watering ? { watering_alert_days: watering.alertDays, watering_moisture_threshold: watering.moistureThreshold } : {}) }, { method: 'PATCH' }),
+ saveSettings: (version: number, durations: Durations, watering?: WateringDefaults, stages?: LifecycleStage[], automaticRelocation?: boolean) => apiRequest<LifecycleSettings>('lifecycle-settings', { version, durations, ...(automaticRelocation === undefined ? {} : { automatic_relocation: automaticRelocation }), ...(stages ? { stages } : {}), ...(watering ? { watering_alert_days: watering.alertDays, watering_moisture_threshold: watering.moistureThreshold, watering_default_mode: watering.defaultMode } : {}) }, { method: 'PATCH' }),
 };

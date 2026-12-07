@@ -63,9 +63,9 @@ watch(() => plantRoute.route.query.plant, value => { if (!plantAction.value) pla
 onMounted(() => { void load(page.value); });
 const selectionHeader = ref<HTMLElement | null>(null);
 </script>
-<template><section class="location-plants" :aria-label="t('locations.currentPlants')"><header><h4><AppIcon name="leaf" />{{ t('locations.currentPlants') }}</h4><div ref="selectionHeader" class="page-actions"><ListActionButton icon="refresh" :label="t('actions.refresh')" :disabled="loading" @click="load()" /></div></header>
+<template><section class="location-plants" :aria-label="t('locations.currentPlants')"><header><h4><AppIcon name="leaf" />{{ t('locations.currentPlants') }}</h4><div ref="selectionHeader" class="page-actions" /></header>
   <div class="location-plants-controls"><div class="field"><label :for="`${id}-status`">{{ t('plants.status') }}</label><select :id="`${id}-status`" v-model="status" v-app-select="{ filter: t('selectControl.filter'), empty: t('selectControl.empty') }"><option value="all">{{ t('plants.all') }}</option><option value="active">{{ t('plants.active') }}</option><option value="planned">{{ t('plants.phases.planned') }}</option></select></div><ResetFilters :disabled="status === 'all'" @reset="status = 'all'" /></div>
-  <Message v-if="error" type="error" closable role="alert">{{ t('auth.errors.requestFailed') }}</Message>
+  <Message v-if="error" type="error" closable role="alert">{{ t('auth.errors.requestFailed') }} <ListActionButton icon="refresh" :label="t('actions.retry')" :disabled="loading" @click="load()" /></Message>
   <p v-else-if="loading" role="status">{{ t('plants.loading') }}</p>
   <p v-else-if="!rows.length">{{ t(status === 'all' ? 'locations.noPlants' : 'locations.noMatchingPlants') }}</p>
   <PlantBatchActions :selection-target="selectionHeader" v-model="batchSelection" :plants="rows" :disabled="loading" @changed="load()" @access-lost="emit('accessLost', $event)" />

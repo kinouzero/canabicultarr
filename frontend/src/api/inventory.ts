@@ -14,7 +14,7 @@ export const storageLocationsApi = {
 };
 export interface StockBalance { id: string; quantity: string; location: StorageLocation }
 export interface StockMovement { id: string; requestId: string; version: number; kind: MovementKind; quantity: string; reason: string; itemName: string; unit: StockUnit; source: StockLocationSnapshot | null; destination: StockLocationSnapshot | null; sourceBefore: string | null; sourceAfter: string | null; destinationBefore: string | null; destinationAfter: string | null; totalAfter: string | null; recordedAt: string; actor: { id: string; name: string | null } }
-export interface MovementInput { kind: MovementKind; quantity: string; reason: string; version: number; request_id: string; source?: Pick<StorageLocation, 'id'>; destination?: Pick<StorageLocation, 'id'> }
+export interface MovementInput { kind: MovementKind; quantity: string; reason?: string | null; version: number; request_id: string; source?: Pick<StorageLocation, 'id'>; destination?: Pick<StorageLocation, 'id'> }
 export const inventoryApi = {
  list: (filters: Record<string, string>, page = 1) => apiRequest<Page<InventoryItem> & { canEditCatalog?: boolean }>(`inventory/items?${new URLSearchParams({ ...filters, page: String(page) })}`, undefined, { raw: true }),
  create: (input: ItemInput) => apiRequest<InventoryItem>('inventory/items', input),

@@ -8,6 +8,8 @@ class LifecycleSetting extends Model
 {
     public $incrementing = false;
 
+    public const WATERING_MODES = ['water', 'fertilizer', 'alternate'];
+
     protected $guarded = ['id'];
 
     protected function casts(): array

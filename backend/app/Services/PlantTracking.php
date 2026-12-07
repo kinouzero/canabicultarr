@@ -49,6 +49,9 @@ class PlantTracking
                 $query->where($key, $criteria[$key]);
             }
         }
+        if (isset($criteria['is_triploid'])) {
+            $query->whereRelation('strain', 'is_triploid', (bool) $criteria['is_triploid']);
+        }
         if (filled($criteria['location_id'] ?? null)) {
             $query->where($criteria['location_type'].'_id', $criteria['location_id']);
         }

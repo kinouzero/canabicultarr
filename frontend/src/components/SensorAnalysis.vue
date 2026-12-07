@@ -125,9 +125,8 @@ onUnmounted(() => { sequence++; tableSequence++; });
 <template><section class="insight-workspace" data-testid="sensor-analysis" :aria-busy="loading"><div class="insight-section-heading"><p v-if="sensor" class="insight-help">{{ sensor.device.name }} · {{ sensor.measurementType.name }}<DeviceAssignment :device="sensor.device" /></p><div v-else />
    <div class="insight-actions sensor-history-actions"><RecordQrButton v-if="sensor && sensor.id === selectedId" :record="{ type: 'sensor', id: sensor.id, name: sensor.name }" :disabled="loading" />
     <InsightOptions v-model="prefs.sections" :options="sectionOptions" />
-    <ListActionButton icon="download" :label="t('reports.download')" :disabled="!report || loading" @click="download" />
-    <ListActionButton icon="refresh" :label="t('insights.refresh')" :loading="loading" :disabled="!selectedId" @click="load" /></div></div>
-  <Message v-if="error" type="error" closable role="alert">{{ t(error) }}</Message>
+    <ListActionButton icon="download" :label="t('reports.download')" :disabled="!report || loading" @click="download" /></div></div>
+  <Message v-if="error" type="error" closable role="alert">{{ t(error) }} <ListActionButton icon="refresh" :label="t('actions.retry')" :loading="loading" :disabled="!selectedId" @click="load" /></Message>
   <div class="search-filters sensor-analysis-filters"><div class="sensor-filter-row"><div class="filter-field"><label :for="`${id}-period`">{{ t('insights.period') }}</label><select :id="`${id}-period`" v-model="prefs.period" v-app-select="{ filter: t('selectControl.filter'), empty: t('selectControl.empty') }"><option v-for="period in ['24h','7d','30d','custom']" :key="period" :value="period">{{ t(`insights.${period}`) }}</option></select></div>
    <div class="filter-field"><label :for="`${id}-group`">{{ t('reports.group') }}</label><select :id="`${id}-group`" v-model="prefs.group" v-app-select="{ filter: t('selectControl.filter'), empty: t('selectControl.empty') }"><option value="hour">{{ t('reports.hour') }}</option><option value="day">{{ t('reports.day') }}</option></select></div></div>
    <ReferenceSelect v-if="sensor" :key="`${sensor.id}:${sensor.measurementType.unit}`" v-model="compareId" :label="t('insights.compare')" :placeholder="t('insights.noComparison')" :fetch-page="comparisonPage" @access-lost="emit('accessLost', $event)" />

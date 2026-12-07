@@ -3,13 +3,14 @@ import type { LifecycleAction, LifecycleStage } from '../lib/lifecycle';
 import { apiRequest } from './auth';
 import type { LocationContext, Page } from './types';
 import type { MeasurementNature } from './sensors';
-import type { Durations, Strain } from './strains';
+import type { Durations, Strain, TriploidFilter } from './strains';
 export type PlantPhase = string;
 export type PlantAction = string;
 export interface WateringNeed { needed: boolean; reason: 'elapsed' | 'moisture' | null; alertDays?: number; moistureThreshold?: number; measurement?: { percent: number; observedAt: string } | null; timerDueAt?: string | null }
 export interface WateringState {
  need?: WateringNeed;
- status: 'unavailable' | 'choose' | 'alternate' | 'flush';
+ status: 'unavailable' | 'choose' | 'alternate' | 'flush' | 'water' | 'fertilizer';
+ showFertilizerHint?: boolean;
  last: { occurredAt: string; withProducts: boolean } | null;
  nextWithProducts: boolean | null; flushStartsAt: string | null; flushDays: number;
 }
@@ -51,7 +52,7 @@ export const plantsApi = {
  remove: (record: Plant) => apiRequest<void>(`plants/${encodeURIComponent(record.id)}`, { version: record.version }, { method: 'DELETE' }),
  consumables: (id: string, action?: string, at?: string) => apiRequest<{ schedule?: import('../lib/fertilizer-periods').FertilizerPlan | null; container: ConsumableProduct | null; currentContainer: { inventoryItemId: string; name: string; capacityLiters: string } | null; waterLiters: string | null; canConsume: boolean; products: ConsumableProduct[] }>(`plants/${encodeURIComponent(id)}/consumables${action || at ? `?${new URLSearchParams({ ...(action ? { action } : {}), ...(at ? { at } : {}) })}` : ''}`),
  maintenanceTypes: () => apiRequest<string[]>('plants/maintenance-types'),
- list: (search = '', page = 1, status = 'active', phase = '', sort = 'name_asc', perPage = 20, location?: LocationContext | null) => apiRequest<Page<Plant>>(`plants?${new URLSearchParams({ search, page: String(page), status, phase, sort, per_page: String(perPage), ...(location ? { location_type: location.type, location_id: location.id } : {}) })}`, undefined, { raw: true }),
+ list: (search = '', page = 1, status = 'active', phase = '', sort = 'name_asc', perPage = 20, location?: LocationContext | null, triploid: TriploidFilter = '') => apiRequest<Page<Plant>>(`plants?${new URLSearchParams({ search, page: String(page), status, phase, sort, per_page: String(perPage), ...(location ? { location_type: location.type, location_id: location.id } : {}), ...(triploid ? { is_triploid: triploid } : {}) })}`, undefined, { raw: true }),
  get: (id: string) => apiRequest<Plant>(`plants/${encodeURIComponent(id)}`),
  create: (input: PlantInput) => apiRequest<Plant>('plants', input),
  update: (id: string, input: Partial<PlantInput>) => apiRequest<Plant>(`plants/${encodeURIComponent(id)}`, input, { method: 'PATCH' }),

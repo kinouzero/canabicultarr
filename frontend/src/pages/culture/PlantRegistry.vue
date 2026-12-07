@@ -18,7 +18,7 @@ import PlantActionTabs from '../../components/PlantActionTabs.vue';
 import { emptyInventoryDraft, stockCommentContext, fertilizerPayload, substratePayload, containerPayload } from '../../lib/plant-inventory';
 import PlantBatchActions from '../../components/PlantBatchActions.vue';
 import { useFieldErrors } from '../../lib/field-errors';
-import { hasCareDraft, plantActionTab, usePlantCareValidation } from '../../lib/plant-care-form';
+import { defaultWateringChoice, hasCareDraft, plantActionTab, usePlantCareValidation } from '../../lib/plant-care-form';
 import DiscardChangesDialog from '../../components/DiscardChangesDialog.vue';
 import { useUnsavedChanges } from '../../lib/unsaved-changes';
 import ConfirmRecordDeletion from '../../components/ConfirmRecordDeletion.vue';
@@ -28,6 +28,7 @@ import { useCollectionPageSize } from '../../lib/collection-page-size';
 import CollectionPagination from '../../components/CollectionPagination.vue';
 import { useRememberDisclosure } from '../../lib/disclosure-preferences';
 import ResetFilters from '../../components/ResetFilters.vue';
+import TriploidFilterSelect from '../../components/TriploidFilterSelect.vue';
 import { useCollectionSort, sortOptions } from '../../lib/collection-sorting';
 import SortSelect from '../../components/SortSelect.vue';
 import PageTitle from '../../components/PageTitle.vue';
@@ -75,7 +76,7 @@ import { queryString, useRecordQuery } from '../../lib/route-query';
 import { locationsApi } from '../../api/locations';
 import type { LocationContext } from '../../api/types';
 import { assetsApi, type Asset } from '../../api/assets';
-import type { Strain } from '../../api/strains';
+import type { Strain, TriploidFilter } from '../../api/strains';
 import { plantsApi, type Plant, type PlantEvent, type PlantInput, type PlantAttachment, type MaintenanceType } from '../../api/plants';
 import en from '../../locales/en/plants.json';
 import fr from '../../locales/fr/plants.json';
@@ -114,7 +115,7 @@ async function loadQuickAction() {
 const recordRoute = useRecordQuery('plant'); const router = useRouter();
 const listLocation = ref<LocationContext | null>(null);
 const rows = ref<Plant[]>([]); const search = ref(''); const phase = ref('');
-const status = ref('active');
+const status = ref('active'); const triploid = ref<TriploidFilter>('');
 const page = ref(1); const lastPage = ref(1); const total = ref(0); const loading = ref(false); const saving = ref(false);
 const error = ref(''); const notice = ref(''); const formOpen = ref(false); const editing = ref<Plant | null>(null);
 const detailOpen = ref(false); const detailId = ref('');
@@ -167,7 +168,7 @@ function editSnapshot() {
  return JSON.stringify([form, strain.value?.id ?? null, location.value ? [location.value.type, location.value.id] : null, linkedDevices.value.map(device => device.id).sort(), summarySensorIds.value?.slice().sort() ?? null]);
 }
 const editDirty = computed(() => formOpen.value && editSnapshot() !== editBaseline.value);
-const activeCareForm = computed(() => actionFor.value ? actionForm : wateringFor.value ? wateringForm : maintenanceFor.value ? { ...maintenanceForm, customType: maintenanceForm.type === '__new__' ? maintenanceForm.customType : '' } : null);
+const activeCareForm = computed(() => actionFor.value ? actionForm : wateringFor.value ? { ...wateringForm, choice: wateringForm.choice === defaultWateringChoice(wateringFor.value) ? '' : wateringForm.choice } : maintenanceFor.value ? { ...maintenanceForm, customType: maintenanceForm.type === '__new__' ? maintenanceForm.customType : '' } : null);
 const inventoryChanged = ref(false);
 const careDirty = computed(() => !!activeCareForm.value && (hasCareDraft(activeCareForm.value, attachmentFiles.value) || inventoryChanged.value || busy.value || attachmentPending.value));
 const dirty = computed(() => editDirty.value || careDirty.value);
@@ -214,7 +215,7 @@ async function load(target = 1, preserveRows = false) {
  if (props.detailOnly) return;
  if (busy.value || formOpen.value || activeCareForm.value) return;
  const current = ++sequence; closeEntry(); loading.value = true; error.value = ''; if (!preserveRows) rows.value = [];
- try { let result = await plantsApi.list(search.value.trim(), target, status.value, phase.value, sort.value, pageSize.value, listLocation.value); if (current !== sequence) return; if (target > result.meta.last_page) result = await plantsApi.list(search.value.trim(), Math.max(1, result.meta.last_page), status.value, phase.value, sort.value, pageSize.value, listLocation.value); if (current === sequence) { rows.value = result.data; page.value = result.meta.current_page; lastPage.value = result.meta.last_page; total.value = result.meta.total; } }
+ try { let result = await plantsApi.list(search.value.trim(), target, status.value, phase.value, sort.value, pageSize.value, listLocation.value, triploid.value); if (current !== sequence) return; if (target > result.meta.last_page) result = await plantsApi.list(search.value.trim(), Math.max(1, result.meta.last_page), status.value, phase.value, sort.value, pageSize.value, listLocation.value, triploid.value); if (current === sequence) { rows.value = result.data; page.value = result.meta.current_page; lastPage.value = result.meta.last_page; total.value = result.meta.total; } }
  catch (cause) { if (current === sequence) failure(cause); }
  finally { if (current === sequence) loading.value = false; }
 }
@@ -310,7 +311,7 @@ async function openWatering(plant: Plant) {
  if (!await unsaved.confirmDiscard()) return; careValidation.clear();
  closeEntry(); clearAttachments(); actionTab.value = 'action'; wateringFor.value = { ...plant }; wateringId = crypto.randomUUID(); actionFor.value = null;
  fertilizerDraft.value = emptyInventoryDraft();
- Object.assign(wateringForm, { choice: '', comment: '', occurredAt: '' }); error.value = ''; notice.value = '';
+ Object.assign(wateringForm, { choice: defaultWateringChoice(plant), comment: '', occurredAt: '' }); error.value = ''; notice.value = '';
 }
 async function recordWatering() {
  if (attachmentPending.value) return;
@@ -409,10 +410,10 @@ watch(() => recordRoute.route.query.plant, value => {
 onUnmounted(() => { alive = false; sequence++; if (interval) clearInterval(interval); });
 const dialogId = useId();
 function resetFilters() {
- search.value = ''; status.value = 'active'; phase.value = ''; sort.value = 'name_asc'; listLocation.value = null;
- void router.replace({ path: recordRoute.route.path, query: { ...recordRoute.route.query, q: '', phase: '', sort: 'name_asc', status: 'active', page: '1', location: undefined, locationType: undefined } });
+ search.value = ''; status.value = 'active'; triploid.value = ''; phase.value = ''; sort.value = 'name_asc'; listLocation.value = null;
+ void router.replace({ path: recordRoute.route.path, query: { ...recordRoute.route.query, q: '', phase: '', sort: 'name_asc', status: 'active', page: '1', triploid: undefined, location: undefined, locationType: undefined } });
 }
-const collectionQuery = useCollectionQuery({ paths: ['/plants'], enabled: () => !props.detailOnly, fields: { q: queryField.text(search), status: queryField.choice(status, ['active', 'planned', 'archived', 'all']), phase: queryField.text(phase, 64), sort: queryField.choice(sort, sortOptions.plants) }, page, pageSize, load: target => { selected.value = null; return load(target); } });
+const collectionQuery = useCollectionQuery({ paths: ['/plants'], enabled: () => !props.detailOnly, fields: { q: queryField.text(search), triploid: queryField.choice(triploid, ['', '1', '0']), status: queryField.choice(status, ['active', 'planned', 'archived', 'all']), phase: queryField.text(phase, 64), sort: queryField.choice(sort, sortOptions.plants) }, page, pageSize, load: target => { selected.value = null; return load(target); } });
 const applyFilters = collectionQuery.apply;
 const historyQuery = useCollectionQuery({ prefix: 'plantHistory.', fields: {}, page: historyPage, enabled: () => !props.initialAction, load: target => selected.value && detail(selected.value, target, false) });
 
@@ -430,7 +431,8 @@ const selectionHeader = ref<HTMLElement | null>(null);
    <form v-if="!detailOnly" class="plant-toolbar search-filters" @submit.prevent="applyFilters"><div class="filter-primary"><div class="field filter-field"><label for="plant-search">{{ t('plants.search') }}</label><InputText placeholder="" v-model:value="search" maxlength="120" :disabled="busy" :input-props="{ 'id': 'plant-search' }"></InputText></div>
      <SortSelect v-model="sort" :options="sortOptions.plants" /></div>
     <div class="filter-secondary"><div class="field filter-field"><label for="plant-status">{{ t('plants.status') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="plant-status" v-model="status" :disabled="busy"><option value="active">{{ t('plants.active') }}</option><option value="planned">{{ t('plants.phases.planned') }}</option><option value="archived">{{ t('plants.archived') }}</option><option value="all">{{ t('plants.all') }}</option></select></div>
-     <div class="field filter-field"><label for="plant-phase">{{ t('plants.phase') }}</label><div class="phase-select"><PlantPhaseIcon v-if="phase" :phase="phase" /><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="plant-phase" v-model="phase" :disabled="busy"><option value="">{{ t('plants.allPhases') }}</option><option v-for="value in plantPhases" :key="value" :value="value">{{ phaseLabel(value, t) }}</option></select></div></div></div>
+     <div class="field filter-field"><label for="plant-phase">{{ t('plants.phase') }}</label><div class="phase-select"><PlantPhaseIcon v-if="phase" :phase="phase" /><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="plant-phase" v-model="phase" :disabled="busy"><option value="">{{ t('plants.allPhases') }}</option><option v-for="value in plantPhases" :key="value" :value="value">{{ phaseLabel(value, t) }}</option></select></div></div>
+     <TriploidFilterSelect id="plant-triploid-filter" v-model="triploid" :disabled="busy" /></div>
     <ResetFilters @reset="resetFilters" /></form>
    <FormDialog v-if="actionOnly && !formOpen && !maintenanceFor" size="compact" :icon="initialAction === 'create' ? 'leaf' : initialAction === 'edit' ? 'edit' : 'scissors'" :visible="true" :title="t(initialAction === 'create' ? 'plants.createTitle' : initialAction === 'edit' ? 'plants.editTitle' : 'plants.maintenance.record')" :close-label="t('plants.cancel')" :error="error ? t(error) : ''" @update:visible="!$event && emit('close')"><p v-if="loading" role="status">{{ t('plants.loading') }}</p><Button v-else-if="error" :aria-label="t('plants.reload')" @click="loadQuickAction" type="primary"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button></FormDialog>
    <FormDialog icon="leaf" v-if="formOpen" :visible="true" :title="t(editing ? 'plants.editTitle' : 'plants.createTitle')" :close-label="t('plants.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && closeEdit()"><template #feedback><Button v-if="error === 'plants.errors.conflict'" :aria-label="t('plants.reload')" type="default" :disabled="busy || loading" @click="reload"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button></template>
@@ -547,8 +549,8 @@ const selectionHeader = ref<HTMLElement | null>(null);
        <RichNotes v-if="selected.notes" class="plant-notes record-note" :value="selected.notes" />
        <PlantExpectedActions :plant="selected" />
        <section v-if="selected.watering && selected.watering.status !== 'unavailable'" class="plant-watering" :aria-label="t('plants.watering.title')"><h4><AppIcon name="water" />{{ t('plants.watering.title') }}</h4>
-        <p data-testid="plant-next-watering"><strong>{{ t('plants.watering.next') }} : {{ selected.watering.nextWithProducts === null ? t('plants.watering.choose') : t(selected.watering.nextWithProducts ? 'plants.watering.with' : 'plants.watering.without') }}</strong><span v-if="selected.watering.status === 'flush'"> · {{ t('plants.watering.flush') }}</span></p>
-        <p v-if="selected.watering.last" data-testid="plant-last-watering">{{ t('plants.watering.last') }} : {{ date(selected.watering.last.occurredAt) }} · {{ t(selected.watering.last.withProducts ? 'plants.watering.with' : 'plants.watering.without') }}</p><p v-else>{{ t('plants.watering.none') }}</p>
+        <p v-if="selected.watering.showFertilizerHint !== false || selected.watering.status === 'flush'" data-testid="plant-next-watering"><strong v-if="selected.watering.showFertilizerHint !== false">{{ t('plants.watering.next') }} : {{ selected.watering.nextWithProducts === null ? t('plants.watering.choose') : t(selected.watering.nextWithProducts ? 'plants.watering.with' : 'plants.watering.without') }}</strong><span v-if="selected.watering.status === 'flush'"><template v-if="selected.watering.showFertilizerHint !== false"> · </template>{{ t('plants.watering.flush') }}</span></p>
+        <p v-if="selected.watering.last" data-testid="plant-last-watering">{{ t('plants.watering.last') }} : {{ date(selected.watering.last.occurredAt) }}<span v-if="selected.watering.showFertilizerHint !== false"> · {{ t(selected.watering.last.withProducts ? 'plants.watering.with' : 'plants.watering.without') }}</span></p><p v-else>{{ t('plants.watering.none') }}</p>
         <details v-remember-disclosure="`${selected.id}:watering`"><DisclosureSummary :level="3">{{ t('recordDetails.wateringExplanation') }}</DisclosureSummary><p v-if="selected.watering.flushStartsAt">{{ t('plants.watering.flushDates', { date: date(selected.watering.flushStartsAt), days: selected.watering.flushDays }) }}</p><p>{{ t('plants.watering.needHelp') }}</p></details></section></div></div>
      <PlantReadings show-empty :context-key="`record:${selected.id}`" @access-lost="failure" v-if="selected.measurements?.length" :readings="selected.measurements" />
      <details v-remember-disclosure="`${selected.id}:hardware`" v-if="selected.devices.length" class="plant-hardware-details plant-detail-disclosure"><DisclosureSummary><span><AppIcon name="device" />{{ t('plants.devices') }}<span class="plant-section-count">{{ selected.devices.length }}</span></span></DisclosureSummary>

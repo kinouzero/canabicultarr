@@ -23,8 +23,6 @@
   "unspecified": "Not specified",
   "genetics": "Genetics",
   "triploid": "Triploid",
-  "triploidYes": "Yes",
-  "triploidNo": "No",
   "lineage": "Parents",
   "thc": "THC",
   "cbd": "CBD",
@@ -112,6 +110,13 @@
   "chooseNamed": "Choose {name}",
   "wateringTitle": "Watering alerts",
   "wateringHelp": "A recent soil moisture reading takes priority. Without one, use the watering delay set for the location.",
+  "wateringMode": {
+    "label": "Default watering",
+    "water": "Water only",
+    "fertilizer": "With fertilizer",
+    "alternate": "Alternate",
+    "help": "The with or without fertilizer hint appears only in Alternate mode."
+  },
   "wateringDays": "Default alert delay (days)",
   "wateringMoisture": "Low soil moisture threshold (%)",
   "weekCount": "{count} weeks",

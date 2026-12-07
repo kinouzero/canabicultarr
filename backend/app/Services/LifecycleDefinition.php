@@ -30,12 +30,17 @@ class LifecycleDefinition
 
     public static function stages(): array
     {
+        return self::settings()->stages;
+    }
+
+    public static function settings(): LifecycleSetting
+    {
         $request = request();
-        if (! $request->attributes->has('lifecycle.stages')) {
-            $request->attributes->set('lifecycle.stages', LifecycleSetting::findOrFail(1)->stages);
+        if (! $request->attributes->has('lifecycle.settings')) {
+            $request->attributes->set('lifecycle.settings', LifecycleSetting::findOrFail(1));
         }
 
-        return $request->attributes->get('lifecycle.stages');
+        return $request->attributes->get('lifecycle.settings');
     }
 
     public static function ids(): array

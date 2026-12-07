@@ -1,7 +1,7 @@
 import { revealTabbedControl } from './navigation';
 import { test, expect } from '../coverage/fixture';
 import { insightRoutes } from './insights-fixture';
-import { openModule } from './navigation';
+import { openModule, selectOptionByText } from './navigation';
 
 test('collection URLs restore criteria and pages through reload, history and reset without writing records', async ({ page }) => {
  const { errors } = await insightRoutes(page);
@@ -51,6 +51,35 @@ test('inventory and strain criteria remain independent and invalid query values 
  await expect(page.locator('#plant-search')).toHaveValue('');
  await page.goBack();
  await expect(page.locator('#inventory-search')).toHaveValue('Seeds');
+ expect(errors).toEqual([]);
+});
+
+test('plant and strain search persist and clear the triploid filter independently', async ({ page }) => {
+ const { errors } = await insightRoutes(page);
+ const requests: URL[] = [];
+ for (const [path, selector] of [['plants', '#plant-triploid-filter'], ['strains', '#strain-triploid-filter']]) {
+  await page.route(`**/api/v1/${path}?*`, route => {
+   const url = new URL(route.request().url());
+   requests.push(url);
+   return route.fulfill({ json: { data: [], meta: { current_page: Number(url.searchParams.get('page')), last_page: 4, total: 65, per_page: 20 } } });
+  });
+  await page.goto(`/${path}?q=Fictional&triploid=1&page=3`);
+  const filter = page.locator(selector);
+  await expect(filter).toHaveValue('1');
+  await expect.poll(() => requests.at(-1)?.searchParams.get('is_triploid')).toBe('1');
+  expect(requests.at(-1)?.searchParams.get('page')).toBe('3');
+  await (await revealTabbedControl(filter)).selectOption('0');
+  await expect.poll(() => new URL(page.url()).searchParams.get('triploid')).toBe('0');
+  await expect.poll(() => requests.at(-1)?.searchParams.get('is_triploid')).toBe('0');
+  expect(requests.at(-1)?.searchParams.get('page')).toBe('1');
+  expect(requests.at(-1)?.searchParams.get('search')).toBe('Fictional');
+  await page.reload();
+  await expect(filter).toHaveValue('0');
+  await page.getByRole('button', { name: 'Réinitialiser les filtres', exact: true }).click();
+  await expect(filter).toHaveValue('');
+  await expect.poll(() => requests.at(-1)?.searchParams.has('is_triploid')).toBe(false);
+  await expect.poll(() => new URL(page.url()).searchParams.has('triploid')).toBe(false);
+ }
  expect(errors).toEqual([]);
 });
 
@@ -134,6 +163,65 @@ test('Back retains an inventory edit until discard is explicitly accepted', asyn
  await expect(page.locator('#inventory-name')).toHaveCount(0);
  expect(new URL(page.url()).searchParams.has('stock')).toBe(false);
  expect(writes).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('an inventory card saves a stock count without a reason and refreshes the card and history', async ({ page }) => {
+ const { errors } = await insightRoutes(page);
+ const item = { id: 'stock-one', name: 'Fictional stock', type: 'seeds', unit: 'piece', unitLocked: true, totalQuantity: '4', threshold: '2', decimalPlaces: 0, isLowStock: false, isArchived: false, version: 3, canManage: true, canEditCatalog: false, description: 'Fictional notes', sku: 'STOCK-01' };
+ const location = { id: 'shelf-one', name: 'Fictional shelf' };
+ const readonly = { ...item, id: 'stock-two', name: 'Read-only stock', canManage: false };
+ const archived = { ...item, id: 'stock-three', name: 'Archived stock', isArchived: true };
+ let submitted: Record<string, unknown> | undefined;
+ const movements: unknown[] = [];
+
+ await page.route('**/api/v1/**', route => {
+  const { pathname } = new URL(route.request().url());
+  const data = (value: unknown) => route.fulfill({ json: { data: value } });
+  const list = (value: unknown[]) => route.fulfill({ json: { data: value, meta: { current_page: 1, last_page: 1, total: value.length, per_page: 20 } } });
+  if (pathname.endsWith('/inventory/items')) return list([item, readonly, archived]);
+  if (pathname.endsWith('/inventory/locations')) return list([location]);
+  if (pathname.endsWith('/inventory/items/stock-one')) return data(item);
+  if (pathname.endsWith('/inventory/items/stock-one/balances')) return list([{ id: 'balance-one', quantity: item.totalQuantity, location }]);
+  if (pathname.endsWith('/inventory/items/stock-one/movements')) {
+   if (route.request().method() === 'GET') return list(movements);
+   submitted = route.request().postDataJSON();
+   item.totalQuantity = '7';
+   item.version++;
+   const movement = { id: 'count-one', kind: 'count', quantity: '7', unit: 'piece', reason: '', destination: location, destinationBefore: '4', destinationAfter: '7', totalAfter: '7', recordedAt: '2026-12-07T10:00:00Z', actor: { id: 'actor-one', name: 'Stock manager' } };
+   movements.unshift(movement);
+   return data(movement);
+  }
+  return route.fallback();
+ });
+
+ await page.setViewportSize({ width: 390, height: 844 });
+ await page.goto('/inventory');
+ const trigger = page.getByRole('button', { name: 'Mouvement de stock pour Fictional stock', exact: true });
+ await expect(page.getByRole('button', { name: 'Mouvement de stock pour Read-only stock', exact: true })).toHaveCount(0);
+ await expect(page.getByRole('button', { name: 'Mouvement de stock pour Archived stock', exact: true })).toHaveCount(0);
+ await trigger.click();
+ const editor = page.getByRole('dialog', { name: 'Enregistrer un mouvement', exact: true });
+ await expect(editor).toContainText('Fictional stock');
+ await expect(editor.locator('#movement-kind')).toHaveValue('count');
+ await expect(page.getByRole('dialog', { name: 'Fictional stock', exact: true })).toHaveCount(0);
+ expect(new URL(page.url()).searchParams.has('stock')).toBe(false);
+ await editor.locator('#movement-quantity').fill('7');
+ await expect(editor.getByLabel('Motif ou référence (facultatif)')).toHaveValue('');
+ await selectOptionByText(page, '#inventory-destination', location.name);
+ await editor.getByRole('button', { name: 'Valider le mouvement', exact: true }).click();
+ await expect(editor).toHaveCount(0);
+ await expect(page.locator('.resource-card').filter({ has: trigger }).locator('.resource-metric strong')).toHaveText('7');
+ expect(submitted).toMatchObject({ kind: 'count', quantity: '7', destination: { id: location.id }, version: 3, request_id: expect.any(String) });
+ expect(submitted).not.toHaveProperty('reason');
+ await page.getByRole('button', { name: 'Stocks et historique de Fictional stock', exact: true }).click();
+ const detail = page.getByRole('dialog', { name: 'Fictional stock', exact: true });
+ await expect(detail.locator('.stock-total strong')).toHaveText('7 pièces');
+ await expect(detail.getByRole('button', { name: 'Actualiser les détails', exact: true })).toHaveCount(0);
+ await expect(detail.getByText(location.name, { exact: true })).toBeVisible();
+ await detail.locator('.stock-history summary').click();
+ await expect(detail.getByText('Stock manager', { exact: true })).toBeVisible();
+ await expect(detail.locator('.stock-history-reason')).toHaveCount(0);
+ expect(errors).toEqual([]);
 });
 
 test('location trails resolve exact parents and unavailable scopes never fall back to all sites', async ({ page }) => {

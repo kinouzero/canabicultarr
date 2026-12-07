@@ -324,6 +324,14 @@ const selectionHeader = ref<HTMLElement | null>(null);
 .home-room > .home-zone { margin-top: var(--space-3); }
 .home-zone > .zone-heading,
 .home-zone > :deep(.location-readings) { width: auto; margin-inline-start: var(--space-3); }
+:global(html:not(.app-dark) .plant-home .home-room .disclosure-summary:is([data-level="2"], [data-level="3"])) {
+ border: 1px solid color-mix(in srgb, var(--theme-focus) 40%, var(--theme-border));
+ background: color-mix(in srgb, var(--theme-focus) 12%, var(--theme-subtle));
+ color: var(--theme-text);
+}
+:global(html:not(.app-dark) .plant-home .home-room .disclosure-summary:is([data-level="2"], [data-level="3"]):hover) {
+ background: color-mix(in srgb, var(--theme-focus) 19%, var(--theme-subtle));
+}
 .home-zone > .zone-gallery { margin-top: var(--space-2); }
 .unassigned-heading { display: flex; align-items: center; gap: var(--space-1-5); margin: var(--space-3) var(--space-3) var(--space-2); color: var(--theme-muted); font-size: .75rem; font-weight: 550; }
 .unassigned-heading svg { width: .9rem; height: .9rem; flex-shrink: 0; }

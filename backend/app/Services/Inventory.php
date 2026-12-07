@@ -164,7 +164,7 @@ class Inventory
                 $locations[] = app(InventoryLocations::class)->resolve($current, $id);
             }
             $requestId = strtolower($data['request_id']);
-            $reason = trim($data['reason']);
+            $reason = trim($data['reason'] ?? '');
             $hash = hash('sha256', json_encode([$current->uuid, $kind, $amount, $source['id'] ?? null, $destination['id'] ?? null, $reason, (int) $data['version']], JSON_THROW_ON_ERROR));
             $existing = $item->movements()->withoutGlobalScopes()->where('request_id', $requestId)->first();
             if ($existing) {
@@ -191,8 +191,11 @@ class Inventory
             if ($item->unit === 'piece' && $amount % 1000 !== 0) {
                 throw ValidationException::withMessages(['quantity' => ['inventory.validation.wholePieces']]);
             }
-            if (($source !== null) !== in_array($kind, ['issue', 'transfer'], true) || ($destination !== null) !== in_array($kind, ['receipt', 'transfer', 'count'], true) || $reason === '' || mb_strlen($reason) > 500) {
+            if (($source !== null) !== in_array($kind, ['issue', 'transfer'], true) || ($destination !== null) !== in_array($kind, ['receipt', 'transfer', 'count'], true)) {
                 throw ValidationException::withMessages(['source' => ['inventory.validation.locationInvalid']]);
+            }
+            if (mb_strlen($reason) > 500) {
+                throw ValidationException::withMessages(['reason' => ['inventory.validation.reasonInvalid']]);
             }
             if ($source && $destination && $source['id'] === $destination['id']) {
                 throw ValidationException::withMessages(['destination' => ['inventory.validation.differentLocations']]);
