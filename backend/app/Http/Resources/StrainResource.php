@@ -20,7 +20,7 @@ class StrainResource extends JsonResource
             'seedStock' => $stock ? ['id' => $stock->id, 'name' => $stock->name, 'quantity' => StockQuantity::format($quantity), 'isArchived' => $stock->is_archived, 'scoped' => $restricted] : null,
             'theoreticalYield' => $this->theoretical_yield,
             'id' => $this->id, 'name' => $this->name, 'sourceUrl' => $this->source_url,
-            'classification' => $this->classification, 'genetics' => $this->genetics,
+            'classification' => $this->classification, 'genetics' => $this->genetics, 'isTriploid' => $this->is_triploid,
             'lineage' => $this->lineage, 'thc' => $this->thc, 'cbd' => $this->cbd,
             'aroma' => $this->aroma, 'reportedEffects' => $this->reported_effects, 'notes' => $this->notes,
             'durationOverrides' => (object) ($this->duration_overrides ?? []),

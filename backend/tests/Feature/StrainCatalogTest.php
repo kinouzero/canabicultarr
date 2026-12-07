@@ -80,6 +80,19 @@ class StrainCatalogTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_triploid_flag_defaults_to_false_and_can_be_changed(): void
+    {
+        $id = $this->actingAs($this->admin())->postJson('/api/v1/strains', ['name' => 'Triploid flag test'])
+            ->assertCreated()->assertJsonPath('data.isTriploid', false)->json('data.id');
+        $url = '/api/v1/strains/'.$id;
+
+        $this->patchJson($url, ['version' => 1, 'is_triploid' => true])->assertOk()->assertJsonPath('data.isTriploid', true);
+        $this->patchJson($url, ['version' => 2, 'notes' => 'Keep triploid status'])->assertOk()->assertJsonPath('data.isTriploid', true);
+        $this->patchJson($url, ['version' => 3, 'is_triploid' => 'unknown'])->assertUnprocessable();
+        $this->patchJson($url, ['version' => 3, 'is_triploid' => false])->assertOk()->assertJsonPath('data.isTriploid', false);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.isTriploid', false);
+    }
+
     public function test_names_are_unique_case_insensitively_even_in_archives(): void
     {
         Strain::create(['name' => 'Catalog Name', 'is_archived' => true]);

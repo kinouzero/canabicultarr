@@ -104,7 +104,7 @@ async function loadStock() {
 }
 const textFields = ['name', 'sourceUrl', 'lineage', 'thc', 'cbd', 'aroma', 'reportedEffects', 'notes'] as const;
 type TextField = typeof textFields[number];
-const form = reactive({ ...Object.fromEntries(textFields.map(k => [k, ''])) as Record<TextField, string>, classification: '', isArchived: false });
+const form = reactive({ ...Object.fromEntries(textFields.map(k => [k, ''])) as Record<TextField, string>, classification: '', isTriploid: false, isArchived: false });
 const theoreticalYield = ref<string | number>('');
 const overrides = reactive({} as Record<DurationKey, number | ''>);
 function apiField(field: string) { return field === 'sourceUrl' ? 'source_url' : field === 'reportedEffects' ? 'reported_effects' : field; }
@@ -182,7 +182,7 @@ async function edit(row: Strain | null = null) {
  seedStock.value = row?.seedStock ?? null;
  editing.value = row ? { ...row, durationOverrides: { ...row.durationOverrides } } : null;
  for (const field of textFields) form[field] = row?.[field] ?? '';
- form.classification = row?.classification ?? ''; form.isArchived = row?.isArchived ?? false;
+ form.classification = row?.classification ?? ''; form.isTriploid = row?.isTriploid ?? false; form.isArchived = row?.isArchived ?? false;
  for (const stage of durationKeys.value) overrides[stage] = row?.durationOverrides[stage] ?? '';
  editBaseline.value = editSnapshot(); editorTab.value = 'general'; open.value = true; error.value = ''; notice.value = ''; fields.value = {}; void loadStock();
 }
@@ -224,7 +224,7 @@ async function save() {
  try {
    const input: StrainInput = {
     theoretical_yield: String(theoreticalYield.value).trim() || null, seed_inventory_item_id: seedStock.value?.id ?? null, name: form.name, source_url: form.sourceUrl || null, classification: form.classification || null,
-    genetics: editing.value?.genetics ?? null, lineage: form.lineage || null, thc: form.thc || null, cbd: form.cbd || null,
+    is_triploid: form.isTriploid, genetics: editing.value?.genetics ?? null, lineage: form.lineage || null, thc: form.thc || null, cbd: form.cbd || null,
     aroma: form.aroma || null, reported_effects: form.reportedEffects || null, notes: form.notes || null,
     duration_overrides: Object.fromEntries(durationKeys.value.map(k => [k, overrides[k] === '' ? null : overrides[k]])), is_archived: form.isArchived,
    };
@@ -295,12 +295,15 @@ const selectionHeader = ref<HTMLElement | null>(null);
 <div class="field dialog-wide"><label for="strain-name">{{ t('catalog.name') }}</label><InputText placeholder="" v-bind="validation.attrs('name')" v-model:value="form.name" maxlength="120" :disabled="saving" :status="!!fields.name ? 'error' : undefined" :input-props="{ 'id': 'strain-name' }"></InputText><small v-if="fields.name" id="strain-name-error" class="field-error" role="alert">{{ t(fields.name) }}</small></div>
 <fieldset class="dialog-section"><legend>{{ t('modalSections.characteristics') }}</legend>
 <div class="dialog-form-grid"><div class="field"><label for="strain-genetics">{{ t('catalog.genetics') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="strain-genetics" v-bind="validation.attrs('classification')" v-model="form.classification" :disabled="saving"><option value="">{{ t('catalog.unspecified') }}</option><option v-for="value in ['indica', 'sativa', 'hybrid']" :key="value" :value="value">{{ t(`catalog.classificationValues.${value}`) }}</option></select><small v-if="fields.classification" id="strain-genetics-error" class="field-error" role="alert">{{ t(fields.classification) }}</small></div>
+<AppSwitch id="strain-triploid" v-model="form.isTriploid" :disabled="saving">{{ t('catalog.triploid') }}</AppSwitch>
+     <div v-for="field in (['thc', 'cbd'] as const)" :key="field" class="field"><label :for="`strain-${field}`">{{ t(`catalog.${field}`) }}</label>
+      <InputText placeholder="" v-bind="validation.attrs(field)" v-model:value="form[field]" maxlength="120" :disabled="saving" :status="!!fields[field] ? 'error' : undefined" :input-props="{ id: `strain-${field}` }" />
+      <small v-if="fields[field]" :id="`strain-${field}-error`" class="field-error" role="alert">{{ t(fields[field]) }}</small></div>
 <div class="field"><label for="strain-yield">{{ t('catalog.theoreticalYield') }} (g/m²)</label><input id="strain-yield" v-bind="validation.attrs('theoretical_yield')" v-model="theoreticalYield" type="number" min="0" max="99999999.99" step="0.01" :disabled="saving" /><small v-if="fields.theoretical_yield" id="strain-yield-error" role="alert" class="field-error">{{ t(fields.theoretical_yield) }}</small></div>
-     <div v-for="field in (['thc', 'cbd', 'lineage', 'aroma', 'reportedEffects'] as const)" :key="field" class="field" :class="{ 'dialog-wide': field === 'lineage' }"><label :for="`strain-${field}`">{{ t(`catalog.${field}`) }}</label>
-      <InputText placeholder="" v-if="['thc', 'cbd'].includes(field)" v-bind="validation.attrs(apiField(field))" v-model:value="form[field]" maxlength="120" :disabled="saving" :status="!!fields[field] ? 'error' : undefined" :input-props="{ 'id': `strain-${field}` }"></InputText>
-      <textarea v-else :id="`strain-${field}`" v-bind="validation.attrs(apiField(field))" v-model="form[field]" maxlength="2000" rows="3" :disabled="saving" />
-      <small v-if="fields[apiField(field)]" :id="`strain-${field}-error`" class="field-error" role="alert">{{ t(fields[apiField(field)]) }}</small></div></div></fieldset>
-<div class="field dialog-wide"><label for="strain-sourceUrl">{{ t('catalog.sourceUrl') }}</label><InputText placeholder="" v-bind="validation.attrs('source_url')" v-model:value="form.sourceUrl" maxlength="2000" :disabled="saving" :status="!!fields.source_url ? 'error' : undefined" :input-props="{ 'id': 'strain-sourceUrl' }"></InputText><small v-if="fields.source_url" id="strain-sourceUrl-error" class="field-error" role="alert">{{ t(fields.source_url) }}</small></div>
+     <div v-for="field in (['lineage', 'aroma', 'reportedEffects'] as const)" :key="field" class="field"><label :for="`strain-${field}`">{{ t(`catalog.${field}`) }}</label>
+      <textarea :id="`strain-${field}`" v-bind="validation.attrs(apiField(field))" v-model="form[field]" maxlength="2000" rows="3" :disabled="saving" />
+      <small v-if="fields[apiField(field)]" :id="`strain-${field}-error`" class="field-error" role="alert">{{ t(fields[apiField(field)]) }}</small></div>
+<div class="field dialog-wide"><label for="strain-sourceUrl">{{ t('catalog.sourceUrl') }}</label><InputText placeholder="" v-bind="validation.attrs('source_url')" v-model:value="form.sourceUrl" maxlength="2000" :disabled="saving" :status="!!fields.source_url ? 'error' : undefined" :input-props="{ 'id': 'strain-sourceUrl' }"></InputText><small v-if="fields.source_url" id="strain-sourceUrl-error" class="field-error" role="alert">{{ t(fields.source_url) }}</small></div></div></fieldset>
 
     <AppSwitch class="archive-check" v-model="form.isArchived" :disabled="saving">{{ t('catalog.archive') }}</AppSwitch><p>{{ t('catalog.archiveHelp') }}</p>
   </div></NTabPane>
@@ -329,8 +332,9 @@ const selectionHeader = ref<HTMLElement | null>(null);
      <div class="record-badges"><RecordStatusTag :value="selected.isArchived ? 'archived' : 'active'" :options="[{ value: 'active', label: t('catalog.activeTag'), type: 'success' }, { value: 'archived', label: t('catalog.archivedTag'), type: 'default' }]" :interactive="selected.canManage" :busy="saving || loading" :label="t('collection.changeStatus', { name: selected.name })" @update:value="toggleStatus(selected)" /><StrainGeneticsTag :classification="selected.classification" /><span class="record-badge muted card-reference" :title="selected.id">#{{ selected.id.slice(0, 8) }}</span><a v-if="selected.sourceUrl" class="record-web-link" :aria-label="t('catalog.sourceUrl')" :title="t('catalog.sourceUrl')" :href="selected.sourceUrl" target="_blank" rel="noopener noreferrer"><AppIcon name="web" /></a></div>
      <div class="record-overview"><div><PhotoGallery :key="`${selected.id}:${selected.version}`" kind="strain" :record-id="selected.id" :name="selected.name" @failure="failure"><template #actions><RecordPhotoActions overlay v-if="selected.canManage" :disabled="saving || detailLoading" :has-photo="false" :fetch-photos="photosApi.library" @select="addPhoto" :upload-file="uploadPhoto" :upload-error="error ? t(error) : ''" @access-lost="failure" /></template></PhotoGallery></div>
       <div class="record-summary"><div class="record-metrics"><div class="record-metric seed-stock"><small>{{ t('catalog.seedStock') }}</small><strong>{{ selected.seedStock ? t('catalog.seedQuantity', { count: seedQuantity(selected.seedStock.quantity) }) : t('catalog.noSeedStock') }}</strong><small v-if="selected.seedStock?.scoped">{{ t('catalog.scopedStock') }}</small></div>
-        <div class="record-metric"><small>{{ t('catalog.theoreticalYield') }}</small><strong>{{ selected.theoreticalYield != null ? t('catalog.yieldValue', { count: n(Number(selected.theoreticalYield), { maximumFractionDigits: 2 }) }) : t('catalog.unspecified') }}</strong></div>
-        <div v-for="field in (['thc', 'cbd'] as const).filter(key => selected?.[key])" :key="field" class="record-metric"><small>{{ t(`catalog.${field}`) }}</small><strong>{{ selected[field] }}</strong></div></div>
+        <div class="record-metric"><small>{{ t('catalog.triploid') }}</small><strong>{{ t(selected.isTriploid ? 'catalog.triploidYes' : 'catalog.triploidNo') }}</strong></div>
+        <div v-for="field in (['thc', 'cbd'] as const).filter(key => selected?.[key])" :key="field" class="record-metric"><small>{{ t(`catalog.${field}`) }}</small><strong>{{ selected[field] }}</strong></div>
+        <div class="record-metric"><small>{{ t('catalog.theoreticalYield') }}</small><strong>{{ selected.theoreticalYield != null ? t('catalog.yieldValue', { count: n(Number(selected.theoreticalYield), { maximumFractionDigits: 2 }) }) : t('catalog.unspecified') }}</strong></div></div>
        <dl class="record-facts"><div v-for="field in (['lineage', 'aroma', 'reportedEffects'] as const).filter(key => selected?.[key])" :key="field"><dt>{{ t(`catalog.${field}`) }}</dt><dd v-if="field === 'lineage'"><button type="button" class="lineage-value" :title="selected.lineage ?? undefined" :aria-label="t('catalog.readLineage')" aria-haspopup="dialog" :aria-expanded="lineageExpanded" @click="showLineage"><span>{{ selected.lineage }}</span><AppIcon name="expand" /></button></dd><dd v-else>{{ selected[field] }}</dd></div></dl>
        <FormDialog :visible="lineageExpanded" :title="t('catalog.lineage')" :close-label="t('actions.close')" size="compact" @update:visible="lineageExpanded = $event; if (!$event) restoreLineageFocus()"><p class="lineage-full">{{ selected.lineage }}</p></FormDialog>
        <RichNotes v-if="selected.notes" class="record-note" :value="selected.notes" /></div></div>

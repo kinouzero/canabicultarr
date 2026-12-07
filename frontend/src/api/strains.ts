@@ -11,11 +11,12 @@ export interface Strain {
  theoreticalYield: string | null;
  seedStock: { id: string; name: string; quantity: string; isArchived: boolean; scoped: boolean } | null;
  id: string; name: string; sourceUrl: string | null; classification: 'indica' | 'sativa' | 'hybrid' | null;
- genetics: string | null; lineage: string | null; thc: string | null; cbd: string | null;
+ isTriploid: boolean; genetics: string | null; lineage: string | null; thc: string | null; cbd: string | null;
  aroma: string | null; reportedEffects: string | null; notes: string | null;
  durationOverrides: Partial<Durations>; isArchived: boolean; version: number; canManage: boolean;
 }
 export interface StrainInput {
+ is_triploid?: boolean;
  theoretical_yield?: string | null;
  seed_inventory_item_id?: string | null;
  name: string; source_url: string | null; classification: string | null; genetics: string | null;

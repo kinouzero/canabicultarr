@@ -24,6 +24,7 @@ class SaveStrainRequest extends FormRequest
             'source_url' => ['sometimes', 'nullable', 'string', 'max:2000', 'url:http,https'],
             'classification' => ['sometimes', 'nullable', Rule::in(['indica', 'sativa', 'hybrid'])],
             'theoretical_yield' => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'between:0,99999999.99'],
+            'is_triploid' => ['sometimes', 'boolean'],
             'thc' => ['sometimes', 'nullable', 'string', 'max:120'],
             'cbd' => ['sometimes', 'nullable', 'string', 'max:120'],
             'seed_inventory_item_id' => ['sometimes', 'nullable', 'uuid', Rule::exists('inventory_items', 'id')->where('unit', 'piece')->where('type', 'seeds'), Rule::unique('strains', 'seed_inventory_item_id')->ignore($this->route('strain')?->id)],

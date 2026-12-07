@@ -24,7 +24,7 @@ async function session(page: Page, canManage = true, rich = false, age: { day?: 
  const errors: string[] = []; const requests: string[] = []; const mutations: { path: string; input: Record<string, unknown> }[] = [];
  page.on('pageerror', error => errors.push(error.message));
  const meta = { current_page: 1, last_page: 1, total: 1, per_page: 20 };
- const strain = { id: 'strain-one', name: 'Fictional Strain', theoreticalYield: '550.50', sourceUrl: 'https://example.test/strain', classification: 'hybrid', genetics: 'Fictional genetics', lineage: strainLineage, thc: '20%', cbd: '1%', aroma: 'Fictional aroma', reportedEffects: 'Fictional effects', notes: 'Fictional strain notes', seedStock: { id: 'stock-one', name: 'Seed stock', quantity: '12', isArchived: false, scoped: false }, durationOverrides: { flowering: 70 }, isArchived: false, version: 1, canManage };
+ const strain = { id: 'strain-one', name: 'Fictional Strain', theoreticalYield: '550.50', sourceUrl: 'https://example.test/strain', classification: 'hybrid', genetics: 'Fictional genetics', isTriploid: false, lineage: strainLineage, thc: '20%', cbd: '1%', aroma: 'Fictional aroma', reportedEffects: 'Fictional effects', notes: 'Fictional strain notes', seedStock: { id: 'stock-one', name: 'Seed stock', quantity: '12', isArchived: false, scoped: false }, durationOverrides: { flowering: 70 }, isArchived: false, version: 1, canManage };
  let plant = { id: 'plant-one', name: 'Fictional Plant', givenName: 'Fictional Plant', notes: 'Fictional plant notes', strain: { id: strain.id, name: strain.name, classification: strain.classification, genetics: strain.genetics }, phase: 'growth', startedAt: '2026-11-01T12:00:00Z', phaseStartedAt: '2026-11-01T12:00:00Z', phaseDueAt: '2026-11-22T12:00:00Z', day: 8, week: 2, isOverdue: false, nextAction: 'repot_flowering', harvestWeightGrams: null, durationSnapshot: { durations, settings_version: 1, strain_version: 1 }, location: { type: 'zone', id: 'zone-one', site: { id: 'site-one', name: 'Fictional Site' }, room: { id: 'room-one', name: 'Fictional Room' }, zone: { id: 'zone-one', name: 'Fictional Zone' } }, devices: [], summarySensorIds: null as string[] | null, version: 1, canManage, canDelete: canManage, hasOwnPhoto: false, photoUrl: null, watering: { status: 'alternate', last: rich ? { occurredAt: '2026-11-05T12:00:00Z', withProducts: true } : null, nextWithProducts: false, flushStartsAt: null, flushDays: 14, need: rich ? { needed: true, reason: 'elapsed', alertDays: 3 } : undefined }, ...age };
  const plantRows = () => Array.from({ length: cardCount }, (_, index) => ({ ...plant, id: index ? `plant-${index}` : plant.id, name: index ? `Fictional Plant ${index} ${'Long name '.repeat(index % 3 * 4)}` : plant.name, ...(index % 2 ? { phase: 'maturation', nextAction: 'archive', watering: { ...plant.watering, status: 'unavailable' } } : {}) }));
  const strainRows = () => Array.from({ length: cardCount }, (_, index) => ({ ...strain, id: index ? `strain-${index}` : strain.id, name: index ? `Fictional Strain ${index} ${'Long name '.repeat(index % 3 * 4)}` : strain.name }));
@@ -32,7 +32,7 @@ async function session(page: Page, canManage = true, rich = false, age: { day?: 
   const url = new URL(route.request().url()); const path = url.pathname; const method = route.request().method(); requests.push(`${method} ${path}`);
   if (method === 'PATCH' && path.endsWith('/strains/strain-one')) {
    const input = route.request().postDataJSON(); mutations.push({ path, input });
-   Object.assign(strain, { ...('theoretical_yield' in input ? { theoreticalYield: input.theoretical_yield } : {}), version: strain.version + 1 });
+   Object.assign(strain, { ...('theoretical_yield' in input ? { theoreticalYield: input.theoretical_yield } : {}), ...('is_triploid' in input ? { isTriploid: input.is_triploid } : {}), version: strain.version + 1 });
    return route.fulfill({ json: { data: strain } });
   }
   if (method === 'PATCH' && path.endsWith('/plants/plant-one')) {
@@ -2481,6 +2481,24 @@ test('nested catalogs keep their view controls only in the settings header', asy
  expect(errors).toEqual([]);
 });
 
+test('strain editor orders characteristics and persists the triploid toggle', async ({ page }) => {
+ const { mutations } = await session(page);
+ await openModule(page, 'catalog');
+ await page.getByRole('button', { name: 'Ouvrir Fictional Strain', exact: true }).click();
+ const detail = page.getByRole('dialog', { name: 'Fictional Strain', exact: true });
+ const triploidMetric = detail.locator('.record-metric').filter({ hasText: 'Triploïde' });
+ await expect(triploidMetric.locator('strong')).toHaveText('Non');
+ await detail.getByRole('button', { name: 'Modifier Fictional Strain', exact: true }).click();
+ const editor = page.getByRole('dialog', { name: 'Modifier la variété', exact: true });
+ await expect(editor.locator('.dialog-form-grid label')).toHaveText([
+  'Génétique', 'Triploïde', 'THC', 'CBD', 'Rendement théorique (g/m²)', 'Parents', 'Odeur et saveur', 'Effets décrits', 'Lien de référence',
+ ]);
+ await editor.getByRole('switch', { name: 'Triploïde' }).click();
+ await editor.getByRole('button', { name: 'Enregistrer la variété', exact: true }).click();
+ await expect(triploidMetric.locator('strong')).toHaveText('Oui');
+ expect(mutations[0]?.input.is_triploid).toBe(true);
+});
+
 test.describe('single-line strain parentage', () => {
  test.use({ hasTouch: true });
 
@@ -2500,7 +2518,7 @@ test('strain parentage stays on one line with complete keyboard and mobile acces
  const read = detail.getByRole('button', { name: 'Lire les parents en entier', exact: true });
  await expect(read).toHaveAttribute('title', lineage); expect(await read.locator('span').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
  await read.focus(); await page.keyboard.press('Space');
- const full = page.getByRole('dialog', { name: 'Parents / lignée', exact: true });
+ const full = page.getByRole('dialog', { name: 'Parents', exact: true });
  await expect(full).toBeVisible(); await expect(full).toContainText(lineage);
  await page.keyboard.press('Escape'); await expect(full).toHaveCount(0); await expect(detail).toBeVisible(); await expect(read).toBeFocused();
  await page.setViewportSize({ width: 390, height: 844 });
