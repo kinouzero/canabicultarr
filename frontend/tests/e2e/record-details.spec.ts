@@ -417,7 +417,7 @@ test('catalog and select searches update automatically and attachment removal pr
  await watering.getByLabel('Choisir un document', { exact: true }).and(watering.locator('.n-select')).click(); await page.getByRole('textbox', { name: 'Filtrer les options…', exact: true }).fill('report');
  await page.getByRole('listbox').getByRole('option', { name: /report.pdf/ }).click();
  const remove = watering.getByRole('button', { name: 'Retirer report.pdf de cette entrée', exact: true });
- await expect(remove.locator('svg')).toBeVisible(); await expect(remove).toHaveText('');
+ await expect(remove.locator('svg')).toBeVisible(); await expect(remove.locator('.list-action-label')).toBeHidden();
  await remove.click(); await expect(remove).toHaveCount(0); await expect(watering).toBeVisible();
  await documents.selectOption('report'); await expect(remove).toBeVisible(); await remove.click();
  expect(mutations).toEqual([]); await page.keyboard.press('Escape');

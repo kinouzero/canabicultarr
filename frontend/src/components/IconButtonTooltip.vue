@@ -4,7 +4,7 @@ import { NTooltip } from 'naive-ui';
 
 const candidateSelector = 'button, [role="button"]';
 const tooltipSelector = '.icon-button-tooltip';
-const tooltip = ref<{ label: string; x: number; y: number } | null>(null);
+const tooltip = ref<{ label: string; x: number; y: number; placement: 'top' | 'bottom' } | null>(null);
 let anchor: HTMLElement | null = null;
 let nativeTitle: string | null = null;
 let timer: number | undefined;
@@ -28,6 +28,19 @@ function hide() {
  tooltip.value = null;
 }
 
+function position(button: HTMLElement, label: string) {
+ if (!button.isConnected || !button.getClientRects().length) { hide(); return; }
+ const bounds = button.getBoundingClientRect();
+ // The coordinate anchor has no height. Use the button edge on the chosen side.
+ const placeBelow = bounds.top < window.innerHeight - bounds.bottom;
+ tooltip.value = {
+  label,
+  x: bounds.left + bounds.width / 2,
+  y: placeBelow ? bounds.bottom : bounds.top,
+  placement: placeBelow ? 'bottom' : 'top',
+ };
+}
+
 function schedule(target: EventTarget | null, delay: number) {
  if (target instanceof Node && anchor?.contains(target)) {
   if (tooltip.value) window.clearTimeout(timer);
@@ -42,13 +55,8 @@ function schedule(target: EventTarget | null, delay: number) {
   nativeTitle = button.getAttribute('title');
   button.removeAttribute('title');
  }
- function show() {
-  if (!button.isConnected || !button.getClientRects().length) { hide(); return; }
-  const bounds = button.getBoundingClientRect();
-  tooltip.value = { label, x: bounds.left + bounds.width / 2, y: bounds.top };
- }
- if (delay) timer = window.setTimeout(show, delay);
- else show();
+ if (delay) timer = window.setTimeout(() => position(button, label), delay);
+ else position(button, label);
 }
 
 function leave(event: MouseEvent | FocusEvent) {
@@ -76,6 +84,11 @@ onMounted(() => {
   if (event.target instanceof Element && event.target.matches(':focus-visible')) schedule(event.target, 0);
  }, options);
  document.addEventListener('focusout', leave, options);
+ document.addEventListener('transitionend', event => {
+  if (anchor && tooltip.value && event.target instanceof Element && event.target.contains(anchor)) {
+   position(anchor, tooltip.value.label);
+  }
+ }, options);
  document.addEventListener('pointerdown', hide, options);
  document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); }, options);
  window.addEventListener('scroll', hide, options);
@@ -85,8 +98,8 @@ onUnmounted(() => { events?.abort(); hide(); });
 </script>
 
 <template>
- <NTooltip v-if="tooltip" :show="true" trigger="manual" placement="top" :x="tooltip.x" :y="tooltip.y"
-  :z-index="6500" :animated="false" content-class="icon-button-tooltip">
+ <NTooltip v-if="tooltip" :show="true" trigger="manual" :placement="tooltip.placement" :flip="false" :x="tooltip.x" :y="tooltip.y"
+  :z-index="6500" :animated="false" :show-arrow="false" content-class="icon-button-tooltip">
   <span role="tooltip">{{ tooltip.label }}</span>
  </NTooltip>
 </template>
