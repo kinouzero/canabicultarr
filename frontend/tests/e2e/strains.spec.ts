@@ -82,8 +82,8 @@ test('strain catalog preserves reference descriptions, overrides, conflicts and 
   await expect(page.getByText('Cycle enregistré.', { exact: true })).toBeVisible();
   const payload = (await settingsRequest).postDataJSON();
   expect(payload.durations.growth).toBe(35); expect(payload.durations.sowing).toBe(3); expect(payload.durations.flowering).toBe(56);
-  expect(Object.keys(payload).sort()).toEqual(['automatic_relocation', 'durations', 'stages', 'version', 'watering_alert_days', 'watering_moisture_threshold']); expect(payload.automatic_relocation).toBe(false);
-  expect(payload.watering_alert_days).toBe(3); expect(payload.watering_moisture_threshold).toBe(35);
+  expect(Object.keys(payload).sort()).toEqual(['automatic_relocation', 'durations', 'stages', 'version', 'watering_alert_days', 'watering_default_mode', 'watering_moisture_threshold']);
+  expect(payload).toMatchObject({ automatic_relocation: false, watering_alert_days: 3, watering_default_mode: 'alternate', watering_moisture_threshold: 35 });
   expect(JSON.parse(php(String.raw`echo json_encode(App\Models\LifecycleSetting::findOrFail(1)->durations['growth']);`))).toBe(35);
   await openModule(page, 'catalog'); await page.getByRole('button', { name: 'Ajouter une variété', exact: true }).click(); await expect(page.getByTestId('effective-growth')).toHaveText('Par défaut · 35 jours');
   await page.getByRole('button', { name: 'Annuler', exact: true }).click();
