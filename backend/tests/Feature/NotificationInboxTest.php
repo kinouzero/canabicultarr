@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\AlertEpisode;
 use App\Models\MeasurementType;
+use App\Models\Plant;
 use App\Models\Site;
+use App\Models\Strain;
 use App\Models\User;
 use App\Services\AssetAdministration;
 use App\Services\MonitoringAlerts;
@@ -12,6 +14,7 @@ use App\Services\SensorAdministration;
 use Database\Seeders\AccessProfileSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class NotificationInboxTest extends TestCase
@@ -90,5 +93,53 @@ class NotificationInboxTest extends TestCase
         $this->getJson('/api/v1/notifications/inbox?page=2')->assertOk()->assertJsonCount(1, 'data.items');
         $reader->forceFill(['location_access' => []])->save();
         $this->getJson('/api/v1/notifications/inbox')->assertOk()->assertJsonPath('data.unreadCount', 0)->assertJsonPath('data.items', []);
+    }
+
+    public function test_due_plant_reminders_are_scoped_paginated_and_independent_from_read_state(): void
+    {
+        $allowed = Site::create(['name' => 'Allowed Site']);
+        $hidden = Site::create(['name' => 'Hidden Site']);
+        $strain = Strain::create(['name' => 'Inbox Strain']);
+        $plant = fn (string $name, array $attributes = []) => Plant::create([
+            'name' => $name, 'creation_key' => (string) Str::uuid(), 'creation_hash' => str_repeat('a', 64),
+            'strain_id' => $strain->id, 'site_id' => $allowed->id, 'phase' => 'growth',
+            'started_at' => now()->subDays(4), 'phase_started_at' => now()->subDays(4),
+            'phase_due_at' => now()->subMinute(), 'duration_snapshot' => [],
+            ...$attributes,
+        ]);
+        $both = $plant('A Both');
+        $watering = $plant('B Watering', ['phase_due_at' => now()->addDay()]);
+        $lifecycle = $plant('C Lifecycle', ['started_at' => now()->subDay()]);
+        $plant('Hidden Plant', ['site_id' => $hidden->id]);
+        $plant('Future Plant', ['started_at' => now()->subDay(), 'phase_due_at' => now()->addDay()]);
+        $plant('Planned Plant', ['phase' => 'planned']);
+        $plant('Archived Plant', ['phase' => 'archived']);
+        for ($i = 1; $i <= 18; $i++) {
+            $plant(sprintf('Scheduled %02d', $i));
+        }
+
+        $reader = User::factory()->create(['location_access' => [['type' => 'site', 'id' => $allowed->id]]]);
+        $this->actingAs($reader)->getJson('/api/v1/notifications/inbox?summary=1')
+            ->assertOk()->assertJsonPath('data.actions.total', 21)->assertJsonPath('data.actions.items', []);
+
+        $feed = $this->getJson('/api/v1/notifications/inbox')->assertOk()
+            ->assertJsonCount(20, 'data.actions.items')->assertJsonPath('data.actions.lastPage', 2)
+            ->assertJsonPath('data.actions.items.0.id', $both->id)->assertJsonPath('data.actions.items.0.location.site.id', $allowed->id)
+            ->assertJsonPath('data.actions.items.0.wateringDue', true)->assertJsonPath('data.actions.items.0.lifecycle.action.id', 'repot_flowering')
+            ->assertJsonPath('data.actions.items.1.id', $watering->id)->assertJsonPath('data.actions.items.1.wateringDue', true)
+            ->assertJsonPath('data.actions.items.1.lifecycle', null)
+            ->assertJsonPath('data.actions.items.2.id', $lifecycle->id)->assertJsonPath('data.actions.items.2.wateringDue', false)
+            ->assertJsonPath('data.actions.items.2.lifecycle.action.id', 'repot_flowering');
+
+        $this->postJson('/api/v1/notifications/inbox/read', ['read_through' => $feed->json('data.readThrough')])->assertNoContent();
+        $this->getJson('/api/v1/notifications/inbox?action_page=2')->assertOk()
+            ->assertJsonPath('data.unreadCount', 0)->assertJsonPath('data.actions.total', 21)
+            ->assertJsonPath('data.actions.page', 2)->assertJsonCount(1, 'data.actions.items')
+            ->assertJsonPath('data.actions.items.0.name', 'Scheduled 18');
+
+        $lifecycle->update(['phase_due_at' => now()->addDay()]);
+        $this->getJson('/api/v1/notifications/inbox?action_page=2')->assertOk()
+            ->assertJsonPath('data.actions.total', 20)->assertJsonPath('data.actions.page', 1)->assertDontSee('C Lifecycle');
+        $this->getJson('/api/v1/notifications/inbox?action_page=0')->assertUnprocessable();
     }
 }

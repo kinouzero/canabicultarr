@@ -1055,6 +1055,7 @@
     "retry": "Try again"
   },
   "strainGenetics": {
+    "triploid": "Triploid",
     "indica": "Indica",
     "sativa": "Sativa",
     "hybrid": "Hybrid",

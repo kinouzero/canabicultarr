@@ -2,6 +2,9 @@
   "inbox": {
     "open": "Open notifications",
     "openUnread": "Open notifications ({count} unread)",
+    "openWithActions": "Open notifications ({actions} plants with actions due, {unread} unread notifications)",
+    "actionsDue": "Actions due",
+    "lifecycleDue": "Stage deadline reached",
     "title": "Notifications",
     "close": "Close notifications",
     "unread": "{count} unread",

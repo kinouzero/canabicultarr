@@ -11,7 +11,11 @@ const overrides = computed<GlobalThemeOverrides>(() => {
  successColor: p.success, successColorHover: p.success, warningColor: p.warning, warningColorHover: p.warning, errorColor: p.danger, errorColorHover: p.danger, infoColor: p.info,
  bodyColor: p.canvas, cardColor: p.surface, modalColor: p.surface, popoverColor: p.surface, inputColor: p.surface, tableColor: p.surface, actionColor: p.subtle,
  borderColor: p.border, dividerColor: p.border, textColorBase: p.text, textColor1: p.text, textColor2: p.text, textColor3: p.muted, placeholderColor: p.muted,
- borderRadius: '8px', fontSize: '13px', fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif' }, Button: { textColorPrimary: p.accentText, textColorHoverPrimary: p.accentText, textColorPressedPrimary: p.accentText },
+ borderRadius: '8px', fontSize: '13px', fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif' }, Button: {
+  color: 'var(--app-neutral-button-fill)', colorDisabled: 'var(--app-neutral-button-fill)',
+  colorHover: 'var(--app-neutral-button-hover)', colorFocus: 'var(--app-neutral-button-hover)', colorPressed: 'var(--app-neutral-button-hover)',
+  textColorPrimary: p.accentText, textColorHoverPrimary: p.accentText, textColorPressedPrimary: p.accentText,
+ },
  Tag: { borderRadius: '999px', closeBorderRadius: '999px', heightTiny: '1.125rem', heightSmall: '1.25rem', heightMedium: '1.5rem', heightLarge: '1.75rem', fontSizeTiny: '.625rem', fontSizeSmall: '.65rem', fontSizeMedium: '.7rem', fontSizeLarge: '.75rem', color: p.subtle, colorBordered: p.subtle, textColor: p.text, border: `1px solid ${p.border}` },
  Notification: { width: 'min(24rem, calc(100vw - 2rem))' },
  Tabs: { tabGapMediumBar: '20px' } };

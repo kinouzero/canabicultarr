@@ -34,7 +34,7 @@ defineProps<{ icon: string; eyebrow: string; tone?: 'success' | 'warning' | 'mut
 
 <style scoped>
 .resource-card { display: flex; flex-direction: column; }
-.resource-card[data-tone="warning"] { border-color: color-mix(in srgb, var(--theme-warning) 45%, var(--theme-border)); }
+.resource-card[data-tone="warning"]:not([data-selected="true"]) { border-color: color-mix(in srgb, var(--theme-warning) 45%, var(--theme-border)); }
 .resource-card-body { display: grid; gap: var(--record-card-gap); min-width: 0; padding: var(--record-card-space); }
 .resource-card-media { position: relative; }
 .resource-media-labels { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-1-5); position: absolute; top: .75rem; inset-inline: .75rem; pointer-events: none; }

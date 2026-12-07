@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
 class PlantDashboardSummary
@@ -14,12 +15,8 @@ class PlantDashboardSummary
         if (! $includeSummary && ! $dueOnly) {
             return null;
         }
-        $watering = app(PlantWateringSelection::class)->due($query, $now);
         if ($dueOnly) {
-            $query->where(function ($actions) use ($watering, $asOf) {
-                $actions->where(fn ($lifecycle) => $lifecycle->where('phase', '!=', 'planned')->where('phase_due_at', '<=', $asOf))
-                    ->orWhereIn('plants.id', $watering);
-            });
+            $this->filterDue($query, $now);
         }
         if (! $includeSummary) {
             return null;
@@ -28,6 +25,7 @@ class PlantDashboardSummary
         if ($dueOnly) {
             $aggregate->selectRaw('COUNT(*) AS actions_due');
         } else {
+            $watering = app(PlantWateringSelection::class)->due($query, $now);
             $aggregate->leftJoinSub($watering, 'due_watering', 'due_watering.id', '=', 'plants.id')
                 ->selectRaw('COUNT(CASE WHEN (phase <> ? AND phase_due_at <= ?) OR due_watering.id IS NOT NULL THEN 1 END) AS actions_due', ['planned', $asOf]);
         }
@@ -38,5 +36,14 @@ class PlantDashboardSummary
 
         return ['plants' => (int) $counts->plants, 'planned' => (int) $counts->planned,
             'due' => (int) $counts->actions_due, 'strains' => (int) $counts->strains];
+    }
+
+    public function filterDue(Builder $query, CarbonImmutable $now): void
+    {
+        $watering = app(PlantWateringSelection::class)->due($query, $now);
+        $query->where(function ($actions) use ($watering, $now) {
+            $actions->where(fn ($lifecycle) => $lifecycle->where('phase', '!=', 'planned')->where('phase_due_at', '<=', $now->startOfSecond()))
+                ->orWhereIn('plants.id', $watering);
+        });
     }
 }

@@ -14,7 +14,7 @@ class PlantCardResource extends LocationAwareResource
             'canDelete' => $request->user()->can('delete', $this->resource),
             'canManage' => $request->user()->can('update', $this->resource),
             'id' => $this->id, 'name' => $this->resource->displayName(), 'givenName' => $this->name,
-            'strain' => ['id' => $this->strain->id, 'name' => $this->strain->name, 'classification' => $this->strain->classification, 'genetics' => $this->strain->genetics],
+            'strain' => ['id' => $this->strain->id, 'name' => $this->strain->name, 'classification' => $this->strain->classification, 'genetics' => $this->strain->genetics, 'isTriploid' => $this->strain->is_triploid],
             ...PlantResource::phaseData($this->resource),
             'location' => $this->resource->locationDetails(),
             'watering' => PlantWatering::state($this->resource),

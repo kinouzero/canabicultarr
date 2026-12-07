@@ -79,9 +79,7 @@ function removed(ids: string[]) {
     <div v-else :data-view="preferenceKey ? 'rows' : undefined" :aria-busy="!!loading" class="collection-scroll" :class="{ 'collection-table-view': preferenceKey }" role="region" tabindex="0" :aria-label="t('collection.tableScroll')">
       <NTable v-bind="$attrs" class="collection-table" size="small" striped :single-line="false" :aria-label="t('collection.table')">
         <thead><tr>
-          <th v-if="canSelect" scope="col" class="collection-column-selection">
-            <span class="sr-only">{{ t('collection.selection') }}</span>
-          </th>
+          <th v-if="canSelect" scope="col" class="collection-column-selection" :aria-label="t('collection.selection')" />
           <th v-for="column in columns" :key="column.key" :class="`collection-column-${column.key}`" scope="col">
             <slot :name="`heading-${column.key}`" :row="rows[0]!">{{ column.label }}</slot>
           </th>
@@ -91,7 +89,10 @@ function removed(ids: string[]) {
             <td v-if="canSelect" class="collection-column-selection">
               <NCheckbox v-if="canSelect(row)" :checked="selectedIds.has(row.id)" :disabled="blocked" :aria-label="t('collection.batch.select', { name: rowName?.(row) ?? row.id })" @update:checked="select(row.id, $event)" />
             </td>
-            <td v-for="column in columns" :key="column.key" :class="`collection-column-${column.key}`"><slot :name="column.key" :row="row" /></td>
+            <td v-for="column in columns" :key="column.key" :class="`collection-column-${column.key}`">
+              <div v-if="column.key === 'actions'" class="table-row-actions"><slot name="actions" :row="row" /></div>
+              <slot v-else :name="column.key" :row="row" />
+            </td>
           </tr>
           <tr v-if="!rows.length"><td :colspan="columns.length + Number(!!canSelect)"><slot name="empty" :row="rows[0]!" /></td></tr>
         </tbody>
@@ -103,7 +104,7 @@ function removed(ids: string[]) {
 <style scoped>
 .collection-table-container { min-width: 0; max-width: 100%; }
 .collection-scroll { max-width: 100%; overflow: auto; }
-.collection-table { width: 100%; min-width: 48rem; table-layout: auto; }
+.collection-table { width: 100%; table-layout: auto; }
 .collection-batch-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-control-gap); padding-block: var(--ui-control-gap); }
 .collection-batch-toolbar[hidden] { display: none; }
 </style>

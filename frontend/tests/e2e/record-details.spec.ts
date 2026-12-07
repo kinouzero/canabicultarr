@@ -19,13 +19,13 @@ function previewPdf() {
 const durations = { curing: 14, flowering: 56, flush: 14, germination: 7, growth: 21, hanging_drying: 7, rack_drying: 7, sowing: 3 };
 const recordLocations: FixtureLocationNode[] = [{ id: 'site-one', kind: 'site', name: 'Fictional Site', canSelect: true, children: [{ id: 'room-one', kind: 'room', name: 'Fictional Room', canSelect: true, children: [{ id: 'zone-one', kind: 'zone', name: 'Fictional Zone', canSelect: true, children: [] }] }] }];
 
-async function session(page: Page, canManage = true, rich = false, age: { day?: number | null; week?: number | null; phase?: string; nextAction?: string; notes?: string; photoUrl?: string; hasOwnPhoto?: boolean; measurements?: PlantMeasurement[]; summarySensorIds?: string[] | null; devices?: { id: string; name: string; status: string; category?: string; canActivate?: boolean }[] } & Partial<Pick<Plant, 'startedAt' | 'phaseStartedAt' | 'phaseDueAt' | 'container' | 'harvestWeightGrams' | 'watering'>> = {}, cardCount = 1, configuredStages = lifecycleStages, strainLineage = 'Fictional lineage') {
+async function session(page: Page, canManage = true, rich = false, age: { day?: number | null; week?: number | null; phase?: string; nextAction?: string; notes?: string; photoUrl?: string; hasOwnPhoto?: boolean; measurements?: PlantMeasurement[]; summarySensorIds?: string[] | null; devices?: { id: string; name: string; status: string; category?: string; canActivate?: boolean }[] } & Partial<Pick<Plant, 'startedAt' | 'phaseStartedAt' | 'phaseDueAt' | 'container' | 'harvestWeightGrams' | 'watering' | 'strain'>> = {}, cardCount = 1, configuredStages = lifecycleStages, strainLineage = 'Fictional lineage') {
  const preferences = uiPreferencesFixture('reader');
  const errors: string[] = []; const requests: string[] = []; const mutations: { path: string; input: Record<string, unknown> }[] = [];
  page.on('pageerror', error => errors.push(error.message));
  const meta = { current_page: 1, last_page: 1, total: 1, per_page: 20 };
  const strain = { id: 'strain-one', name: 'Fictional Strain', theoreticalYield: '550.50', sourceUrl: 'https://example.test/strain', classification: 'hybrid', genetics: 'Fictional genetics', isTriploid: false, lineage: strainLineage, thc: '20%', cbd: '1%', aroma: 'Fictional aroma', reportedEffects: 'Fictional effects', notes: 'Fictional strain notes', seedStock: { id: 'stock-one', name: 'Seed stock', quantity: '12', isArchived: false, scoped: false }, durationOverrides: { flowering: 70 }, isArchived: false, version: 1, canManage };
- let plant = { id: 'plant-one', name: 'Fictional Plant', givenName: 'Fictional Plant', notes: 'Fictional plant notes', strain: { id: strain.id, name: strain.name, classification: strain.classification, genetics: strain.genetics }, phase: 'growth', startedAt: '2026-11-01T12:00:00Z', phaseStartedAt: '2026-11-01T12:00:00Z', phaseDueAt: '2026-11-22T12:00:00Z', day: 8, week: 2, isOverdue: false, nextAction: 'repot_flowering', harvestWeightGrams: null, durationSnapshot: { durations, settings_version: 1, strain_version: 1 }, location: { type: 'zone', id: 'zone-one', site: { id: 'site-one', name: 'Fictional Site' }, room: { id: 'room-one', name: 'Fictional Room' }, zone: { id: 'zone-one', name: 'Fictional Zone' } }, devices: [], summarySensorIds: null as string[] | null, version: 1, canManage, canDelete: canManage, hasOwnPhoto: false, photoUrl: null, watering: { status: 'alternate', last: rich ? { occurredAt: '2026-11-05T12:00:00Z', withProducts: true } : null, nextWithProducts: false, flushStartsAt: null, flushDays: 14, need: rich ? { needed: true, reason: 'elapsed', alertDays: 3 } : undefined }, ...age };
+ let plant = { id: 'plant-one', name: 'Fictional Plant', givenName: 'Fictional Plant', notes: 'Fictional plant notes', strain: { id: strain.id, name: strain.name, classification: strain.classification, genetics: strain.genetics, isTriploid: strain.isTriploid }, phase: 'growth', startedAt: '2026-11-01T12:00:00Z', phaseStartedAt: '2026-11-01T12:00:00Z', phaseDueAt: '2026-11-22T12:00:00Z', day: 8, week: 2, isOverdue: false, nextAction: 'repot_flowering', harvestWeightGrams: null, durationSnapshot: { durations, settings_version: 1, strain_version: 1 }, location: { type: 'zone', id: 'zone-one', site: { id: 'site-one', name: 'Fictional Site' }, room: { id: 'room-one', name: 'Fictional Room' }, zone: { id: 'zone-one', name: 'Fictional Zone' } }, devices: [], summarySensorIds: null as string[] | null, version: 1, canManage, canDelete: canManage, hasOwnPhoto: false, photoUrl: null, watering: { status: 'alternate', last: rich ? { occurredAt: '2026-11-05T12:00:00Z', withProducts: true } : null, nextWithProducts: false, flushStartsAt: null, flushDays: 14, need: rich ? { needed: true, reason: 'elapsed', alertDays: 3 } : undefined }, ...age };
  const plantRows = () => Array.from({ length: cardCount }, (_, index) => ({ ...plant, id: index ? `plant-${index}` : plant.id, name: index ? `Fictional Plant ${index} ${'Long name '.repeat(index % 3 * 4)}` : plant.name, ...(index % 2 ? { phase: 'maturation', nextAction: 'archive', watering: { ...plant.watering, status: 'unavailable' } } : {}) }));
  const strainRows = () => Array.from({ length: cardCount }, (_, index) => ({ ...strain, id: index ? `strain-${index}` : strain.id, name: index ? `Fictional Strain ${index} ${'Long name '.repeat(index % 3 * 4)}` : strain.name }));
  await page.route('**/api/v1/**', async route => {
@@ -101,12 +101,54 @@ async function session(page: Page, canManage = true, rich = false, age: { day?: 
  return { errors, requests, mutations, preferences, plants: plantRows() };
 }
 
+test('notification bell keeps due plant actions after marking alerts read and opens the plant', async ({ page }) => {
+ const { errors, plants: [plant] } = await session(page, false);
+ const through = '2026-11-25T12:00:00Z';
+ let read = false;
+ await page.route('**/api/v1/notifications/inbox?*', route => {
+  const summary = new URL(route.request().url()).searchParams.get('summary') === '1';
+  return route.fulfill({ json: { data: {
+   unreadCount: read ? 0 : 1, readThrough: through, page: 1, lastPage: 1,
+   items: summary ? [] : [{ id: 'alert-one', name: 'Fictional alert', sensorName: null, severity: 'warning', event: 'opened', occurredAt: through, unread: !read }],
+   actions: { total: 1, page: 1, lastPage: 1, items: summary ? [] : [
+    { id: plant.id, name: plant.name, location: plant.location, wateringDue: true, lifecycle: { dueAt: plant.phaseDueAt, action: { id: 'repot_flowering', name: null, icon: 'pot' } } },
+   ] },
+  } } });
+ });
+ await page.route('**/api/v1/notifications/inbox/read', route => {
+  read = true;
+  return route.fulfill({ status: 204 });
+ });
+ await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+ const bell = page.getByTestId('notification-bell');
+ await expect(bell.locator('.notification-badge')).toHaveText('2');
+ await bell.click();
+ const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
+ await expect(inbox.getByRole('heading', { name: 'Actions à effectuer' })).toBeVisible();
+ await expect(inbox.getByText('Arrosage à effectuer', { exact: true })).toBeVisible();
+ await expect(inbox.getByText('Rempoter avant la floraison')).toBeVisible();
+ await inbox.getByRole('button', { name: 'Tout marquer comme lu' }).click();
+ await expect(bell.locator('.notification-badge')).toHaveText('1');
+ await inbox.getByRole('link', { name: /Fictional Plant/ }).click();
+ await expect(inbox).toBeHidden();
+ await expect(page.getByRole('dialog', { name: plant.name, exact: true })).toBeVisible();
+ expect(errors).toEqual([]);
+});
+
+test('triploid plants show an F1 badge beside genetics in both card views', async ({ page }) => {
+ await session(page, true, false, { strain: { id: 'strain-one', name: 'Fictional Strain', classification: 'hybrid', genetics: null, isTriploid: true } });
+ const badges = page.locator('.photo-plant .photo-strain-badges');
+ await expect(badges.locator(':scope > span')).toHaveText(['Hybride', 'F1']);
+ await openModule(page, 'plants');
+ await expect(badges.locator(':scope > span')).toHaveText(['Hybride', 'F1']);
+});
+
 test('dashboard plant dialog keeps site, filters and disclosures, restores focus and refreshes edits', async ({ page }) => {
  const { errors, requests } = await session(page);
  const home = page.getByTestId('plant-home');
  await home.locator('#dashboard-sort').selectOption('name_desc');
  const card = home.getByTestId('plant-card-plant-one'); const trigger = card.locator('.open-plant');
- await expect(trigger).toBeVisible(); await expect(card.locator('.genetics-tag')).toHaveText('Hybride'); await expect(card.locator('.photo-strain')).toHaveText('Fictional Strain'); await expect(card.locator('.plant-card-reference')).toHaveText('#plant-on'); await trigger.click();
+ await expect(trigger).toBeVisible(); await expect(card.locator('.genetics-tag')).toHaveText('Hybride'); await expect(card.getByText('F1', { exact: true })).toHaveCount(0); await expect(card.locator('.photo-strain')).toHaveText('Fictional Strain'); await expect(card.locator('.plant-card-reference')).toHaveText('#plant-on'); await trigger.click();
  const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
  await expect(detail).toBeVisible(); await expect(detail.locator('.plant-detail > .record-badges .genetics-tag')).toHaveText('Hybride'); await expect(detail.locator('.plant-detail > .record-badges .genetics-tag')).toHaveAttribute('title', 'Génétique : Hybride'); await expect(detail.getByText('Fictional plant notes', { exact: true })).toBeVisible();
  await expect(page.getByTestId('nav-home')).toHaveAttribute('aria-current', 'page');
@@ -2481,6 +2523,28 @@ test('nested catalogs keep their view controls only in the settings header', asy
  expect(errors).toEqual([]);
 });
 
+test('icon-only actions show their label on hover and keyboard focus', async ({ page }) => {
+ await session(page);
+ await openModule(page, 'catalog');
+ const add = page.getByRole('button', { name: 'Ajouter une variété', exact: true });
+ const tooltip = page.getByRole('tooltip');
+ await add.hover();
+ await expect(tooltip).toHaveText('Ajouter une variété');
+ await tooltip.hover();
+ await expect(tooltip).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(tooltip).toHaveCount(0);
+ await page.mouse.move(0, 0);
+ await page.keyboard.press('Tab');
+ await add.focus();
+ await expect(tooltip).toHaveText('Ajouter une variété');
+ await page.keyboard.press('Enter');
+ const editor = page.getByRole('dialog', { name: 'Nouvelle variété', exact: true });
+ await expect(editor).toBeVisible();
+ await editor.getByRole('button', { name: 'Créer', exact: true }).hover();
+ await expect(tooltip).toHaveCount(0);
+});
+
 test('strain editor orders characteristics and persists the triploid toggle', async ({ page }) => {
  const { mutations } = await session(page);
  await openModule(page, 'catalog');
@@ -2490,13 +2554,15 @@ test('strain editor orders characteristics and persists the triploid toggle', as
  await expect(triploidMetric.locator('strong')).toHaveText('Non');
  await detail.getByRole('button', { name: 'Modifier Fictional Strain', exact: true }).click();
  const editor = page.getByRole('dialog', { name: 'Modifier la variété', exact: true });
- await expect(editor.locator('.dialog-form-grid label')).toHaveText([
+ await expect(editor.locator('.strain-characteristics label')).toHaveText([
   'Génétique', 'Triploïde', 'THC', 'CBD', 'Rendement théorique (g/m²)', 'Parents', 'Odeur et saveur', 'Effets décrits', 'Lien de référence',
  ]);
  await editor.getByRole('switch', { name: 'Triploïde' }).click();
  await editor.getByRole('button', { name: 'Enregistrer la variété', exact: true }).click();
  await expect(triploidMetric.locator('strong')).toHaveText('Oui');
  expect(mutations[0]?.input.is_triploid).toBe(true);
+ await detail.getByRole('button', { name: 'Fermer la fiche variété', exact: true }).click();
+ await expect(page.locator('.strain-photo-card .photo-strain-badges > span')).toHaveText(['Hybride', 'F1']);
 });
 
 test.describe('single-line strain parentage', () => {
@@ -2557,9 +2623,18 @@ test('strain cards omit photos while table photos and safe deletion remain avail
    const photo = (await photoButton.boundingBox())!;
    const edit = (await editButton.boundingBox())!;
    const icon = (await photoButton.locator('svg').boundingBox())!;
+   const actionColumn = (await row.locator('.table-row-actions').boundingBox())!;
    expect(photo.width).toBe(edit.width);
+   expect(photo.width).toBeCloseTo(actionColumn.width, 0);
    expect(photo.height).toBe(edit.height);
-   expect(Math.abs((photo.x + photo.width / 2) - (icon.x + icon.width / 2))).toBeLessThan(1);
+   const label = photoButton.locator('.list-action-label');
+   await expect(label).toBeVisible();
+   const labelBounds = (await label.boundingBox())!;
+   const paddingEnd = await photoButton.evaluate(button => parseFloat(getComputedStyle(button).paddingInlineEnd) + parseFloat(getComputedStyle(button).borderInlineEndWidth));
+   expect(icon.x + icon.width).toBeLessThan(labelBounds.x);
+   expect(labelBounds.x + labelBounds.width).toBeCloseTo(photo.x + photo.width - paddingEnd, 0);
+   expect(photo.y + photo.height).toBeLessThan(edit.y);
+   expect(Math.abs(photo.x + photo.width - (edit.x + edit.width))).toBeLessThan(1);
    expect(Math.abs((photo.y + photo.height / 2) - (icon.y + icon.height / 2))).toBeLessThan(1);
    if (process.env.RECORD_CARD_REVIEW) await photoButton.locator('..').screenshot({ path: test.info().outputPath(`strain-table-actions-${width}.png`) });
   }
@@ -2985,7 +3060,10 @@ test('location plant tables keep complete rows readable inside their own horizon
  const { errors, plants } = await session(page, true, true, { measurements: [reading] });
  const site = { id: 'site-one', kind: 'site', name: 'Fictional Site', description: null, parentId: null, childrenCount: 0, canSelect: true };
  await page.route('**/api/v1/locations/site/site-one', route => route.fulfill({ json: { data: site } }));
- await page.route('**/api/v1/locations/site/site-one/plants?*', route => route.fulfill({ json: { data: plants, meta: { current_page: 1, last_page: 1, total: plants.length, per_page: 20 } } }));
+ const locatedPlants = plants.map(plant => ({
+  ...plant, location: { ...plant.location, zone: { id: 'zone-one', name: 'ExperimentalObservatory North Wing' } },
+ }));
+ await page.route('**/api/v1/locations/site/site-one/plants?*', route => route.fulfill({ json: { data: locatedPlants, meta: { current_page: 1, last_page: 1, total: locatedPlants.length, per_page: 20 } } }));
  await openModule(page, 'locations');
  await page.getByRole('button', { name: 'Photos et informations de Fictional Site', exact: true }).click();
  const dialog = page.getByRole('dialog', { name: 'Fictional Site', exact: true });
@@ -3002,11 +3080,28 @@ test('location plant tables keep complete rows readable inside their own horizon
    const cells = [...el.querySelectorAll('tbody tr:first-child td')];
    const bounds = cells.map(cell => cell.getBoundingClientRect());
    const actions = cells.at(-1)!;
-   return { widths: bounds.map(rect => rect.width), actionOverflow: actions.scrollWidth - actions.clientWidth,
+   const clippedHeader = [...el.querySelectorAll('thead th')].some(header => {
+    const range = document.createRange();
+    range.selectNodeContents(header);
+    const label = range.getBoundingClientRect();
+    const cell = header.getBoundingClientRect();
+    return label.left < cell.left - 1 || label.right > cell.right + 1;
+   });
+   const splitLocationWord = [...el.querySelectorAll('.collection-table-location .location-trail-link > span')].some(label => {
+    const text = label.firstChild!;
+    return [...(text.textContent ?? '').matchAll(/\S+/g)].some(word => {
+     const range = document.createRange();
+     range.setStart(text, word.index);
+     range.setEnd(text, word.index + word[0].length);
+     return range.getClientRects().length > 1;
+    });
+   });
+   return { clippedHeader, splitLocationWord, actionOverflow: actions.scrollWidth - actions.clientWidth,
     overlaps: bounds.slice(0, -1).some((rect, i) => rect.right > bounds[i + 1]!.left + 1) };
   });
   expect(geometry.overlaps).toBe(false);
-  expect(geometry.widths.slice(1).every(value => value >= 100)).toBe(true);
+  expect(geometry.clippedHeader).toBe(false);
+  expect(geometry.splitLocationWord).toBe(false);
   expect(geometry.actionOverflow).toBeLessThanOrEqual(2);
   expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await list.screenshot({ path: test.info().outputPath(`location-plant-table-${width}.png`) });

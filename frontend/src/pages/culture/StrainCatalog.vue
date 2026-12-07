@@ -294,8 +294,8 @@ const selectionHeader = ref<HTMLElement | null>(null);
   <NTabPane name="general" display-directive="show"><template #tab><AppIcon name="strain" />{{ t('catalog.editorTabs.general') }}</template><div class="strain-editor-panel">
 <div class="field dialog-wide"><label for="strain-name">{{ t('catalog.name') }}</label><InputText placeholder="" v-bind="validation.attrs('name')" v-model:value="form.name" maxlength="120" :disabled="saving" :status="!!fields.name ? 'error' : undefined" :input-props="{ 'id': 'strain-name' }"></InputText><small v-if="fields.name" id="strain-name-error" class="field-error" role="alert">{{ t(fields.name) }}</small></div>
 <fieldset class="dialog-section"><legend>{{ t('modalSections.characteristics') }}</legend>
-<div class="dialog-form-grid"><div class="field"><label for="strain-genetics">{{ t('catalog.genetics') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="strain-genetics" v-bind="validation.attrs('classification')" v-model="form.classification" :disabled="saving"><option value="">{{ t('catalog.unspecified') }}</option><option v-for="value in ['indica', 'sativa', 'hybrid']" :key="value" :value="value">{{ t(`catalog.classificationValues.${value}`) }}</option></select><small v-if="fields.classification" id="strain-genetics-error" class="field-error" role="alert">{{ t(fields.classification) }}</small></div>
-<AppSwitch id="strain-triploid" v-model="form.isTriploid" :disabled="saving">{{ t('catalog.triploid') }}</AppSwitch>
+<div class="strain-characteristics"><div class="field strain-genetics"><label for="strain-genetics">{{ t('catalog.genetics') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="strain-genetics" v-bind="validation.attrs('classification')" v-model="form.classification" :disabled="saving"><option value="">{{ t('catalog.unspecified') }}</option><option v-for="value in ['indica', 'sativa', 'hybrid']" :key="value" :value="value">{{ t(`catalog.classificationValues.${value}`) }}</option></select><small v-if="fields.classification" id="strain-genetics-error" class="field-error" role="alert">{{ t(fields.classification) }}</small></div>
+<AppSwitch class="strain-triploid" id="strain-triploid" v-model="form.isTriploid" :disabled="saving"><template #icon><AppIcon name="biceps" class="strain-triploid-icon" /></template>{{ t('catalog.triploid') }}</AppSwitch>
      <div v-for="field in (['thc', 'cbd'] as const)" :key="field" class="field"><label :for="`strain-${field}`">{{ t(`catalog.${field}`) }}</label>
       <InputText placeholder="" v-bind="validation.attrs(field)" v-model:value="form[field]" maxlength="120" :disabled="saving" :status="!!fields[field] ? 'error' : undefined" :input-props="{ id: `strain-${field}` }" />
       <small v-if="fields[field]" :id="`strain-${field}-error`" class="field-error" role="alert">{{ t(fields[field]) }}</small></div>
@@ -309,7 +309,7 @@ const selectionHeader = ref<HTMLElement | null>(null);
   </div></NTabPane>
   <NTabPane name="cycle" display-directive="show"><template #tab><AppIcon name="clock" />{{ t('catalog.editorTabs.cycle') }}</template><div class="strain-editor-panel">
 <fieldset class="dialog-section"><legend>{{ t('catalog.overridesTitle') }}</legend><p>{{ t('catalog.overrideHelp') }}</p>
-    <div class="duration-grid"><div v-for="stage in durationKeys" :key="stage" class="field"><DurationInput :phase="stage" :id="`override-${stage}`" v-model="overrides[stage]" :label="t('catalog.durationInput', { stage: phaseLabel(stage, t) })" :minimum="stage === 'flush' ? 0 : 1" :disabled="saving" :inherited-days="settings.durations[stage]" :validation-error="fields[`duration_overrides.${stage}`]" />
+    <div class="duration-grid"><div v-for="stage in durationKeys" :key="stage" class="field"><DurationInput :phase="stage" :id="`override-${stage}`" v-model="overrides[stage]" :label="phaseLabel(stage, t)" :minimum="stage === 'flush' ? 0 : 1" :disabled="saving" :inherited-days="settings.durations[stage]" :validation-error="fields[`duration_overrides.${stage}`]" />
      <small :data-testid="`effective-${stage}`">{{ t(overrides[stage] === '' ? 'catalog.inherited' : 'catalog.customized') }} · {{ durationLabel(stage, effective(stage) as number | undefined) }}</small></div></div></fieldset>
 
   </div></NTabPane>
@@ -387,5 +387,15 @@ a { color: var(--theme-success, #08764b); } details { margin: var(--ui-content-g
 .strain-editor-panel { display: grid; gap: var(--ui-content-gap); min-width: 0; }
 .strain-editor-panel > .field { margin-block: 0; }
 .strain-editor-panel > .archive-check { margin: 0; }
+.strain-triploid-icon { width: .65rem; height: .65rem; }
+.strain-characteristics { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--dialog-grid-gap); }
+@media (width < 52rem) {
+ .strain-characteristics > .strain-triploid { min-height: 1.5rem; }
+}
+@media (min-width: 52rem) {
+ .strain-characteristics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+ .strain-genetics { grid-column: span 2; }
+ .strain-triploid { font-size: .76rem; margin-block-start: calc(1.4em + var(--space-1-5)); }
+}
 .strain-editor-panel > p { margin: 0; color: var(--theme-muted); font-size: .75rem; }
 </style>

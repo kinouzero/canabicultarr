@@ -37,7 +37,7 @@ function url(document: PlantAttachment) { return `/api/v1/documents/${encodeURIC
 </script>
 <template>
  <div class="plant-timeline">
-  <p v-if="!events.length" class="timeline-empty">{{ t('plants.noHistory') }}</p>
+  <p v-if="!events.length" class="timeline-empty"><AppIcon name="journal" /><span>{{ t('plants.noHistory') }}</span></p>
   <section v-for="group in groups" :key="group.date" class="timeline-day" :aria-label="group.date">
    <h5>{{ group.date }}</h5>
    <NTimeline class="plant-history" :theme-overrides="{ iconSizeMedium: '2rem' }"><NTimelineItem v-for="event in group.events" :key="event.id">
@@ -122,6 +122,7 @@ function url(document: PlantAttachment) { return `/api/v1/documents/${encodeURIC
 .timeline-files button:enabled:hover { background: var(--theme-border); }
 .timeline-files button:disabled { opacity: .5; cursor: default; }
 .timeline-files button:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: -2px; }
-.timeline-empty { margin: 0; padding: var(--space-4); border: 1px dashed var(--theme-border); border-radius: .8rem; background: var(--theme-subtle); font-size: .8rem; color: var(--theme-muted); }
+.timeline-empty { display: flex; align-items: center; gap: var(--ui-icon-gap); margin: 0; padding: var(--space-4); border: 1px dashed var(--theme-border); border-radius: .8rem; background: var(--theme-subtle); font-size: .8rem; color: var(--theme-muted); }
 @media (max-width: 600px) {.timeline-heading strong { flex: 1 1 8rem; }.timeline-files { grid-template-columns: minmax(0, 1fr); } }
+.timeline-empty > svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 </style>

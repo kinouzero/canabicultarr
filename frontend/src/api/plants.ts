@@ -23,7 +23,7 @@ export interface Plant {
  measurements: PlantMeasurement[]; summarySensorIds: string[] | null;
  harvestWeightGrams: string | null;
  watering: WateringState;
- hasOwnPhoto: boolean; photoUrl: string | null; id: string; name: string; givenName: string | null; notes: string | null; strain: Pick<Strain, 'id' | 'name' | 'classification' | 'genetics'>;
+ hasOwnPhoto: boolean; photoUrl: string | null; id: string; name: string; givenName: string | null; notes: string | null; strain: Pick<Strain, 'id' | 'name' | 'classification' | 'genetics' | 'isTriploid'>;
  phase: PlantPhase; startedAt: string | null; phaseStartedAt: string | null; phaseDueAt: string | null;
  day: number | null; week: number | null; isOverdue: boolean; nextAction: PlantAction | null;
  durationSnapshot: { durations: Durations; settings_version: number; strain_version: number };

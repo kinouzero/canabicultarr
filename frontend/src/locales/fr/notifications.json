@@ -2,6 +2,9 @@
   "inbox": {
     "open": "Ouvrir les notifications",
     "openUnread": "Ouvrir les notifications ({count} non lues)",
+    "openWithActions": "Ouvrir les notifications ({actions} plantes avec des actions à effectuer, {unread} notifications non lues)",
+    "actionsDue": "Actions à effectuer",
+    "lifecycleDue": "Étape arrivée à échéance",
     "title": "Notifications",
     "close": "Fermer les notifications",
     "unread": "{count} non lues",

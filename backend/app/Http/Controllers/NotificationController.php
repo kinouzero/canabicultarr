@@ -10,7 +10,7 @@ class NotificationController extends Controller
 {
     public function inbox(NotificationRequest $request, NotificationInbox $inbox)
     {
-        return ['data' => $inbox->feed($request->user(), (int) $request->validated('page', 1), $request->boolean('summary'))];
+        return ['data' => $inbox->feed($request->user(), (int) $request->validated('page', 1), $request->boolean('summary'), (int) $request->validated('action_page', 1))];
     }
 
     public function readInbox(NotificationRequest $request, NotificationInbox $inbox)

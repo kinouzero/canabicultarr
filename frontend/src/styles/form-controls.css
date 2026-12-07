@@ -1,6 +1,14 @@
 /* Single-line controls share a baseline across native and Naive UI fields.
    Composite color fields, toggles, files and multiline editors own their sizing. */
-:root { --app-control-height: 2.5rem; }
+:root {
+ --app-control-height: 2.5rem;
+ --app-control-radius: .5rem;
+ --app-control-border-color: color-mix(in srgb, var(--theme-muted) 75%, var(--theme-surface));
+ --app-control-active-border: var(--theme-focus);
+ --app-neutral-button-fill: color-mix(in srgb, var(--theme-text) 14%, var(--theme-surface));
+ --app-neutral-button-hover: color-mix(in srgb, var(--theme-text) 20%, var(--theme-surface));
+ --app-control-focus-ring: 0 0 0 2px color-mix(in srgb, var(--theme-accent-fill) 20%, transparent);
+}
 :is(#workspace-content.workspace-pages, .n-card.app-dialog) :is(
  input:not(.color-input):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="color"]):not([type="range"]):not([type="button"]):not([type="submit"]),
  select:not([multiple]):not([size])
@@ -13,6 +21,38 @@
 :is(#workspace-content.workspace-pages, .n-card.app-dialog) .n-input { width: 100%; min-width: 0; }
 :is(#workspace-content.workspace-pages, .n-card.app-dialog) .n-input input { width: 100%; }
 :is(#workspace-content.workspace-pages, .n-card.app-dialog) .app-tree-select { min-height: var(--app-control-height); }
+
+/* Use the input border and focus ring for native fields and buttons. */
+:is(#workspace-content.workspace-pages, .n-card.app-dialog, .n-config-provider) :is(
+ input:not(.color-input, .n-input__input-el, [type="checkbox"], [type="radio"], [type="file"], [type="hidden"], [type="color"], [type="range"], [type="button"], [type="submit"]),
+ textarea:not(.n-input__textarea-el),
+ select:not(.app-select-source)
+):enabled {
+ &[aria-invalid="true"] {
+  --app-control-active-border: var(--theme-danger);
+  --app-control-focus-ring: 0 0 0 2px color-mix(in srgb, var(--theme-danger) 20%, transparent);
+ }
+ &:is(:hover, :focus) { border-color: var(--app-control-active-border); }
+ &:focus {
+  outline: none; box-shadow: var(--app-control-focus-ring);
+  @media (forced-colors: active) { outline: 2px solid Highlight; }
+ }
+}
+:is(#workspace-content.workspace-pages, .n-card.app-dialog, .n-config-provider)
+:is(button:enabled, a.n-button):not(.open-plant, .n-button--disabled, [aria-disabled="true"]) {
+ --app-control-active-border: var(--app-button-tone, var(--theme-focus));
+ --app-control-focus-ring: 0 0 0 2px color-mix(in srgb, var(--app-button-tone, var(--theme-accent-fill)) 20%, transparent);
+ &:where(.n-button--info-type) { --app-button-tone: var(--theme-info); }
+ &:where(.n-button--success-type) { --app-button-tone: var(--theme-success); }
+ &:where(.n-button--warning-type) { --app-button-tone: var(--theme-warning); }
+ &:where([data-action-icon], .n-button--error-type) { --app-button-tone: var(--action-tone); }
+ &:is(:hover, :focus-visible) { border-color: var(--app-control-active-border); filter: none; }
+ &:is(:hover, :focus-visible) > .n-button__state-border { border-color: var(--app-control-active-border); }
+ &:focus-visible {
+  outline: none; box-shadow: var(--app-control-focus-ring);
+  @media (forced-colors: active) { outline: 2px solid Highlight; }
+ }
+}
 
 /* Field margins must not push an adjacent action below its control. */
 :is(#workspace-content.workspace-pages, .n-card.app-dialog) :is(.theme-controls, .export-controls) > .field {

@@ -19,7 +19,7 @@ class PlantResource extends LocationAwareResource
         return [
             ...self::phaseData($this->resource),
             'container' => $this->container_snapshot, 'id' => $this->id, 'name' => $this->resource->displayName(), 'givenName' => $this->name, 'notes' => $this->notes,
-            'strain' => ['id' => $this->strain->id, 'name' => $this->strain->name, 'classification' => $this->strain->classification, 'genetics' => $this->strain->genetics],
+            'strain' => ['id' => $this->strain->id, 'name' => $this->strain->name, 'classification' => $this->strain->classification, 'genetics' => $this->strain->genetics, 'isTriploid' => $this->strain->is_triploid],
             'harvestWeightGrams' => $this->harvest_weight_grams,
             'startedAt' => $this->started_at?->toISOString(),
             'durationSnapshot' => $this->duration_snapshot,
@@ -49,7 +49,7 @@ class PlantResource extends LocationAwareResource
     {
         $elapsed = $plant->phase_started_at ? max(0, now()->timestamp - $plant->phase_started_at->timestamp) : null;
         $actions = LifecycleDefinition::actions($plant->phase);
-        $action = collect($actions)->first(fn ($action) => $action['target'] !== $plant->phase)['id'] ?? null;
+        $action = LifecycleDefinition::nextAction($plant->phase)['id'] ?? null;
 
         return [
             'phase' => $plant->phase, 'availableActions' => $actions, 'stageDefinition' => LifecycleDefinition::stage($plant->phase),

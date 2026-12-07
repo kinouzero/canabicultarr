@@ -14,7 +14,7 @@ import AppIcon from './AppIcon.vue';
 import StrainRecordActions from './StrainRecordActions.vue';
 import ListActionButton from './ListActionButton.vue';
 import PlantPhaseIcon from './PlantPhaseIcon.vue';
-import StrainGeneticsTag from './StrainGeneticsTag.vue';
+import StrainCardBadges from './StrainCardBadges.vue';
 import '../styles/photo-cards.css';
 const props = defineProps<{ strain: Strain; floweringDays: number; loading?: boolean; canCreatePlant?: boolean; selection?: CardSelection; error?: string; uploadFile: (file: File, disk?: string) => Promise<boolean> }>();
 const emit = defineEmits<{ open: []; createPlant: []; edit: []; status: []; remove: []; photo: [id: string | null]; failure: [cause: unknown] }>();
@@ -41,7 +41,7 @@ const quantity = (value: string) => new Intl.NumberFormat(locale.value, { maximu
   <div class="strain-card-opening"><button type="button" class="open-plant" :aria-label="t('catalog.open', { name: strain.name })" :aria-describedby="strain.lineage ? lineageId : undefined" @click="emit('open')"></button>
    <RecordCardMedia :key="strain.version" class="plant-image" :src="photoUrl ? photoThumbnailUrl(photoUrl) : null" :empty-label="t('recordDetails.noPhotos')" :error-label="t('recordDetails.photoUnavailable')">
     <span class="photo-top-tags"><RecordStatusTag class="photo-phase" plain :value="strain.isArchived ? 'archived' : 'active'" :icon="strain.isArchived ? 'archive' : 'strain'" :options="[{ value: 'active', label: t('catalog.activeTag'), type: 'success' }, { value: 'archived', label: t('catalog.archivedTag'), type: 'default' }]" :interactive="strain.canManage" :busy="loading" :label="t('collection.changeStatus', { name: strain.name })" @update:value="emit('status')" /><span class="photo-age"><PlantPhaseIcon phase="flowering" /><span>{{ t('catalog.weekCount', { count: n(floweringDays / 7, { maximumFractionDigits: 2 }) }) }}</span></span></span>
-    <StrainGeneticsTag class="photo-genetics" :classification="strain.classification" /><span class="photo-reference card-reference" :title="strain.id">#{{ strain.id.slice(0, 8) }}</span>
+    <span class="photo-bottom-tags"><StrainCardBadges :strain="strain" /><span class="photo-reference card-reference strain-card-reference" :title="strain.id">#{{ strain.id.slice(0, 8) }}</span></span>
    </RecordCardMedia>
    <span class="plant-card-body">
     <span class="record-card-title-row"><span class="record-card-title record-card-title-text">{{ strain.name }}</span><AppIcon name="arrow" /></span>
@@ -55,6 +55,7 @@ const quantity = (value: string) => new Intl.NumberFormat(locale.value, { maximu
  </article>
 </template>
 <style scoped>
+.strain-card-reference { flex-shrink: 0; margin-inline-start: auto; }
 .strain-card-opening { position: relative; }
 .strain-card-opening > .open-plant { position: absolute; inset: 0; z-index: 1; }
 .photo-top-tags { z-index: 2; pointer-events: none; }

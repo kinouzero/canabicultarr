@@ -262,7 +262,12 @@ test('location list icons preserve distinct contextual navigation and edit names
  const content = page.locator('#workspace-content');
  await expect(content.getByRole('button', { name: 'Ouvrir Fictional Site', exact: true })).toHaveCount(1);
  const open = content.getByRole('button', { name: 'Ouvrir Fictional Site', exact: true });
- await expect(open).toHaveText('Fictional Site'); await open.click();
+ await expect(open).toHaveText('Fictional Site');
+ await content.getByRole('button', { name: 'Tableau', exact: true }).click();
+ const rooms = content.getByRole('button', { name: 'Voir les pièces de Fictional Site', exact: true });
+ await expect(rooms.locator('.list-action-label')).toBeVisible();
+ await expect(content.locator('.table-row-actions .list-action-label')).toHaveText(['Pièces', 'Détails', 'Modifier', 'Supprimer']);
+ await rooms.click();
  await expect(content.getByRole('button', { name: 'Ouvrir Fictional Room', exact: true })).toHaveCount(1);
  await expect(content.getByRole('button', { name: 'Ouvrir Fictional Room', exact: true })).toHaveText('Fictional Room');
  await content.getByRole('button', { name: 'Modifier Fictional Room', exact: true }).click();
@@ -2176,6 +2181,8 @@ test('mobile reference catalog searches and loads additional pages inside the st
 test('breadcrumb neighbor menus navigate workspaces, sibling pages and grouped sections on mobile', async ({ page }) => {
  const { failures } = await syntheticSession(page, 'admin', []);
  const breadcrumb = page.getByRole('navigation', { name: 'Fil d’Ariane', exact: true });
+ const headerBreadcrumb = page.locator('.app-header .header-brand + .app-breadcrumb');
+ await expect(headerBreadcrumb).toBeVisible();
  await breadcrumb.getByRole('button', { name: 'Choisir une page depuis Tableau de bord', exact: true }).click();
  await page.getByRole('menuitem', { name: 'Culture', exact: true }).click();
  await expect(page).toHaveURL(/\/plants(?:\?|$)/);
@@ -2189,6 +2196,7 @@ test('breadcrumb neighbor menus navigate workspaces, sibling pages and grouped s
  await page.keyboard.press('Enter');
  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
  await expect(page).toHaveURL(/\/strains(?:\?|$)/);
+ await expect(headerBreadcrumb).toBeVisible();
  await expect(breadcrumb.locator('[aria-current=page]')).toHaveText('Variétés');
  await openModule(page, 'mqtt');
  await breadcrumb.getByRole('button', { name: 'Choisir une page depuis MQTT', exact: true }).click();
@@ -2232,6 +2240,53 @@ test('breadcrumb menus expose only the workspaces and sections allowed for the u
  await breadcrumb.getByRole('button', { name: 'Choisir une page depuis Réglages', exact: true }).click();
  await expect(page.getByRole('menuitem')).toHaveText(['Réglages', 'Inventaire', 'Fichiers']);
  await page.keyboard.press('Escape');
+ expect(failures).toEqual([]);
+});
+
+test('location-scoped integration managers cannot open Bluetooth or administrative settings', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'member', ['integrations.manage']);
+ await page.route('**/api/v1/auth/user', route => route.fulfill({ json: { data: {
+  id: 'fictional-user', name: 'Fictional User', email: 'fictional@example.test', isActive: true, oidcLinked: false,
+  permissionRoles: [], permissions: ['integrations.manage'], locationAccess: [{ id: 'site-one', type: 'site', name: 'Fictional Site' }],
+ } } }));
+ const protectedReads: string[] = [];
+ await page.route(/\/api\/v1\/(integrations\/bluetooth|connection-settings)(?:\/|\?|$)/, route => {
+  protectedReads.push(route.request().url());
+  return route.fulfill({ status: 403, json: { error: { code: 'auth.errors.forbidden' } } });
+ });
+ await page.goto('/integrations/bluetooth');
+ await expect(page).toHaveURL(/\/$/);
+ await page.getByTestId('nav-integration').click();
+ await expect(page.getByTestId('nav-item-ha')).toBeVisible();
+ await expect(page.getByTestId('nav-item-bluetooth')).toHaveCount(0);
+ await page.getByRole('navigation', { name: 'Fil d’Ariane', exact: true })
+  .getByRole('button', { name: 'Choisir une page depuis Tableau de bord', exact: true }).click();
+ await page.getByRole('menuitem', { name: 'Intégrations', exact: true }).click();
+ await expect(page).toHaveURL(/\/integrations\/home-assistant$/);
+ await page.goto('/settings/connections');
+ await expect(page).toHaveURL(/\/$/);
+ await openModule(page, 'instanceSettings');
+ await expect(page.getByRole('tab', { name: 'Connexions', exact: true })).toHaveCount(0);
+ expect(protectedReads).toEqual([]);
+ expect(failures).toEqual([]);
+});
+
+test('a persistent 403 leaves the rejected view without restarting the session', async ({ page }) => {
+ const { failures, requests } = await syntheticSession(page, 'member', ['integrations.manage']);
+ const previousStartupRequests = requests.filter(path => path.endsWith('/setup')).length;
+ let deniedReads = 0;
+ await page.route('**/api/v1/integrations/home-assistant', route => {
+  deniedReads++;
+  return route.fulfill({ status: 403, json: { error: { code: 'auth.errors.forbidden' } } });
+ });
+ await openModule(page, 'ha');
+ await expect(page).toHaveURL(/\/$/);
+ await expect(page.getByTestId('plant-home')).toBeVisible();
+ await expect(page.getByText('Votre compte ne dispose pas de cette autorisation.', { exact: true })).toHaveCount(1);
+ await openModule(page, 'plants');
+ await expect(page).toHaveURL(/\/plants$/);
+ expect(deniedReads).toBe(1);
+ expect(requests.filter(path => path.endsWith('/setup'))).toHaveLength(previousStartupRequests);
  expect(failures).toEqual([]);
 });
 

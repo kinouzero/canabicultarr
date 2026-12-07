@@ -270,7 +270,7 @@ function filterUsers(kind: string) { search.value = ''; profileFilter.value = ''
           <tbody role="rowgroup"><tr role="row" v-for="entry in users" :key="entry.id"><td role="cell"><div class="user-identity"><UserAvatar :name="entry.name" :url="entry.avatarUrl" /><div><strong>{{ entry.name }}</strong><span v-if="entry.id === currentUser.id" class="self-label">{{ t('users.you') }}</span><span class="user-email">{{ entry.email }}</span><small v-if="entry.pendingEmail">{{ t('emailChange.pending', { email: entry.pendingEmail }) }}</small><Tag v-if="entry.oidcLinked" type="default">{{ oidcProviderName }}</Tag></div></div></td>
               <td role="cell" :data-label="t('users.permissionRoles')"><div class="user-profile-chips"><Tag v-for="profile in entry.permissionRoles" :key="profile.id" type="default"><template #icon><AppIcon name="shield" /></template>{{ accessProfileName(profile.name, t) }}</Tag></div><small :title="entry.permissions?.map(permission => t(permissionLabel(permission))).join(', ')">{{ t('users.effectivePermissions', { count: entry.permissions?.length ?? entry.permissionGrants?.length ?? 0 }) }}</small><small>{{ entry.locationAccess == null ? t('users.allLocations') : t('users.locationCount', { count: entry.locationAccess.length }) }}</small></td>
               <td role="cell" :data-label="t('users.status')"><div class="user-profile-chips"><span class="user-status" :data-active="entry.isActive">{{ t(entry.isActive ? 'users.active' : 'users.inactive') }}</span><Tag v-if="entry.emailActivationRequired" type="warning">{{ t('users.activationPending') }}</Tag></div></td>
-              <td role="cell" :data-label="t('users.actions')"><ListActionButton icon="edit" :label="t('users.editUser', { name: entry.name })"  severity="secondary" size="small" @click="open(entry)" :disabled="saving" /></td></tr>
+              <td role="cell" :data-label="t('users.actions')"><div class="table-row-actions"><ListActionButton icon="edit" :label="t('users.editUser', { name: entry.name })" :short-label="t('recordDetails.edit')" size="small" @click="open(entry)" :disabled="saving" /></div></td></tr>
             <tr role="row" v-if="!users.length && !loading"><td role="cell" colspan="4">{{ t('users.empty') }}</td></tr></tbody></table></div>
       <CollectionPagination v-model:page-size="pageSize" :page="page" :last-page="lastPage" :total="total" :disabled="loading" :label="t('users.pagination')" :previous-label="t('users.previous')" :next-label="t('users.next')" @page="collectionQuery.go($event)" /></template></Card></template>
 
@@ -296,6 +296,7 @@ function filterUsers(kind: string) { search.value = ''; profileFilter.value = ''
 .users-table { border-collapse: collapse; width: 100%; min-width: 35rem; text-align: left; }
 .users-table th, .users-table td { padding: var(--space-3) var(--space-3); border-bottom: 1px solid var(--theme-border); }
 .users-table th { font-size: 0.8rem; font-weight: 600; }
+.users-table th:last-child { text-align: end; }
 .user-identity { display: flex; align-items: center; gap: var(--space-3); }
 .user-identity > div { min-width: 0; }
 .user-email { display: block; margin-top: var(--space-1); font-size: 0.85rem; opacity: 0.75; }

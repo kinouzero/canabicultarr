@@ -14,6 +14,7 @@ import ph from '@iconify-icons/lucide/flask-conical';
 import conductivity from '@iconify-icons/lucide/circuit-board';
 import pressure from '@iconify-icons/lucide/gauge';
 import power from '@iconify-icons/lucide/zap';
+import biceps from '@iconify-icons/lucide/biceps-flexed';
 import lightOff from '@iconify-icons/lucide/lightbulb-off';
 import socketOff from '@iconify-icons/lucide/unplug';
 import energy from '@iconify-icons/lucide/battery-charging';
@@ -109,7 +110,7 @@ import type { IconifyIcon } from '@iconify/vue/offline';
 
 // Bundle only used icons; integration brands retain their official logos.
 export const appIcons: Record<string, IconifyIcon> = {
- bluetooth, hash, qrcode, printer, zone, layoutGrid, table, copy, save, temperature, substrate, carbonDioxide, ph, conductivity, pressure, power, energy, waterLevel, battery, binary, star, arrowLeft, arrowUp, library, palette, check, box, building, fan, light, lightOff, socketOff, humidity, pump, humidifier, dehumidifier, socket, equipment, file, pdf, image, plus, sun, moon, search, eye, eyeOff, trash, unlink, sprout, flower, hanger, rack, jar, hourglass, pot, expand, edit, water, scissors, harvest, download, archive, clock, warning, help, home, seed, strain, journal, message, leaf, location, device, sensor, monitor, chart, report, database, inventory, folder, plug, settings, users, bell, diagnostics, notification, login, key, userPlus, shield, user, logout, menu, close, chevron, web, externalLink, arrow, refresh, camera, homeassistant, homebridge, github, info, mail, webhook,
+ bluetooth, hash, qrcode, printer, zone, layoutGrid, table, copy, save, temperature, substrate, carbonDioxide, ph, conductivity, pressure, power, biceps, energy, waterLevel, battery, binary, star, arrowLeft, arrowUp, library, palette, check, box, building, fan, light, lightOff, socketOff, humidity, pump, humidifier, dehumidifier, socket, equipment, file, pdf, image, plus, sun, moon, search, eye, eyeOff, trash, unlink, sprout, flower, hanger, rack, jar, hourglass, pot, expand, edit, water, scissors, harvest, download, archive, clock, warning, help, home, seed, strain, journal, message, leaf, location, device, sensor, monitor, chart, report, database, inventory, folder, plug, settings, users, bell, diagnostics, notification, login, key, userPlus, shield, user, logout, menu, close, chevron, web, externalLink, arrow, refresh, camera, homeassistant, homebridge, github, info, mail, webhook,
  starFilled: { ...star, body: star.body.replace('fill="none"', 'fill="currentColor"') },
 };
 export const appIconNames: Record<string, string> = {
@@ -128,6 +129,7 @@ export const appIconNames: Record<string, string> = {
  conductivity: 'lucide:circuit-board',
  pressure: 'lucide:gauge',
  power: 'lucide:zap',
+ biceps: 'lucide:biceps-flexed',
  energy: 'lucide:battery-charging',
  waterLevel: 'lucide:waves',
  battery: 'lucide:battery',

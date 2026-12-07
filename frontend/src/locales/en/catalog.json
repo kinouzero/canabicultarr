@@ -44,7 +44,7 @@
   "overrideHelp": "Choose days or weeks for each duration. Leave blank to use the default; set flush to 0 to disable it.",
   "days": "days",
   "dayCount": "{count} days",
-  "inherited": "Global default",
+  "inherited": "Default",
   "customized": "Customized",
   "indefinite": "Maturation has no fixed duration.",
   "stages": {
@@ -57,7 +57,6 @@
     "curing": "Curing",
     "flush": "Flush"
   },
-  "durationInput": "{stage} — override",
   "defaultInput": "{stage} — default",
   "globalTitle": "Plant lifecycle",
   "globalHelp": "Default durations apply unless a strain has its own values. Choose days or weeks; changing units keeps the same duration. These settings do not advance plants or control hardware.",

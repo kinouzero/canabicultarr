@@ -6,14 +6,13 @@
 .dialog-heading-symbol { display: grid; place-items: center; width: var(--dialog-heading-size); height: var(--dialog-heading-size); flex-shrink: 0; border-radius: .65rem; background: var(--theme-subtle, #edf3e5); color: var(--theme-muted, #6d8655); }
 .dialog-heading-symbol svg { width: 1.15rem; height: 1.15rem; }
 .dialog-heading h3 { margin: 0; font-size: 1.05rem; line-height: 1.4; letter-spacing: -.02em; color: var(--theme-text, #29432f); overflow-wrap: anywhere; }
-.n-card.app-dialog .dialog-close { width: 2.1rem; height: 2.1rem; flex-shrink: 0; border: 0; background: var(--theme-subtle, #f0f4e9); color: var(--theme-muted, #5e7849); border-radius: .6rem; }
-.n-card.app-dialog .dialog-close:hover { background: var(--theme-subtle, #e5eddb); }
+.n-card.app-dialog .dialog-close { width: 2.1rem; height: 2.1rem; flex-shrink: 0; border: 0; background: var(--app-neutral-button-fill); color: var(--theme-muted, #5e7849); border-radius: .6rem; }
+.n-card.app-dialog .dialog-close:is(:hover, :focus-visible) { background: var(--app-neutral-button-hover); }
 .n-card.app-dialog .n-button { display: inline-flex; justify-content: center; align-items: center; gap: var(--dialog-icon-gap); min-height: 2.25rem; padding: var(--space-2) var(--space-3); font-size: .78rem; line-height: 1.4; border-radius: .55rem; max-width: 100%; }
 .n-card.app-dialog .n-button:not([data-action-icon]):not(.n-button--default-type):not(.n-button--error-type):not(.n-button--warning-type):not(.n-button--info-type):not(.n-button--tertiary-type):not(.dialog-close) { background: var(--theme-accent-fill, #6d8752); border-color: var(--theme-focus, #6d8752); color: var(--theme-accent-text, white); }
-.n-card.app-dialog .n-button--default-type { background: var(--theme-subtle, #f5f7f1); border-color: var(--theme-border, #e7ecdf); color: var(--theme-muted, #536940); }
 .n-card.app-dialog .n-button svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 .n-card.app-dialog .n-button__content { overflow-wrap: anywhere; min-width: 0; }
-.n-card.app-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), .n-card.app-dialog select, .n-card.app-dialog textarea { border: 1px solid var(--theme-border, #cbd7c1); border-radius: .55rem; background: var(--theme-surface, #fff); color: inherit; padding: var(--space-2) var(--space-3); font: inherit; font-size: .82rem; min-width: 0; max-width: 100%; }
+.n-card.app-dialog input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), .n-card.app-dialog select, .n-card.app-dialog textarea { border: 1px solid var(--app-control-border-color); border-radius: var(--app-control-radius); background: var(--theme-surface, #fff); color: inherit; padding: var(--space-2) var(--space-3); font: inherit; font-size: .82rem; min-width: 0; max-width: 100%; }
 .n-card.app-dialog :is(input, select, textarea, button, summary):focus-visible { outline: 2px solid var(--theme-focus, #648752); outline-offset: 2px; }
 .n-card.app-dialog input:disabled, .n-card.app-dialog select:disabled, .n-card.app-dialog textarea:disabled { opacity: .65; }
 .n-card.app-dialog input[aria-invalid="true"], .n-card.app-dialog textarea[aria-invalid="true"] { border-color: var(--theme-danger, #b34545); }
@@ -40,7 +39,7 @@
 .n-card.app-dialog.form-dialog .dialog-form .field { display: grid; gap: var(--space-1-5); margin: 0; min-width: 0; align-content: start; }
 .n-card.app-dialog.form-dialog .dialog-form :is(.field > label, .duration-input > label, label:not(:has(input[type="checkbox"], input[type="radio"]))) { margin: 0; font-size: .76rem; line-height: 1.4; font-weight: 550; color: var(--theme-muted, #4a6041); }
 .n-card.app-dialog.form-dialog .dialog-form > label:not(:has(input[type="checkbox"], input[type="radio"])) { display: grid; gap: var(--space-1-5); }
-.n-card.app-dialog.form-dialog .dialog-form :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea) { width: 100%; box-sizing: border-box; font-size: .8rem; line-height: 1.45; padding: var(--space-2) var(--space-3); border-color: var(--theme-border, #d9e1d1); border-radius: .6rem; }
+.n-card.app-dialog.form-dialog .dialog-form :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea) { width: 100%; box-sizing: border-box; font-size: .8rem; line-height: 1.45; padding: var(--space-2) var(--space-3); }
 .n-card.app-dialog.form-dialog .dialog-form textarea { display: block; margin: 0; resize: vertical; }
 .n-card.app-dialog.form-dialog .dialog-form fieldset { display: grid; align-content: start; gap: var(--space-2); margin: 0; padding: 0; background: transparent; border: 0; border-radius: 0; min-width: 0; }
 .n-card.app-dialog.form-dialog .dialog-form legend { padding: 0; margin-bottom: var(--space-2); font-size: .8rem; font-weight: 650; color: var(--theme-text); }

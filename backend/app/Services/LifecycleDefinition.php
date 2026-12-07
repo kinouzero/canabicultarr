@@ -53,6 +53,11 @@ class LifecycleDefinition
         return self::stage($phase)['actions'] ?? [];
     }
 
+    public static function nextAction(string $phase): ?array
+    {
+        return collect(self::actions($phase))->first(fn ($action) => $action['target'] !== $phase);
+    }
+
     public static function action(string $id): ?array
     {
         foreach (self::stages() as $stage) {

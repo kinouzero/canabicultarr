@@ -39,7 +39,7 @@ class NotificationRequest extends FormRequest
             return ['page' => ['sometimes', 'integer', 'min:1'], 'per_page' => CollectionPagination::rules()];
         }
 
-        return ['page' => ['sometimes', 'integer', 'min:1'], 'summary' => ['sometimes', 'boolean']];
+        return ['page' => ['sometimes', 'integer', 'min:1'], 'action_page' => ['sometimes', 'integer', 'min:1'], 'summary' => ['sometimes', 'boolean']];
     }
 
     public function messages(): array

@@ -12,7 +12,7 @@ const { t } = useI18n();
 <template>
  <template v-if="strain.canManage">
   <RecordPhotoActions v-if="showPhotos !== false" :disabled="disabled" :has-photo="false" :fetch-photos="photosApi.library" :upload-file="uploadFile" :upload-error="error" @select="emit('photo', $event)" @access-lost="emit('failure', $event)" />
-  <ListActionButton icon="edit" :label="t('catalog.edit', { name: strain.name })" :disabled="disabled" @click.stop="emit('edit')" />
-  <ListActionButton icon="trash" :label="t('catalog.delete', { name: strain.name })" :disabled="disabled" @click.stop="emit('remove')" />
+  <ListActionButton icon="edit" :short-label="t('recordDetails.edit')" :label="t('catalog.edit', { name: strain.name })" :disabled="disabled" @click.stop="emit('edit')" />
+  <ListActionButton icon="trash" :short-label="t('actions.delete')" :label="t('catalog.delete', { name: strain.name })" :disabled="disabled" @click.stop="emit('remove')" />
  </template>
 </template>

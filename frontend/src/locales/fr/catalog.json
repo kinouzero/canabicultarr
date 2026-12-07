@@ -44,7 +44,7 @@
   "overrideHelp": "Choisissez les jours ou les semaines pour chaque durée. Laissez vide pour utiliser la valeur globale ; mettez le flush à 0 pour le désactiver.",
   "days": "jours",
   "dayCount": "{count} jours",
-  "inherited": "Valeur globale",
+  "inherited": "Par défaut",
   "customized": "Personnalisée",
   "indefinite": "La maturation a une durée indéfinie.",
   "stages": {
@@ -57,7 +57,6 @@
     "curing": "Curage",
     "flush": "Nettoyage"
   },
-  "durationInput": "{stage} — durée personnalisée",
   "defaultInput": "{stage} — durée globale",
   "globalTitle": "Cycle de culture",
   "globalHelp": "Ces durées s’appliquent aux variétés sans valeur personnalisée. Choisissez les jours ou les semaines ; changer d’unité conserve la durée. Ces réglages ne font pas avancer les plantes et ne commandent pas le matériel.",

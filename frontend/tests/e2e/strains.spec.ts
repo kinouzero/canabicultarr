@@ -30,8 +30,8 @@ test('strain catalog preserves reference descriptions, overrides, conflicts and 
 
   await (await revealTabbedControl(page.locator('#strain-name'))).fill('E2E Catalog Reference'); await (await revealTabbedControl(page.locator('#strain-thc'))).fill('20–25%'); await (await revealTabbedControl(page.locator('#strain-cbd'))).fill('Faible');
   await (await revealTabbedControl(page.locator('#strain-lineage'))).fill('A x (B x C)'); await (await revealTabbedControl(page.locator('#strain-sourceUrl'))).fill('https://example.test/reference');
-  await expect(page.getByTestId('effective-growth')).toHaveText('Valeur globale · 21 jours');
-  await expect(page.getByTestId('effective-flush')).toHaveText('Valeur globale · 14 jours');
+  await expect(page.getByTestId('effective-growth')).toHaveText('Par défaut · 21 jours');
+  await expect(page.getByTestId('effective-flush')).toHaveText('Par défaut · 14 jours');
   await expect(page.locator('#override-growth-unit')).toHaveValue('weeks');
   await expect(page.locator('#override-growth')).toHaveValue('');
   await expect(page.locator('#override-growth')).toHaveAttribute('placeholder', '3');
@@ -65,7 +65,7 @@ test('strain catalog preserves reference descriptions, overrides, conflicts and 
   await page.getByRole('button', { name: 'Modifier E2E Catalog Reference', exact: true }).click();
   await expect(page.locator('#strain-notes')).toHaveText(''); await (await revealTabbedControl(page.locator('#override-growth'))).fill(''); await (await revealTabbedControl(page.locator('#override-flush'))).fill('');
   await (await revealTabbedControl(page.locator('#override-growth-unit'))).selectOption('days'); await expect(page.locator('#override-growth')).toHaveValue(''); await expect(page.locator('#override-growth')).toHaveAttribute('placeholder', '21');
-  await expect(page.getByTestId('effective-growth')).toHaveText('Valeur globale · 21 jours');
+  await expect(page.getByTestId('effective-growth')).toHaveText('Par défaut · 21 jours');
   await page.getByRole('button', { name: /^(?:Enregistrer la variété|Créer)$/, exact: true }).click();
   await expect(page.getByText('La variété a été modifiée.', { exact: true })).toBeVisible();
   await openModule(page, 'cycleSettings');
@@ -85,7 +85,7 @@ test('strain catalog preserves reference descriptions, overrides, conflicts and 
   expect(Object.keys(payload).sort()).toEqual(['automatic_relocation', 'durations', 'stages', 'version', 'watering_alert_days', 'watering_moisture_threshold']); expect(payload.automatic_relocation).toBe(false);
   expect(payload.watering_alert_days).toBe(3); expect(payload.watering_moisture_threshold).toBe(35);
   expect(JSON.parse(php(String.raw`echo json_encode(App\Models\LifecycleSetting::findOrFail(1)->durations['growth']);`))).toBe(35);
-  await openModule(page, 'catalog'); await page.getByRole('button', { name: 'Ajouter une variété', exact: true }).click(); await expect(page.getByTestId('effective-growth')).toHaveText('Valeur globale · 35 jours');
+  await openModule(page, 'catalog'); await page.getByRole('button', { name: 'Ajouter une variété', exact: true }).click(); await expect(page.getByTestId('effective-growth')).toHaveText('Par défaut · 35 jours');
   await page.getByRole('button', { name: 'Annuler', exact: true }).click();
   await member.goto('/'); await (await revealTabbedControl(member.locator('#login-email'))).fill('catalog-reader@example.test'); await (await revealTabbedControl(member.locator('#login-password'))).fill('A fictional catalog password 123!');
   await member.getByRole('button', { name: 'Sign in', exact: true }).click(); await openModule(member, 'catalog');

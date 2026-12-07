@@ -10,9 +10,9 @@ use Illuminate\Validation\ValidationException;
 
 class NotificationInbox
 {
-    public function __construct(private NotificationAdministration $administration) {}
+    public function __construct(private NotificationAdministration $administration, private PlantInboxActions $plantActions) {}
 
-    public function feed(User $actor, int $page = 1, bool $summary = false): array
+    public function feed(User $actor, int $page = 1, bool $summary = false, int $actionPage = 1): array
     {
         $current = $this->administration->actor($actor);
         $through = CarbonImmutable::now('UTC');
@@ -22,7 +22,8 @@ class NotificationInbox
         if ($cursor !== null) {
             $unread->whereRaw('COALESCE(resolved_at, opened_at) > ?', [$cursor]);
         }
-        $result = ['unreadCount' => $unread->count(), 'readThrough' => $through->toISOString(), 'items' => [], 'page' => 1, 'lastPage' => 1];
+        $result = ['unreadCount' => $unread->count(), 'readThrough' => $through->toISOString(), 'items' => [], 'page' => 1, 'lastPage' => 1,
+            'actions' => $this->plantActions->feed($current, $through, $actionPage, $summary)];
         if ($summary) {
             return $result;
         }

@@ -8,7 +8,7 @@
 .app-dialog .dialog-close{display:inline-flex;align-items:center;justify-content:center;min-width:2.1rem}.dialog-close .n-button__content{display:flex;align-items:center;justify-content:center}
 .n-tabs .n-tabs-nav{min-width:0;max-width:100%}.n-tabs .n-tabs-tab__label{display:inline-flex;align-items:center;gap:var(--ui-icon-gap);min-width:0}.n-tab-pane{min-width:0}.button-tabs .n-tabs-bar{display:none}
 .n-alert{margin-block:var(--space-3)}.n-alert-body__content{line-height:1.55;padding-bottom:var(--space-1)}
-.collection-scroll{max-width:100%;overflow:auto}.collection-table{width:100%}.collection-table th,.collection-table td{vertical-align:top;overflow-wrap:anywhere}.collection-table .collection-column-actions{width:9rem}
+.collection-table th,.collection-table td{vertical-align:top;overflow-wrap:anywhere}
 .notes-visual .ql-toolbar{border-color:var(--theme-border);background:var(--theme-subtle);border-radius:.6rem .6rem 0 0}.notes-visual .ql-container{border-color:var(--theme-border);background:var(--theme-surface);border-radius:0 0 .6rem .6rem;font:inherit}.notes-visual .ql-editor{min-height:12rem;line-height:1.65;color:var(--theme-text)}
 .notes-visual .ql-stroke{stroke:var(--theme-text)}.notes-visual .ql-fill{fill:var(--theme-text)}.notes-visual .ql-picker{color:var(--theme-text)}
 .upload-drop-target.n-upload-dragger{display:flex;flex-direction:column;align-items:center;gap:var(--space-2)}
@@ -22,12 +22,20 @@ select.app-select-source{position:absolute!important;width:1px!important;height:
 .tree-filter{padding:var(--space-1-5);min-width:0}.tree-filter .n-input{width:100%}
 
 .n-base-selection .n-base-selection__border,.n-input .n-input__border,
-#workspace-content.workspace-pages .site-selector,.app-tree-select.n-tree-select{border-color:color-mix(in srgb,var(--theme-muted) 75%,var(--theme-surface))!important}
+#workspace-content.workspace-pages .site-selector,.app-tree-select.n-tree-select{border-color:var(--app-control-border-color)!important}
 .select-filter{padding:var(--space-1-5);min-width:0}.select-filter .n-input{width:100%}
 
 :is(.icon-select,.phase-select):has(> svg)>.app-select-host .n-base-selection-input{padding-inline-start:var(--space-8)}
 
 .n-base-select-menu .n-base-select-menu__header:has(>.select-filter),.n-tree-select-menu .n-tree-select-menu__header:has(>.tree-filter){padding:0}
+
+/* Shared shape for native and Naive UI fields. */
+.n-input,.n-base-selection{
+ --n-border-radius:var(--app-control-radius)!important;
+ --n-border-hover:1px solid var(--app-control-active-border)!important;
+ --n-border-focus:1px solid var(--app-control-active-border)!important;
+ --n-box-shadow-focus:var(--app-control-focus-ring)!important;
+}
 
 /* Shared height for single-line controls; textareas keep content-driven sizing. */
 .n-input:not(.n-input--textarea),.n-base-selection{--n-height:var(--app-control-height)!important}

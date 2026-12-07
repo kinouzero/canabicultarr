@@ -152,15 +152,15 @@ class PlantDashboardTest extends TestCase
         return app(DocumentLibrary::class)->upload($this->admin, ['title' => 'Fictional Plant Photo', 'subject' => ['type' => 'site', 'id' => ($site ?? $this->site)->id]], UploadedFile::fake()->createWithContent('plant.png', $bytes));
     }
 
-    public function test_cards_and_records_expose_current_strain_genetics_without_changing_the_plant(): void
+    public function test_cards_and_records_expose_current_strain_characteristics_without_changing_the_plant(): void
     {
         $plant = $this->plant();
-        $this->strain->update(['classification' => 'indica', 'genetics' => '70% indica /30% sativa']);
+        $this->strain->update(['classification' => 'indica', 'genetics' => '70% indica /30% sativa', 'is_triploid' => true]);
         $this->actingAs($this->admin)->getJson('/api/v1/sites/'.$this->site->id.'/plant-dashboard')
-            ->assertOk()->assertJsonPath('data.0.canDelete', true)->assertJsonPath('data.0.strain.classification', 'indica')->assertJsonPath('data.0.strain.genetics', '70% indica /30% sativa');
-        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.strain.classification', 'indica');
-        $this->strain->update(['classification' => null, 'genetics' => null]);
-        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.strain.classification', null)->assertJsonPath('data.strain.genetics', null);
+            ->assertOk()->assertJsonPath('data.0.canDelete', true)->assertJsonPath('data.0.strain.classification', 'indica')->assertJsonPath('data.0.strain.genetics', '70% indica /30% sativa')->assertJsonPath('data.0.strain.isTriploid', true);
+        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.strain.classification', 'indica')->assertJsonPath('data.strain.isTriploid', true);
+        $this->strain->update(['classification' => null, 'genetics' => null, 'is_triploid' => false]);
+        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.strain.classification', null)->assertJsonPath('data.strain.genetics', null)->assertJsonPath('data.strain.isTriploid', false);
         $this->assertSame($plant->version, $plant->fresh()->version);
     }
 

@@ -18,7 +18,7 @@ import { insightPreferenceScope } from './lib/insight-preferences';
 import PageTitle from './components/PageTitle.vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { panelPaths } from './router';
-import { hardwareTabs, settingsTabs } from './tab-paths';
+import { connectionTabs, hardwareTabs, settingsTabs, tabAtPath } from './tab-paths';
 import { queryString, useResolvedRecordQuery, filePreviewOpener } from './lib/route-query';
 import { documentsApi } from './api/documents';
 import { strainRecordOpener } from './lib/strain-record';
@@ -346,11 +346,38 @@ async function userUpdated(updated: ManagedUser) {
   catch (cause) { showError(cause); }
 }
 
-async function accessLost(cause: ApiError) {
-  panel.value = 'home'; homeSiteId.value = null;
+async function leaveForbiddenRoute() {
+  const deniedPath = route.fullPath;
+  panel.value = 'home';
+  homeSiteId.value = null;
+  if (deniedPath === panelPaths.home) return;
+  // Unmount the denied view before navigating so its draft guard cannot hold the redirect.
+  await nextTick();
+  if (mode.value === 'account' && route.fullPath === deniedPath) await router.replace(panelPaths.home);
+}
 
-  if (cause.status === 403) { await router.replace({ path: route.path }); await load(); }
-  showError(cause);
+let recoveringAccess = false;
+async function accessLost(cause: ApiError, foreground = true) {
+  if (cause.status !== 403) {
+    homeSiteId.value = null;
+    showError(cause);
+    return;
+  }
+  const sessionUser = user.value;
+  if (!foreground || recoveringAccess || mode.value !== 'account' || !sessionUser) return;
+
+  recoveringAccess = true;
+  showError(new ApiError(403, 'auth.errors.forbidden'));
+  try {
+    await leaveForbiddenRoute();
+    if (user.value !== sessionUser || mode.value !== 'account') return;
+    const refreshed = await authApi.user(AbortSignal.timeout(10000));
+    if (user.value === sessionUser && mode.value === 'account') user.value = refreshed;
+  } catch (error) {
+    if (user.value === sessionUser && error instanceof ApiError && error.status === 401) showError(error);
+  } finally {
+    recoveringAccess = false;
+  }
 }
 
 const workspaces = computed<Workspace[]>(() => {
@@ -392,8 +419,13 @@ const workspaces = computed<Workspace[]>(() => {
   { id: 'bluetooth', label: 'navigation.bluetooth', icon: 'bluetooth', panels: ['bluetooth'] },
   { id: 'sources', label: 'workspaces.tabs.sources', accessibleLabel: 'sourceDiagnostics.manage', icon: 'diagnostics', panels: ['sources'] },
  ] };
- if (!canManage('integrations.manage')) { integration.panels = []; integration.sections = []; }
- if (integration.panels.length) items.push(integration);
+ if (canManage('integrations.manage')) {
+  if (user.value?.locationAccess != null) {
+   integration.panels = integration.panels.filter(item => item.id !== 'bluetooth');
+   integration.sections = integration.sections!.filter(item => item.id !== 'bluetooth');
+  }
+  items.push(integration);
+ }
  const administration: Workspace = { id: 'administration', label: 'workspaces.administration', description: 'workspaces.administrationHelp', icon: 'shield', panels: [
   { id: 'instanceSettings', label: 'instanceSettings.title', icon: 'settings' },
   { id: 'users', label: 'workspaces.tabs.users', accessibleLabel: 'users.manage', icon: 'users' },
@@ -442,10 +474,16 @@ const breadcrumb = computed<BreadcrumbItem[]>(() => {
  if (current) path.push({ ...current, alternatives: pages });
  return path;
 });
-watch([() => route.fullPath, mode, () => workspaces.value.map(workspace => workspace.panels.map(item => item.id).join(',')).join('|')], () => {
+const allowedPanels = computed(() => new Set<AppPanel>(['home', ...workspaces.value.flatMap(workspace => workspace.panels.map(item => item.id))]));
+watch([() => route.fullPath, mode, () => [...allowedPanels.value].join(',')], () => {
  if (mode.value !== 'account' || showRecovery.value) return;
  const requested = route.meta.panel as AppPanel;
- if (requested !== 'home' && !workspaces.value.some(workspace => workspace.panels.some(item => item.id === requested))) { void router.replace('/'); return; }
+ const administrativeSettings = route.path === settingsTabs.data || tabAtPath(connectionTabs, route.path) !== undefined;
+ if (!allowedPanels.value.has(requested) || (administrativeSettings && !canManage('administration.view'))) {
+  showError(new ApiError(403, 'auth.errors.forbidden'));
+  void leaveForbiddenRoute();
+  return;
+ }
  panel.value = requested;
  if (requested === 'home' && queryString(route.query.site)) homeSiteId.value = queryString(route.query.site);
 }, { immediate: true });
@@ -468,7 +506,7 @@ provide(filePreviewOpener, file => { void attachmentPreview.open(file.id); });
 
 function navigate(value: AppPanel, focusContent = true, query: LocationQueryRaw = {}) {
  const target = value === 'sensors' ? 'assets' : value;
- if (target !== 'home' && !workspaces.value.some(workspace => workspace.panels.some(item => item.id === target))) return;
+ if (!allowedPanels.value.has(target)) return;
 
  void router.push({ path: value === 'sensors' ? hardwareTabs.channels : panelPaths[target], query: target === 'home' && homeSiteId.value ? { site: homeSiteId.value, ...query } : query }).then(() => {
   if (focusContent) void nextTick(() => mainContent.value?.focus());
@@ -479,7 +517,7 @@ function openAbout() {
 }
 function homeSiteChanged(id: string | null) {
  homeSiteId.value = id;
- if (panel.value === 'home' && id && !queryString(route.query.site)) void router.replace({ path: '/', query: { ...route.query, site: id } });
+ if (route.path === panelPaths.home && panel.value === 'home' && id && !queryString(route.query.site)) void router.replace({ path: '/', query: { ...route.query, site: id } });
 }
 
 function canManage(permission: string): boolean { return !!user.value && user.value.permissions.includes(permission); }
@@ -551,8 +589,8 @@ onUnmounted(() => {
 </script>
 
 <template><div class="app-shell" :class="{ authenticated: mode === 'account' && user && !showRecovery && !showActivation, 'startup-screen': startupScreen, 'public-screen': !startupScreen && (mode !== 'account' || showRecovery || showActivation) }"><a class="skip-link" href="#main-content">{{ t('navigation.skip') }}</a>
-    <AppNavigation :user-id="user?.id ?? ''" @access-lost="accessLost" v-if="mode === 'account' && user && !showRecovery && !showActivation" :active="activeWorkspace?.id === 'profile' ? 'account' : panel" :groups="navigation" :name="user.name" :avatar-url="user.avatarUrl" :busy="busy" @select="navigate" @logout="requestLogout" @installation-help="showInstallationHelp = true" />
-    <header v-if="!startupScreen" class="app-header"><div v-if="mode === 'account' && user && !showRecovery && !showActivation" id="header-navigation" class="header-menu" /><div class="header-context"><div class="header-brand"><h1><button v-if="mode === 'account' && user && !showRecovery && !showActivation" type="button" class="home-title" :aria-label="siteBranding.siteTitle" data-testid="header-home" :disabled="busy" @click="navigate('home')"><BrandMark /><span class="brand-copy"><span class="site-title">{{ siteBranding.siteTitle }}</span><small v-if="siteBranding.siteSubtitle" class="site-subtitle">{{ siteBranding.siteSubtitle }}</small></span></button><span v-else class="custom-brand"><BrandMark /><span class="site-title">{{ siteBranding.siteTitle }}</span></span></h1><small v-if="siteBranding.siteSubtitle && (mode !== 'account' || !user || showRecovery || showActivation)" class="site-subtitle">{{ siteBranding.siteSubtitle }}</small></div><AppBreadcrumb v-if="mode === 'account' && !showRecovery && !showActivation" :items="breadcrumb" @select="navigate" /></div></header>
+    <AppNavigation :user-id="user?.id ?? ''" @access-lost="accessLost($event, false)" v-if="mode === 'account' && user && !showRecovery && !showActivation" :active="activeWorkspace?.id === 'profile' ? 'account' : panel" :groups="navigation" :name="user.name" :avatar-url="user.avatarUrl" :busy="busy" @select="navigate" @logout="requestLogout" @installation-help="showInstallationHelp = true" />
+    <header v-if="!startupScreen" class="app-header"><div v-if="mode === 'account' && user && !showRecovery && !showActivation" id="header-navigation" class="header-menu" /><div class="header-context"><div class="header-brand"><h1><button v-if="mode === 'account' && user && !showRecovery && !showActivation" type="button" class="home-title" :aria-label="siteBranding.siteTitle" data-testid="header-home" :disabled="busy" @click="navigate('home')"><BrandMark /><span class="brand-copy"><span class="site-title">{{ siteBranding.siteTitle }}</span><small v-if="siteBranding.siteSubtitle" class="site-subtitle">{{ siteBranding.siteSubtitle }}</small></span></button><span v-else class="custom-brand"><BrandMark /><span class="site-title">{{ siteBranding.siteTitle }}</span></span></h1><small v-if="siteBranding.siteSubtitle && (mode !== 'account' || !user || showRecovery || showActivation)" class="site-subtitle">{{ siteBranding.siteSubtitle }}</small></div><AppBreadcrumb v-if="mode === 'account' && user && !showRecovery && !showActivation" :items="breadcrumb" @select="navigate" /></div></header>
     <main id="main-content" ref="mainContent" tabindex="-1" :class="{ 'wide-main': mode === 'account' && !showRecovery && !showActivation }"><Message v-if="emailChangeSuccess && !showActivation" closable type="success" role="status">{{ t('emailChange.success') }}</Message>
       <Message v-if="mode === 'account' && oidcNotice" closable type="success">{{ t('auth.oidcLinkSuccess', { provider: oidcProviderName }) }}</Message>
       <Message v-if="mode === 'account' && panel !== 'account' && error" closable type="error" role="alert">{{ t(error, { provider: oidcProviderName }) }}</Message>
@@ -693,12 +731,10 @@ main:focus { outline: none; }.skip-link { position: fixed; left: 1rem; top: -5re
 </style>
 
 <style>.header-brand { min-width: 0; overflow-wrap: anywhere; }.header-brand h1 { margin: 0; }.site-subtitle { display: block; color: var(--theme-muted, #63745e); font-size: .75rem; line-height: 1.45; margin-top: var(--space-1); }.header-context { min-width: 0; width: 100%; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--ui-grid-gap); align-items: center; }.header-brand { flex: 0 1 auto; }.header-context > .app-breadcrumb { flex: 1 1 18rem; }
-.authenticated .header-context { align-items: flex-start; flex: 1; }
+.authenticated .header-context { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); flex: 1; }
 .authenticated .header-brand { max-width: min(100%, 28rem); }
 .authenticated .site-title { font-size: 1rem; font-weight: 650; line-height: 1.3; color: var(--theme-text); }
 .authenticated .site-subtitle { margin: 0; font-size: .72rem; font-weight: 400; line-height: 1.45; letter-spacing: 0; text-wrap: pretty; }
-.authenticated .header-context > .app-breadcrumb { display: flex; align-items: center; min-height: var(--app-control-height); }
-@media (max-width: 1000px) { .authenticated .header-context > .app-breadcrumb { min-height: 0; } }
 </style>
 
 <style>

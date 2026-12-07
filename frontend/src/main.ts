@@ -1,5 +1,6 @@
 import { createApp, h } from 'vue';
 import AppTheme from './components/AppTheme.vue';
+import IconButtonTooltip from './components/IconButtonTooltip.vue';
 import { initializeTheme } from './lib/theme';
 import { createI18n } from 'vue-i18n';
 import './styles/spacing.css';
@@ -28,7 +29,7 @@ initializeAppearance(); initializeTheme();
 const savedLocale = localStorage.getItem('locale');
 const selected = resolveLocale(savedLocale, navigator.languages?.length ? navigator.languages : [navigator.language]);
 const i18n = createI18n({ legacy: false, locale: selected, fallbackLocale: 'en', messages: { en, fr } });
-const app = createApp({ render: () => h(AppTheme, null, { default: () => h(App) }) }).use(i18n).directive('app-select', responsiveSelect).use(router);
+const app = createApp({ render: () => h(AppTheme, null, { default: () => [h(App), h(IconButtonTooltip)] }) }).use(i18n).directive('app-select', responsiveSelect).use(router);
 void router.isReady().then(() => app.mount('#app'));
 
 registerOfflineFallback();

@@ -14,7 +14,7 @@ import { formatDateTime } from '../lib/date-time';
 import AppIcon from './AppIcon.vue';
 import PlantRecordActions from './PlantRecordActions.vue';
 import PlantPhaseIcon from './PlantPhaseIcon.vue';
-import StrainGeneticsTag from './StrainGeneticsTag.vue';
+import StrainCardBadges from './StrainCardBadges.vue';
 import type { ApiError } from '../api/auth';
 import PlantReadings from './PlantReadings.vue';
 import PlantExpectedActions from './PlantExpectedActions.vue';
@@ -42,7 +42,7 @@ function date(value: string) { return formatDateTime(value, locale.value); }
      <span v-if="ageLabel" class="photo-age" :title="ageLabel"><AppIcon name="clock" /><span>{{ ageCompact }}</span></span>
     </span>
     <span class="photo-bottom-tags">
-     <StrainGeneticsTag class="photo-genetics" :classification="plant.strain.classification" />
+     <StrainCardBadges :strain="plant.strain" />
      <StrainReferenceTag class="photo-reference photo-strain card-reference" :strain="plant.strain" />
     </span>
    </RecordCardMedia>
@@ -72,12 +72,9 @@ function date(value: string) { return formatDateTime(value, locale.value); }
 <style scoped>
 .plant-card-opening { position: relative; }
 .plant-card-opening > .open-plant { position: absolute; inset: 0; z-index: 1; }
-.photo-bottom-tags { z-index: 2; pointer-events: none; }
 .photo-strain { pointer-events: auto; }
 .plant-card-identity { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .plant-card-reference { flex-shrink: 0; font-family: ui-monospace, monospace; font-size: .65rem; font-weight: 400; color: var(--theme-muted); }
-.photo-bottom-tags { position: absolute; inset-inline: .75rem; bottom: .75rem; display: flex; align-items: center; justify-content: space-between; gap: var(--space-1-5); }
-.photo-bottom-tags .photo-genetics { position: static; flex: 0 1 auto; max-width: 40%; }
 .plant-image .photo-bottom-tags .photo-strain { position: static; display: inline-flex; gap: var(--space-1-5); min-width: 0; max-width: 60%; }
 .photo-strain > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .photo-strain svg { width: .75rem; height: .75rem; flex-shrink: 0; }

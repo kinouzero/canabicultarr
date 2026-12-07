@@ -21,7 +21,9 @@ function toggle() {
 
 <template>
  <div class="app-switch-field" :class="[attrs.class, { 'is-disabled': disabled }]" :style="attrs.style">
-  <NSwitch v-bind="controlAttrs()" :id="controlId" v-model:value="value" size="small" :disabled="disabled" :aria-disabled="disabled || undefined" :aria-labelledby="`${controlId}-label`" />
+  <NSwitch v-bind="controlAttrs()" :id="controlId" v-model:value="value" size="small" :disabled="disabled" :aria-disabled="disabled || undefined" :aria-labelledby="`${controlId}-label`">
+   <template v-if="$slots.icon" #icon><slot name="icon" /></template>
+  </NSwitch>
   <label :id="`${controlId}-label`" :for="controlId" @click.prevent="toggle"><slot /></label>
  </div>
 </template>

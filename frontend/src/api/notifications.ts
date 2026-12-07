@@ -1,5 +1,5 @@
 import { apiRequest } from './auth';
-import type { Page } from './types';
+import type { LocationContext, Page } from './types';
 export interface NotificationPreferences { email_enabled: boolean; push_enabled: boolean; locale: 'en' | 'fr'; version: number }
 export interface NotificationSettings extends NotificationPreferences { webhook_enabled: boolean; include_recovery: boolean; minimum_severity: 'info' | 'warning' | 'critical' }
 export interface NotificationStatus {
@@ -9,9 +9,16 @@ export interface NotificationStatus {
 export interface BrowserSubscription { id: string; createdAt: string; lastUsedAt: string | null; currentKey: boolean; accountCurrent: boolean }
 export interface Delivery { id: string; episodeId: string | null; event: 'opened' | 'recovered' | 'test'; channel: 'email' | 'push' | 'webhook'; status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled'; attempts: number; errorCode: string | null; createdAt: string; sentAt: string | null; nextAttemptAt: string }
 export interface InboxNotification { id: string; name: string; sensorName: string | null; severity: 'info' | 'warning' | 'critical'; event: 'opened' | 'recovered'; occurredAt: string; unread: boolean }
-export interface NotificationInboxFeed { unreadCount: number; readThrough: string; items: InboxNotification[]; page: number; lastPage: number }
+export interface InboxPlantActions {
+  total: number; page: number; lastPage: number;
+  items: {
+    id: string; name: string; location: LocationContext | null; wateringDue: boolean;
+    lifecycle: { dueAt: string; action: { id: string; name: string | null; icon: string } | null } | null;
+  }[];
+}
+export interface NotificationInboxFeed { unreadCount: number; readThrough: string; items: InboxNotification[]; page: number; lastPage: number; actions: InboxPlantActions }
 export const notificationsApi = {
-  inbox: (page = 1, summary = false) => apiRequest<NotificationInboxFeed>(`notifications/inbox?page=${page}&summary=${summary ? 1 : 0}`),
+  inbox: (page = 1, summary = false, actionPage = 1) => apiRequest<NotificationInboxFeed>(`notifications/inbox?page=${page}&summary=${summary ? 1 : 0}&action_page=${actionPage}`),
   readInbox: (through: string) => apiRequest<void>('notifications/inbox/read', { read_through: through }),
   status: () => apiRequest<NotificationStatus>('notifications/settings'),
   updateSettings: (data: NotificationSettings) => apiRequest<NotificationStatus>('notifications/settings', data, { method: 'PATCH' }),
