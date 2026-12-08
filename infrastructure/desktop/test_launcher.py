@@ -29,6 +29,9 @@ PACKAGE = Path(WINDOWS or "/opt/canabicultarr")
 os.environ["CANABICULTARR_TEST_DESKTOP_LAUNCHER"] = str(PACKAGE / "project/infrastructure/desktop/run.php")
 from test_runtime import DesktopRuntimeTest, SMTPFixture, assert_migrated, defer_migration
 
+FIXTURE_ADMIN_EMAIL = "desktop-admin@example.test"
+FIXTURE_ADMIN_PASSWORD = "Fictional desktop admin 123!"
+
 
 def fetch(url, *, data=None, headers=None, expected=200):
     request = urllib.request.Request(url, data, headers or {})
@@ -111,10 +114,11 @@ def check(*, data_dir=None, while_running=None, upgrade_proof=False):
                 "sender": "sender@example.test", "senderName": "Canabicultarr fixture",
             })
             assert "Créer le premier administrateur" in administrator
-            email_address = "desktop-admin@example.test"
-            password = "Fictional desktop admin 123!"
-            ready = submit({"action": "administrator", "name": "Desktop fixture", "email": email_address, "password": password, "confirmation": password})
-            assert email_address in ready and "Ouvrir Canabicultarr" in ready
+            ready = submit({
+                "action": "administrator", "name": "Desktop fixture", "email": FIXTURE_ADMIN_EMAIL,
+                "password": FIXTURE_ADMIN_PASSWORD, "confirmation": FIXTURE_ADMIN_PASSWORD,
+            })
+            assert FIXTURE_ADMIN_EMAIL in ready and "Ouvrir Canabicultarr" in ready
             message = BytesParser(policy=email.policy.default).parsebytes(smtp.messages.get(timeout=15))
             body = message.get_body(preferencelist=("plain", "html")).get_content()
             token = re.search(r"#activate-account=([A-Za-z0-9]{64})", body)
@@ -125,15 +129,15 @@ def check(*, data_dir=None, while_running=None, upgrade_proof=False):
             helper.cookies = http.cookiejar.CookieJar()
             helper.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(helper.cookies))
             helper.request("/api/v1/auth/csrf", 204)
-            credentials = {"email": email_address, "password": password}
+            credentials = {"email": FIXTURE_ADMIN_EMAIL, "password": FIXTURE_ADMIN_PASSWORD}
             helper.request("/api/v1/auth/login", 403, data=credentials)
-            helper.request("/api/v1/auth/activation/confirm", 204, data={"email": email_address, "token": token[1]})
+            helper.request("/api/v1/auth/activation/confirm", 204, data={"email": FIXTURE_ADMIN_EMAIL, "token": token[1]})
             helper.request("/api/v1/auth/login", data=credentials)
-            assert json.loads(helper.request("/api/v1/auth/user"))["data"]["email"] == email_address
+            assert json.loads(helper.request("/api/v1/auth/user"))["data"]["email"] == FIXTURE_ADMIN_EMAIL
             if not upgrade_proof:
                 diagnostics = fetch(address + "runtime-log", headers=language)
                 assert b"services-launched" in diagnostics
-                assert email_address.encode() not in diagnostics and password.encode() not in diagnostics
+                assert FIXTURE_ADMIN_EMAIL.encode() not in diagnostics and FIXTURE_ADMIN_PASSWORD.encode() not in diagnostics
                 fetch(origin + "/runtime-log", headers=language, expected=404)
                 fetch(address + "runtime-log", data=b"", headers={**language, "Origin": origin}, expected=404)
             if while_running:
@@ -150,7 +154,7 @@ def check(*, data_dir=None, while_running=None, upgrade_proof=False):
             address = address_file.read_text()
             origin = f"http://{urllib.parse.urlsplit(address).netloc}"
             assert "Canabicultarr est prêt" in fetch(address, headers=language).decode()
-            assert json.loads(helper.request("/api/v1/auth/user"))["data"]["email"] == email_address
+            assert json.loads(helper.request("/api/v1/auth/user"))["data"]["email"] == FIXTURE_ADMIN_EMAIL
             backup_password = "Desktop fixture archive password 456!"
             backup_data = urllib.parse.urlencode({"password": backup_password}).encode()
             post_headers = {**language, "Origin": origin}
@@ -209,7 +213,7 @@ def check(*, data_dir=None, while_running=None, upgrade_proof=False):
                 document = json.loads(helper.request("/api/v1/documents", 201, data=upload, headers={
                     "Content-Type": f"multipart/form-data; boundary={boundary}",
                 }))["data"]["id"]
-                proof = {"port": port, "document": document, "credentials": credentials}
+                proof = {"port": port, "document": document}
             assert "serveur local est arrêté" in submit({"action": "stop"})
             assert launcher.wait(timeout=12) == 0
 
@@ -259,7 +263,7 @@ def verify_upgrade(profile, proof):
         helper.cookies = http.cookiejar.CookieJar()
         helper.client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(helper.cookies))
         helper.request("/api/v1/auth/csrf", 204)
-        helper.request("/api/v1/auth/login", data=proof["credentials"])
+        helper.request("/api/v1/auth/login", data={"email": FIXTURE_ADMIN_EMAIL, "password": FIXTURE_ADMIN_PASSWORD})
         assert helper.request(f'/api/v1/documents/{proof["document"]}/download') == UPGRADE_DOCUMENT
         origin = f"http://{urllib.parse.urlsplit(address).netloc}"
         fetch(address, data=b"action=stop", headers={"Origin": origin})

@@ -13,18 +13,27 @@ const apiFixtures: Record<string, unknown> = {
 };
 
 test('dashboard offers a deployed PWA build and reloads only when requested', { tag: '@cross-engine' }, async ({ context, page, baseURL }) => {
+  if (!baseURL) throw new Error('The PWA preview URL is required');
+  const previewOrigin = new URL(baseURL).origin;
   let deployed = false;
   const server = createServer(async (request, response) => {
     try {
       const path = request.url ?? '/';
-      const url = new URL(path, baseURL);
+      const url = new URL(path, previewOrigin);
+      if (url.origin !== previewOrigin) {
+        response.writeHead(400).end();
+        return;
+      }
       if (url.pathname.startsWith('/api/v1/')) {
         const endpoint = url.pathname.slice('/api/v1/'.length);
         response.writeHead(200, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify(apiFixtures[endpoint] ?? { data: [], meta: { current_page: 1, last_page: 1, total: 0, per_page: 20 } }));
         return;
       }
-      const upstream = await fetch(url, { headers: { Accept: request.headers.accept ?? '*/*' } });
+      const upstream = await fetch(url, {
+        headers: { Accept: request.headers.accept ?? '*/*' },
+        redirect: 'error',
+      });
       response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('Content-Type') ?? 'text/plain' });
       if (path === '/sw.js') {
         const script = await upstream.text();
