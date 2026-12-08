@@ -1,5 +1,6 @@
-import { createServer } from 'node:http';
+import { createServer, get, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { buffer } from 'node:stream/consumers';
 import { test, expect } from '../coverage/fixture';
 import { lifecycleStages, lifecycleIcons } from '../e2e/lifecycle-fixture';
 
@@ -14,13 +15,13 @@ const apiFixtures: Record<string, unknown> = {
 
 test('dashboard offers a deployed PWA build and reloads only when requested', { tag: '@cross-engine' }, async ({ context, page, baseURL }) => {
   if (!baseURL) throw new Error('The PWA preview URL is required');
-  const previewOrigin = new URL(baseURL).origin;
+  const preview = new URL(baseURL);
   let deployed = false;
   const server = createServer(async (request, response) => {
     try {
       const path = request.url ?? '/';
-      const url = new URL(path, previewOrigin);
-      if (url.origin !== previewOrigin) {
+      const url = new URL(path, preview);
+      if (url.origin !== preview.origin) {
         response.writeHead(400).end();
         return;
       }
@@ -30,16 +31,26 @@ test('dashboard offers a deployed PWA build and reloads only when requested', { 
         response.end(JSON.stringify(apiFixtures[endpoint] ?? { data: [], meta: { current_page: 1, last_page: 1, total: 0, per_page: 20 } }));
         return;
       }
-      const upstream = await fetch(url, {
-        headers: { Accept: request.headers.accept ?? '*/*' },
-        redirect: 'error',
+      const upstream = await new Promise<IncomingMessage>((resolve, reject) => {
+        get({
+          hostname: preview.hostname,
+          port: preview.port,
+          path: url.pathname + url.search,
+          headers: { Accept: request.headers.accept ?? '*/*' },
+        }, resolve).once('error', reject);
       });
-      response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('Content-Type') ?? 'text/plain' });
+      const body = await buffer(upstream);
+      const status = upstream.statusCode ?? 502;
+      if (status >= 300 && status < 400 && upstream.headers.location) {
+        response.writeHead(502).end();
+        return;
+      }
+      response.writeHead(status, { 'Content-Type': upstream.headers['content-type'] ?? 'text/plain' });
       if (path === '/sw.js') {
-        const script = await upstream.text();
+        const script = body.toString('utf8');
         response.end(deployed ? script.replace(/(const CACHE_NAME = CACHE_PREFIX \+ )'[^']+'/, "$1'update-fixture'") : script);
       } else {
-        response.end(Buffer.from(await upstream.arrayBuffer()));
+        response.end(body);
       }
     } catch { response.writeHead(502).end(); }
   });
