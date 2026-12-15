@@ -21,6 +21,8 @@ class ListAssetsRequest extends FormRequest
     public function rules(): array
     {
         return ['sort' => CollectionSorting::rules(AssetAdministration::SORT_COLUMNS),
+            'location_type' => ['required_with:location_id', 'in:site,room,zone'],
+            'location_id' => ['required_with:location_type', 'uuid'],
             'category' => ['nullable', Rule::enum(AssetCategory::class)],
             'search' => ['nullable', 'string', 'max:120'], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1'],
             'status' => ['nullable', Rule::enum(AssetStatus::class)],

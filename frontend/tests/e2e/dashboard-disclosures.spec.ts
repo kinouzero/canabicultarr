@@ -1,10 +1,10 @@
 import { revealTabbedControl } from './navigation';
 import { dashboardPayload } from './dashboard-payload-fixture';
 import { test, expect, type Page } from '../coverage/fixture';
-import { insightRoutes, insightMeta } from './insights-fixture';
+import { registerInsightRoutes, insightMeta } from './insights-fixture';
 
 async function dashboard(page: Page, zoneCount = 60, kind: 'zone' | 'room' | 'site' = 'zone', withReadings = false, controlKind: 'switch' | 'pump' = 'switch', extraChannels = 7, totalTiles = extraChannels + 1) {
- const state = await insightRoutes(page);
+ const state = await registerInsightRoutes(page);
  const transport = { previews: [] as string[][], metadataCards: [] as number[], fail: '', hold: '', release: () => {}, readingValue: '0' as string | null, readingObservedAt: '2026-11-16T12:00:00Z' as string | null, sourceRevision: null as string | null };
  const plants = Array.from({ length: zoneCount * 10 }, (_, index) => {
   const zone = Math.floor(index / 10); const room = Math.floor(zone / 30);
@@ -36,7 +36,7 @@ async function dashboard(page: Page, zoneCount = 60, kind: 'zone' | 'room' | 'si
    summary: { plants: plants.length, planned: 0, due: 0, strains: 1 }, filterOptions: { strains: [{ id: 'strain-one', name: 'Fictional strain' }] },
   } });
  });
- await page.reload();
+ await page.goto('/');
  await expect(page.getByTestId('home-plants')).toHaveText(String(plants.length));
  return { ...state, transport };
 }
@@ -65,13 +65,15 @@ test('back to top appears after scrolling and returns focus to the main content'
 });
 
 test('large dashboard mounts only expanded galleries and preserves selection and remembered sections', async ({ page }) => {
- const { errors } = await dashboard(page);
+ const { errors, preferences } = await dashboard(page);
  await expect(page.locator('.photo-plant')).toHaveCount(10);
  const rooms = page.locator('.home-room');
  const zones = rooms.nth(0).locator('.home-zone');
+ await expect(zones.nth(0).getByRole('button', { name: /^Tout voir/ })).toHaveCount(0);
  await (await revealTabbedControl(page.getByTestId('plant-card-plant-0').getByRole('checkbox'))).check();
  await zones.nth(0).locator('summary').click();
  await expect(page.locator('.photo-plant')).toHaveCount(0);
+ await expect(page.getByRole('region', { name: 'Actions groupées' })).toHaveCount(0);
  await zones.nth(0).locator('summary').click();
  await expect(page.getByTestId('plant-card-plant-0').getByRole('checkbox')).toBeChecked();
  await zones.nth(1).locator('summary').click();
@@ -81,6 +83,14 @@ test('large dashboard mounts only expanded galleries and preserves selection and
  await rooms.nth(1).locator(':scope > summary').click();
  await expect(page.locator('.photo-plant')).toHaveCount(10);
  await expect(page.getByTestId('plant-card-plant-300')).toBeVisible();
+ await expect(page.getByRole('region', { name: 'Actions groupées' })).toHaveCount(0);
+ await page.getByRole('button', { name: 'Tout sélectionner sur cette vue' }).click();
+ await expect(page.getByRole('region', { name: 'Actions groupées' })).toContainText('10 plantes');
+ await rooms.nth(0).locator(':scope > summary').click();
+ await expect(page.getByTestId('plant-card-plant-0').getByRole('checkbox')).not.toBeChecked();
+ await rooms.nth(0).locator(':scope > summary').click();
+ await expect(page.locator('.photo-plant')).toHaveCount(10);
+ await expect.poll(() => preferences.values()['disclosures:dashboard:site-one:room:room-0']).toBe(false);
  await page.reload();
  await expect(page.getByTestId('plant-card-plant-300')).toBeVisible();
  await expect(page.locator('.photo-plant')).toHaveCount(10);
@@ -99,7 +109,14 @@ for (const kind of ['room', 'site'] as const) {
   await heading.click();
   await expect(selected).toBeChecked();
   await expect(page.locator('.photo-plant')).toHaveCount(10);
-  await expect(page.locator('.zone-gallery-footer button')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const gallery = page.locator('.zone-gallery');
+  const more = gallery.getByRole('button', { name: /^Tout voir \(20\)/ });
+  await expect(gallery.locator(':scope > :last-child')).toHaveText('Tout voir (20)');
+  await more.click();
+  await expect(page).toHaveURL(url => url.pathname === '/plants'
+   && url.searchParams.get('locationType') === kind
+   && url.searchParams.get('location') === (kind === 'room' ? 'room-0' : 'site-one'));
   expect(errors).toEqual([]);
  });
 }
@@ -146,6 +163,38 @@ test('room and zone tiles precede galleries, retain binary zero and open sensor 
  await expect(roomTiles).toContainText(/22[,.]5/);
  await expect(zoneTiles).toContainText('Zone switch');
  await expect(zoneTiles.locator('.reading-value').first()).toHaveText(/Off|Éteint/);
+ await expect(zone.locator('.zone-gallery .photo-plant').first()).toBeVisible();
+ for (const width of [1280, 390]) {
+  await page.setViewportSize({ width, height: 900 });
+  for (const [location, tiles] of [[room, roomTiles], [zone, zoneTiles]]) {
+   const heading = await location.locator(':scope > summary').boundingBox();
+   const settings = await tiles.getByRole('button', { name: 'Choisir les tuiles', exact: true }).boundingBox();
+   const channels = await tiles.locator('summary').boundingBox();
+   expect(heading).not.toBeNull();
+   expect(settings).not.toBeNull();
+   expect(channels).not.toBeNull();
+   expect(settings!.x).toBeCloseTo(heading!.x);
+   expect(channels!.x).toBeGreaterThan(settings!.x + settings!.width);
+   expect(channels!.x + channels!.width).toBeCloseTo(heading!.x + heading!.width);
+   expect(settings!.y).toBeCloseTo(channels!.y);
+   expect(settings!.height).toBeCloseTo(channels!.height);
+  }
+  const gaps = await zone.evaluate(node => {
+   const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+   const heading = rect('.zone-heading');
+   const channels = rect('.location-readings-summary');
+   const tile = rect('.location-readings .plant-reading');
+   const card = rect('.zone-gallery .photo-plant');
+   const margin = parseFloat(getComputedStyle(node.querySelector('.location-readings')!).marginBlockStart);
+   return {
+    margin,
+    values: [channels.top - heading.bottom, tile.top - channels.bottom, card.top - tile.bottom,
+     node.nextElementSibling!.getBoundingClientRect().top - card.bottom],
+   };
+  });
+  expect(gaps.margin).toBeGreaterThan(0);
+  for (const gap of gaps.values) expect(gap).toBeCloseTo(gaps.margin, 0);
+ }
  expect(await zoneTiles.evaluate(node => Boolean(node.compareDocumentPosition(node.parentElement!.querySelector('.zone-gallery')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
  await zone.locator(':scope > summary').click();
  await expect(zoneTiles).toHaveCount(0);
@@ -159,6 +208,63 @@ test('room and zone tiles precede galleries, retain binary zero and open sensor 
  expect(errors).toEqual([]);
 });
 
+
+test('location channels collapse independently from the plant gallery and remember their state', async ({ page }) => {
+ const { errors, preferences } = await dashboard(page, 2, 'zone', true);
+ const room = page.locator('.home-room').first();
+ const roomTiles = room.locator(':scope > .location-readings');
+ const zone = room.locator('.home-zone').first();
+ const zoneTiles = zone.locator(':scope > .location-readings');
+ const summary = zoneTiles.locator('summary');
+ const firstTile = zoneTiles.locator('.plant-reading').first();
+ const gallery = zone.locator('.zone-gallery');
+
+ await expect(firstTile).toBeVisible();
+ await summary.focus();
+ await page.keyboard.press('Enter');
+ await expect(firstTile).toBeHidden();
+ await expect(roomTiles.locator('.plant-reading').first()).toBeVisible();
+ await expect(gallery).toBeVisible();
+ await expect.poll(() => preferences.values()['disclosures:dashboard-channels:dashboard:zone:zone-0']).toBe(false);
+
+ await page.reload();
+ await expect(summary).toBeVisible();
+ await expect(firstTile).toBeHidden();
+ await expect(gallery).toBeVisible();
+ const settings = zoneTiles.getByRole('button', { name: 'Choisir les tuiles', exact: true });
+ await settings.focus();
+ await page.keyboard.press('Enter');
+ const dialog = page.getByRole('dialog', { name: 'Choisir les tuiles', exact: true });
+ await expect(dialog).toBeVisible();
+ await expect(firstTile).toBeHidden();
+ await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
+ await expect(dialog).toHaveCount(0);
+ await expect(settings).toBeFocused();
+ await summary.click();
+ await expect(firstTile).toBeVisible();
+ await expect(zoneTiles.getByRole('button', { name: 'Choisir les tuiles' })).toBeVisible();
+
+ await page.setViewportSize({ width: 390, height: 844 });
+ await page.getByRole('button', { name: 'Replier tous les canaux' }).click();
+ await expect(page.getByRole('button', { name: 'Déplier tous les canaux' })).toHaveAttribute('aria-expanded', 'false');
+ await expect(summary).toBeVisible();
+ await expect(firstTile).toBeHidden();
+ await expect(roomTiles.locator('.plant-reading').first()).toBeHidden();
+ await expect(gallery).toBeVisible();
+ await expect.poll(() => preferences.values()['disclosures:dashboard-channels:default']).toBe(false);
+
+ await page.reload();
+ await expect(firstTile).toBeHidden();
+ await expect(roomTiles.locator('.plant-reading').first()).toBeHidden();
+ await summary.click();
+ await expect(firstTile).toBeVisible();
+ await expect(roomTiles.locator('.plant-reading').first()).toBeHidden();
+ await page.getByRole('button', { name: 'Déplier tous les canaux' }).click();
+ await expect(page.getByRole('button', { name: 'Replier tous les canaux' })).toHaveAttribute('aria-expanded', 'true');
+ await expect(firstTile).toBeVisible();
+ await expect(roomTiles.locator('.plant-reading').first()).toBeVisible();
+ expect(errors).toEqual([]);
+});
 
 async function selectOnlyZoneSwitch(page: Page) {
  const dialog = page.getByRole('dialog');
@@ -230,24 +336,31 @@ test('switch tiles request the displayed target state without opening statistics
   }
   return route.fulfill({ json: { data: { isOn: state } } });
  });
- const tile = page.locator('.home-zone').first().getByRole('button', { name: 'Commander · Zone switch', exact: true });
- const action = tile;
- await tile.click({ position: { x: 12, y: 12 } });
+ const tile = page.locator('.home-zone').first().getByRole('group', { name: 'Zone switch', exact: true });
+ const action = tile.getByRole('button');
+ await tile.getByText('Zone switch', { exact: true }).click();
+ await tile.getByText('Éteint', { exact: true }).click();
+ expect(commands).toHaveLength(0);
+ await expect(action).toHaveAccessibleName('Allumer · Zone switch');
+ await action.focus();
+ await action.press('Enter');
  await expect(action).toBeDisabled();
  await action.evaluate((node: HTMLButtonElement) => node.click());
  await expect.poll(() => commands.length).toBe(1);
  expect(commands[0]!.is_on).toBe(true); // The displayed state was off, even though the device was already on.
  release(); hold = false;
- await expect(action).toContainText('Allumé');
+ await expect(tile.getByRole('status')).toHaveText('Allumé');
+ await expect(action).toHaveAccessibleName('Éteindre · Zone switch');
+ await expect(action).toBeFocused();
  await expect(action).toBeEnabled();
  await action.click();
- await expect(action).toContainText('Éteint');
+ await expect(tile.getByRole('status')).toHaveText('Éteint');
  expect(commands[1]!.is_on).toBe(false);
  await expect(action).toBeEnabled();
  fail = true;
  await action.click();
  await expect(action).toBeEnabled();
- await expect(action).toContainText('Éteint');
+ await expect(tile.getByRole('status')).toHaveText('Éteint');
  await action.click(); await expect(action).toBeEnabled();
  expect(commands.slice(2).map(command => command.is_on)).toEqual([true, true]);
  expect(commands[2]!.request_id).not.toBe(commands[3]!.request_id);
@@ -283,8 +396,10 @@ test('an automatic pump can restart without watering and be stopped manually', a
   return route.fulfill({ json: { data: activation } });
  });
  const tile = page.locator('.home-zone').first().locator('.plant-reading').first();
- await tile.click({ position: { x: 12, y: 12 } });
+ await tile.locator('.reading-value').click();
  const dialog = page.getByRole('dialog');
+ await expect(dialog).toHaveCount(0);
+ await tile.getByRole('button', { name: /^Commander/ }).click();
  await dialog.getByRole('button', { name: 'Démarrer', exact: true }).click();
  await expect(tile.locator('.reading-value')).toHaveText('Allumé');
  await expect(tile.locator('..').locator('.plant-reading').nth(1).locator('.reading-value')).toContainText('25');
@@ -292,7 +407,7 @@ test('an automatic pump can restart without watering and be stopped manually', a
  await expect(dialog.getByRole('button', { name: 'Démarrer', exact: true })).toBeEnabled();
  await dialog.getByRole('button', { name: 'Fermer', exact: true }).last().click();
  await expect(dialog).toHaveCount(0);
- await tile.click();
+ await tile.getByRole('button').click();
  await dialog.getByRole('button', { name: 'Démarrer', exact: true }).click();
  await expect.poll(() => commands.length).toBe(2);
  expect(commands[0]!.request_id).not.toBe(commands[1]!.request_id);
@@ -369,7 +484,7 @@ test('unavailable live tiles recover in place and reject replies from a replaced
   if (held) { row.value = '1'; await new Promise<void>(resolve => { release = resolve; }); }
   return route.fulfill({ json: { data: [row] } });
  });
- await tile.click();
+ await tile.getByRole('button').click();
  await expect(tile.locator('.reading-value')).toHaveText('État actuel indisponible');
  // Keep a DOM reference to prove recovery does not depend on remounting the tile.
  const original = await tile.elementHandle();
@@ -380,7 +495,7 @@ test('unavailable live tiles recover in place and reject replies from a replaced
  expect(await original!.evaluate(node => node.isConnected)).toBe(true);
  unavailable = false; held = true;
  const before = reads;
- await tile.click();
+ await tile.getByRole('button').click();
  await expect.poll(() => reads).toBeGreaterThan(before);
  transport.sourceRevision = 'source-b'; revision = 'source-b';
  transport.readingValue = '0'; transport.readingObservedAt = '2026-11-17T12:10:00Z';
@@ -410,7 +525,7 @@ test('a failed live batch preserves successful sibling channel updates', async (
   return route.fulfill({ json: { data: ids.map(sensorId => ({ sensorId, sourceRevision: null, value: sensorId === 'sensor-0' ? '1' : '29', unit: sensorId === 'sensor-0' ? null : '°C', observedAt: '2026-11-17T13:00:00Z', quality: 'good', isStale: false })) } });
  });
  const tiles = page.locator('.home-zone').first().locator('.plant-reading');
- await tiles.first().click();
+ await tiles.first().getByRole('button').click();
  await expect.poll(() => failures).toBeGreaterThan(0);
  await expect(tiles.nth(1).locator('.reading-value')).toContainText('29');
  await expect(tiles.nth(12).locator('.reading-value')).toContainText('23');
@@ -438,5 +553,127 @@ test('dashboard loads additional location tiles explicitly without resetting hid
  await expect(zone.locator('.reading-name')).toHaveCount(7);
  expect(pages).toBe(1);
  expect(preferences.values()['culture:dashboard-tiles:dashboard:zone:zone-0:zone-extra-0']).toBe(false);
+ expect(errors).toEqual([]);
+});
+
+test('dashboard layout persists, suppresses hidden galleries and resets on mobile', async ({ page }) => {
+ await page.setViewportSize({ width: 375, height: 812 });
+ const { errors, transport, preferences } = await dashboard(page, 2, 'zone', true);
+ const customize = page.getByRole('button', { name: 'Personnaliser le tableau de bord' });
+ const dialog = page.getByRole('dialog', { name: 'Personnaliser le tableau de bord' });
+ const toggle = (name: string) => dialog.getByRole('switch', { name });
+ const card = page.getByTestId('plant-card-plant-0');
+ await expect(card.locator('.plant-image')).toBeVisible();
+ await customize.click();
+ await dialog.getByRole('button', { name: 'Monter Filtres et tri' }).click();
+ await toggle('Mode compact sans photos').click();
+ await toggle('Canaux des lieux').click();
+ await toggle('Pièces et zones').click();
+ await toggle('Compteurs').click();
+ await expect(toggle('Filtres et tri')).toBeDisabled();
+ await expect.poll(() => preferences.values()['layout:dashboard:hidden']).toHaveLength(2);
+ const previews = transport.previews.length;
+ await page.reload();
+ await expect(page.locator('#dashboard-sort')).toBeEnabled();
+ await expect(page.locator('.dashboard-results')).toHaveCount(0);
+ expect(transport.previews).toHaveLength(previews);
+ await customize.click();
+ await toggle('Pièces et zones').click();
+ await toggle('Compteurs').click();
+ await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
+ await expect(page.locator('.dashboard-tools + .home-metrics')).toBeVisible();
+ await expect(card).toBeVisible();
+ await expect(card.locator('.plant-image')).toHaveCount(0);
+ await expect(page.locator('.location-readings')).toHaveCount(0);
+ await card.getByRole('checkbox').check();
+ await expect(card.getByRole('checkbox')).toBeChecked();
+ await customize.click();
+ await dialog.getByRole('button', { name: 'Rétablir les réglages par défaut' }).click();
+ await page.keyboard.press('Escape');
+ await expect(page.locator('.home-metrics + .dashboard-tools')).toBeVisible();
+ await expect(card.locator('.plant-image')).toBeVisible();
+ await expect(page.locator('.location-readings').first()).toBeVisible();
+ expect(errors).toEqual([]);
+});
+
+test('dashboard remembers filters per account without overriding a shared search or saving it as a new default', async ({ page }) => {
+ const { errors, preferences } = await dashboard(page, 2);
+ const phase = page.locator('#dashboard-phase');
+ const strain = page.locator('#dashboard-strain');
+ const sort = page.locator('#dashboard-sort');
+ await (await revealTabbedControl(phase)).selectOption('growth');
+ await (await revealTabbedControl(strain)).selectOption('strain-one');
+ await (await revealTabbedControl(sort)).selectOption('due_desc');
+ await page.getByRole('button', { name: 'Afficher les plantes avec des actions attendues' }).click();
+ await expect.poll(() => preferences.values()['layout:dashboard:due']).toBe(true);
+ await expect(page).toHaveURL(/due=true/);
+ await page.goBack();
+ await expect(page.getByRole('button', { name: 'Afficher les plantes avec des actions attendues' })).toHaveAttribute('aria-pressed', 'false');
+ await page.goto('/?site=site-one&status=planned&sort=name_desc');
+ await expect(phase).toBeDisabled();
+ await expect(strain).toHaveValue('');
+ await expect(sort).toHaveValue('name_desc');
+ await page.goto('/');
+ await expect(phase).toHaveValue('growth');
+ await expect(strain).toHaveValue('strain-one');
+ await expect(sort).toHaveValue('due_desc');
+ await expect(page.getByRole('button', { name: 'Afficher les plantes avec des actions attendues' })).toHaveAttribute('aria-pressed', 'true');
+ preferences.account = 'another-reader';
+ await page.reload();
+ await expect(phase).toHaveValue('');
+ await expect(sort).toHaveValue('name_asc');
+ preferences.account = 'insight-reader';
+ await page.reload();
+ await expect(phase).toHaveValue('growth');
+ await page.getByRole('button', { name: 'Réinitialiser', exact: true }).click();
+ await expect.poll(() => preferences.values()['layout:dashboard:phase']).toBe('');
+ await page.goto('/');
+ await expect(phase).toHaveValue('');
+ await expect(sort).toHaveValue('name_asc');
+ expect(errors).toEqual([]);
+});
+
+test('named dashboard views save, restore and delete filter sets without changing the plants', async ({ page }) => {
+ await page.setViewportSize({ width: 375, height: 812 });
+ const { errors, preferences } = await dashboard(page, 2);
+ const phase = page.locator('#dashboard-phase');
+ const sort = page.locator('#dashboard-sort');
+ await (await revealTabbedControl(phase)).selectOption('growth');
+ await (await revealTabbedControl(sort)).selectOption('due_desc');
+ const trigger = page.getByRole('button', { name: 'Vues enregistrées' });
+ const dialog = page.getByRole('dialog', { name: 'Vues enregistrées' });
+ await trigger.click();
+ const name = dialog.getByRole('textbox', { name: 'Enregistrer ces filtres' });
+ await name.fill('Matin');
+ await dialog.getByRole('button', { name: 'Ajouter' }).click();
+ await name.fill('matin');
+ await expect(dialog.getByRole('button', { name: 'Ajouter' })).toBeDisabled();
+ await page.keyboard.press('Escape');
+ await page.getByRole('button', { name: 'Réinitialiser', exact: true }).click();
+ await expect(phase).toHaveValue('');
+ await expect.poll(() => preferences.values()['layout:dashboard:phase']).toBe('');
+ await page.goto('/');
+ await trigger.click();
+ const view = dialog.getByRole('button', { name: /^Matin/ });
+ await view.click();
+ await expect(phase).toHaveValue('growth');
+ await expect(sort).toHaveValue('due_desc');
+ await trigger.click();
+ await dialog.getByRole('button', { name: 'Supprimer la vue Matin' }).click();
+ await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
+ await expect(view).toHaveCount(0);
+ await expect.poll(() => preferences.values()['layout:dashboard:site-one:views']).toEqual([]);
+ expect(errors).toEqual([]);
+});
+
+test('the mobile dashboard previews QR labels for the selected plants only', async ({ page }) => {
+ await page.setViewportSize({ width: 375, height: 812 });
+ const { errors } = await dashboard(page, 2);
+ for (const index of [0, 3]) await (await revealTabbedControl(page.getByTestId('plant-card-plant-' + index).getByRole('checkbox'))).check();
+ await page.getByRole('button', { name: 'Planche d’étiquettes QR' }).click();
+ const dialog = page.getByRole('dialog', { name: 'Planche d’étiquettes QR' });
+ await expect(dialog.locator('.sheet-label strong')).toHaveText(['Plant 0', 'Plant 3']);
+ await expect(dialog.getByRole('button', { name: 'Imprimer' })).toBeInViewport();
+ expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
  expect(errors).toEqual([]);
 });

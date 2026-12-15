@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Services\CollectionPagination;
 use App\Services\IntegrationChannelFilters;
+use App\Services\RemoteSensorImport;
 use Illuminate\Foundation\Http\FormRequest;
 
 class HomebridgeRequest extends FormRequest
@@ -22,10 +23,10 @@ class HomebridgeRequest extends FormRequest
             return ['version' => ['required', 'integer', 'min:1'], 'is_enabled' => ['required', 'boolean']];
         }
         if ($this->routeIs('homebridge.import')) {
-            return ['device_ids' => ['required', 'array', 'min:1', 'max:10'], 'device_ids.*' => ['required', 'string', 'max:255', 'distinct', 'regex:/^(device:[a-zA-Z0-9_-]{1,128}|entity:[a-z0-9_.:-]{1,248})$/D']];
+            return RemoteSensorImport::selectionRules();
         }
 
-        return [...IntegrationChannelFilters::rules(), 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1']];
+        return [...IntegrationChannelFilters::rules(), 'include_channels' => ['sometimes', 'boolean'], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1']];
     }
 
     public function messages(): array

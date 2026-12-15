@@ -10,11 +10,22 @@ use App\Http\Resources\InventoryItemResource;
 use App\Http\Resources\InventoryMovementResource;
 use App\Models\InventoryItem;
 use App\Services\Inventory;
+use App\Services\InventoryAnalysis;
 use App\Services\InventoryLocations;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class InventoryController extends Controller
 {
+    public function analysis(Request $request, InventoryAnalysis $analysis)
+    {
+        Gate::authorize('viewAny', InventoryItem::class);
+        $filters = $request->validate(['days' => ['sometimes', 'integer', Rule::in([7, 30, 90])]]);
+
+        return response()->json(['data' => $analysis->read((int) ($filters['days'] ?? 30))])->header('Cache-Control', 'private, no-store');
+    }
+
     public function index(ListInventoryRequest $request, Inventory $inventory)
     {
         return InventoryItemResource::collection($inventory->search($request->validated()))->additional(['canEditCatalog' => $request->user()->can('create', InventoryItem::class) && ! app(InventoryLocations::class)->restricted($request->user())]);

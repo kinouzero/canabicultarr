@@ -2,17 +2,22 @@
 
 namespace App\Services;
 
+use App\Enums\AssetStatus;
 use App\Exceptions\LocationException;
+use App\Models\Asset;
 use App\Models\Document;
 use App\Models\Location;
+use App\Models\Plant;
 use App\Models\Room;
 use App\Models\Site;
 use App\Models\User;
 use App\Models\Zone;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -30,6 +35,9 @@ class LocationAdministration
         if ($relation) {
             $query->withCount($relation);
         }
+        if ($model instanceof Site) {
+            $query->withCount('zones');
+        }
         $search = trim($criteria['search'] ?? '');
         if (Str::isUuid($search)) {
             $query->whereKey($search);
@@ -43,7 +51,34 @@ class LocationAdministration
             });
         }
 
-        return CollectionSorting::apply($query, $criteria['sort'] ?? null, self::SORT_COLUMNS)->paginate(CollectionPagination::size($criteria), ['*'], 'page', $criteria['page'] ?? 1);
+        $page = CollectionSorting::apply($query, $criteria['sort'] ?? null, self::SORT_COLUMNS)->paginate(CollectionPagination::size($criteria), ['*'], 'page', $criteria['page'] ?? 1);
+        if ($page->isNotEmpty() && Gate::allows('viewAny', Plant::class)) {
+            $counts = $this->plantCounts($model, $page->getCollection()->modelKeys());
+            foreach ($page as $location) {
+                $location->setAttribute('plants_count', (int) ($counts[$location->id] ?? 0));
+            }
+        }
+
+        return $page;
+    }
+
+    private function plantCounts(Location $level, array $ids): array
+    {
+        // Plants store only their most specific location. Resolve its ancestor at the requested level.
+        $plants = Plant::where('plants.phase', '!=', 'archived');
+        $key = 'plants.zone_id';
+        if (! $level instanceof Zone) {
+            $plants->leftJoin('zones', 'zones.id', '=', 'plants.zone_id');
+            $key = 'COALESCE(zones.room_id, plants.room_id)';
+        }
+        if ($level instanceof Site) {
+            $plants->leftJoin('rooms', 'rooms.id', '=', DB::raw($key));
+            $key = 'COALESCE(rooms.site_id, plants.site_id)';
+        }
+
+        return $plants->whereIn(DB::raw($key), $ids)
+            ->selectRaw($key.' AS location_id, COUNT(*) AS total')
+            ->groupBy('location_id')->toBase()->pluck('total', 'location_id')->all();
     }
 
     public function create(User $actor, Location $record, array $data, Site|Room|null $parent = null): Location
@@ -81,11 +116,40 @@ class LocationAdministration
         Log::notice('location.deleted', ['actor_uuid' => $actor->uuid, 'location_uuid' => $record->id, 'kind' => $record->kind()]);
     }
 
+    private function changeDevices(User $actor, Location $location, array $changes): void
+    {
+        $gate = Gate::forUser($actor);
+        $gate->authorize('create', Asset::class);
+        $byId = collect($changes)->keyBy(fn ($change) => strtolower($change['id']));
+        $assets = Asset::whereKey($byId->keys()->all())->orderBy('id')->lockForUpdate()->get();
+        if ($assets->count() !== count($changes)) {
+            throw new LocationException('assets.errors.deviceUnavailable', 422);
+        }
+        $target = ['type' => $location->kind(), 'id' => $location->id];
+        foreach ($assets as $asset) {
+            $gate->authorize('update', $asset);
+            if ($byId[$asset->id]['attached']) {
+                if ($asset->status === AssetStatus::Retired) {
+                    throw new LocationException('assets.errors.deviceUnavailable', 422);
+                }
+                $input = ['add_location' => $target];
+            } else {
+                $input = ['locations' => collect($asset->locationList())
+                    ->map(fn ($entry) => Arr::only($entry, ['type', 'id']))
+                    ->reject(fn ($entry) => $entry == $target)->values()->all()];
+            }
+            app(AssetAdministration::class)->save($actor, $input, $asset);
+        }
+    }
+
     private function persist(User $actor, Location $record, array $data, bool $creating): Location
     {
         try {
             [$saved, $fields] = DB::transaction(function () use ($actor, $record, $data, $creating) {
                 $current = User::whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
+                if (! $current->is_active || $current->session_version !== $actor->session_version) {
+                    throw new AuthenticationException;
+                }
                 if (! $creating) {
                     $record = $record->newQuery()->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
                 }
@@ -118,6 +182,10 @@ class LocationAdministration
                 }
                 $record->load('photoDocument');
                 app(LocationAccess::class)->clear();
+                if (! empty($data['device_changes'])) {
+                    $this->changeDevices($current, $record, $data['device_changes']);
+                    $fields[] = 'devices';
+                }
                 if ($record->childRelation()) {
                     $record->loadCount($record->childRelation());
                 }

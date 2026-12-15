@@ -4,7 +4,7 @@
 @page { margin: 16mm; } body { font: 10px/1.45 'DejaVu Sans', sans-serif; color: #243c2e; } h1 { font-size: 20px; margin: 0 0 5px; } h2 { font-size: 14px; margin: 20px 0 6px; } p { margin: 4px 0; } .meta { color: #526459; font-size: 9px; } table { width: 100%; border-collapse: collapse; table-layout: fixed; } th, td { text-align: left; border-bottom: 1px solid #dce3de; padding: 6px; overflow-wrap: anywhere; } th { background: #eef3ef; } thead { display: table-header-group; } tr { page-break-inside: avoid; } img { width: 100%; height: auto; } .chart { page-break-inside: avoid; } .index { width: 22px; } h2 { page-break-after: avoid; }
 </style></head><body>
 <h1>{{ $translate('title') }}</h1><p>{{ $export->display['siteTitle'] }}</p>
-<p class="meta">{{ $translate('site') }} : {{ $site ?? $translate('allSites') }} · {{ $translate('period') }} : {{ $report['days'] }} {{ $translate('dayUtc') }}</p>
+<p class="meta">{{ $translate('site') }} : {{ $site ?? $translate('allSites') }} · {{ $translate('period') }} : {{ $report['days'] }} {{ $translate('day') }}</p>
 <p class="meta">{{ $translate('generated') }} : {{ $date($report['generatedAt']) }} ({{ $export->timezone }})</p>
 <p class="meta">{{ $translate('scope') }}</p>
 @foreach($sections as $section)

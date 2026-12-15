@@ -1,7 +1,7 @@
 import { revealTabbedControl } from './navigation';
 import { test, expect } from '../coverage/fixture';
 import { insightRoutes } from './insights-fixture';
-import { openModule } from './navigation';
+import { openModule, selectOptionByText } from './navigation';
 
 test('user workspace filters accounts, previews inherited permissions and duplicates a profile without changing it', async ({ page }) => {
  const { errors } = await insightRoutes(page);
@@ -90,5 +90,40 @@ test('multiple profiles and individual allow or deny exceptions save without an 
  await expect(editor.getByLabel(/Gérer les plantes et les actions de culture/).and(page.locator('select'))).toHaveValue('deny');
  await editor.getByRole('button', { name: /^(?:Enregistrer le compte|Créer)$/, exact: true }).click();
  await expect(editor).toHaveCount(0); expect(writes[1]).toMatchObject({ permission_role_ids: ['observer', 'technician'], permission_denials: ['plants.manage'] });
+ expect(errors).toEqual([]);
+});
+
+test('profile comparisons show individual grants and filter differences across up to three profiles', async ({ page }) => {
+ const { errors } = await insightRoutes(page);
+ const profile = { description: null, isArchived: false, version: 1, assignedUsers: 0 };
+ const profiles = [
+  { ...profile, id: 'one', name: 'Equipe A', permissions: ['plants.manage'] },
+  { ...profile, id: 'two', name: 'Equipe B', permissions: ['plants.manage', 'alerts.manage'] },
+  { ...profile, id: 'three', name: 'Equipe C', permissions: ['plants.manage'], isArchived: true },
+ ];
+ await page.route('**/api/v1/auth/user', route => route.fulfill({ json: { data: { id: 'admin', name: 'Fictional admin', email: 'admin@example.test', isActive: true, permissions: ['administration.view'], locationAccess: null } } }));
+ await page.route('**/api/v1/permission-roles**', route => {
+  expect(route.request().method()).toBe('GET');
+  const data = new URL(route.request().url()).searchParams.get('status') === 'all' ? profiles : profiles.slice(0, 2);
+  return route.fulfill({ json: { data, meta: { current_page: 1, last_page: 1, per_page: 20, total: data.length } } });
+ });
+ await page.goto('/access-profiles');
+ const compare = page.getByRole('button', { name: 'Comparer', exact: true });
+ await compare.click();
+ const dialog = page.getByRole('dialog', { name: 'Comparer les droits' });
+ const row = dialog.getByRole('row').filter({ hasText: 'Gérer les règles d’alerte' });
+ await expect(row.getByRole('img', { name: 'Non accordé', exact: true })).toHaveCount(1);
+ await expect(row.getByRole('img', { name: 'Accordé', exact: true })).toHaveCount(1);
+ await dialog.getByRole('switch', { name: 'Afficher uniquement les différences' }).click();
+ await expect(dialog.getByRole('rowheader')).toHaveCount(1);
+ await selectOptionByText(page, '#comparison-add-profile', 'Equipe C');
+ await expect(dialog.getByRole('columnheader', { name: 'Equipe C' })).toBeVisible();
+ await expect(dialog.locator('#comparison-add-profile')).toBeDisabled();
+ await expect(row.getByRole('img', { name: 'Non accordé', exact: true })).toHaveCount(2);
+ await dialog.getByRole('button', { name: 'Retirer Equipe B de la comparaison' }).click();
+ await expect(dialog.getByRole('status')).toHaveText('Ces profils ont les mêmes droits.');
+ await page.keyboard.press('Escape');
+ await expect(dialog).toHaveCount(0);
+ await expect(compare).toBeFocused();
  expect(errors).toEqual([]);
 });

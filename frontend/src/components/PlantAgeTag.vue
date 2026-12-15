@@ -5,4 +5,4 @@ import AppIcon from './AppIcon.vue';
 const props = defineProps<{ plant: Pick<Plant, 'phase' | 'day' | 'week'> }>();
 const { label, compact } = usePlantAge(() => props.plant);
 </script>
-<template><span v-if="label" class="collection-record-tag" :title="label"><AppIcon name="clock" />{{ compact }}</span></template>
+<template><span v-if="label" class="record-badge" :title="label"><AppIcon name="clock" />{{ compact }}</span></template>

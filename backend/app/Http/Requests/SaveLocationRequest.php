@@ -23,6 +23,10 @@ class SaveLocationRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'device_changes' => ['sometimes', 'array', 'list', 'max:100'],
+            'device_changes.*' => ['required', 'array:id,attached'],
+            'device_changes.*.id' => ['required', 'uuid', 'distinct:ignore_case'],
+            'device_changes.*.attached' => ['required', 'boolean'],
             'name' => [$this->isMethod('POST') ? 'required' : 'sometimes', 'string', 'max:120'],
             'code' => $this->is('api/v1/sites/*/rooms', 'api/v1/sites/*/rooms/*') ? ['sometimes', 'required', 'string', 'regex:/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/D'] : ['prohibited'],
             'photo_document_id' => ['sometimes', 'nullable', 'uuid'],

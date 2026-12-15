@@ -20,7 +20,8 @@ class SourceDiagnosticsRequest extends FormRequest
         return ['sort' => CollectionSorting::rules(SourceDiagnostics::SORT_COLUMNS), 'search' => ['nullable', 'string', 'max:120'], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1', 'max:1000000'],
             'kind' => ['nullable', Rule::in(['home_assistant', 'homebridge', 'http', 'mqtt'])],
             'state' => ['nullable', Rule::in(['enabled', 'paused', 'sensor_disabled', 'device_retired', 'credential_invalid', 'source_unavailable'])],
-            'freshness' => ['nullable', Rule::in(['fresh', 'stale', 'missing', 'unknown'])]];
+            'issues_only' => ['sometimes', 'boolean'],
+            'freshness' => ['nullable', Rule::in(['fresh', 'stale', 'missing', 'unknown', 'silent'])]];
     }
 
     public function messages(): array

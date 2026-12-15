@@ -1,6 +1,11 @@
 {
   "title": "Connections",
   "choose": "Connection",
+  "sections": {
+    "system": "Access and storage",
+    "automation": "Home automation",
+    "delivery": "Notification delivery"
+  },
   "groups": {
     "storage": "Storage",
     "mail": "Email",

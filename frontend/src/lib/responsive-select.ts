@@ -1,5 +1,6 @@
 import { h, nextTick, render, shallowReactive, type AppContext, type Directive, type HTMLAttributes } from 'vue';
-import { NButton, NInput, NSelect, type InputInst, type SelectInst, type SelectOption, type SelectGroupOption } from 'naive-ui';
+import { NButton, NSelect, type SelectInst, type SelectOption, type SelectGroupOption } from 'naive-ui';
+import SelectFilter from '../components/SelectFilter.vue';
 import AppTheme from '../components/AppTheme.vue';
 import AppIcon from '../components/AppIcon.vue';
 
@@ -16,7 +17,7 @@ function enhance(select: HTMLSelectElement, initial: Labels, appContext?: AppCon
  const originalId = select.id;
  const nativeFocus = select.focus.bind(select);
  let control: SelectInst | null = null;
- let searchControl: InputInst | null = null;
+ let searchControl: InstanceType<typeof SelectFilter> | null = null;
  select.dataset.selectMode = 'custom';
  select.classList.add('app-select-source');
  select.setAttribute('aria-hidden', 'true');
@@ -80,7 +81,24 @@ function enhance(select: HTMLSelectElement, initial: Labels, appContext?: AppCon
   'onUpdate:value': update,
   'onUpdate:show': visibility,
   onBlur: () => select.dispatchEvent(new FocusEvent('blur', { bubbles: true })),
- }, { ...(state.searchable ? { header: () => h('div', { class: 'select-filter', onMousedown: (event: MouseEvent) => event.stopPropagation(), onKeydownCapture: (event: KeyboardEvent) => { if (event.key === ' ') event.stopPropagation(); if (event.key === 'Tab') { event.stopPropagation(); const more = document.querySelector<HTMLButtonElement>(`[data-select-more="${originalId}"]:not(:disabled)`); if (!event.shiftKey && more) { event.preventDefault(); more.focus(); } else { visibility(false); control?.focus(); } } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); visibility(false); control?.focus(); } } }, [h(NInput, { ref: (value: unknown) => { searchControl = value as InputInst | null; }, value: state.query, placeholder: labels.filter, inputProps: { 'aria-label': labels.filter }, 'onUpdate:value': search })]) } : {}), empty: () => state.empty, ...(state.more ? { action: () => h(NButton, { 'data-select-more': originalId, text: true, 'aria-disabled': state.pending, 'aria-busy': state.pending, onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }, onClick: loadMore }, { default: () => state.more?.label }) } : {}) }) });
+ }, {
+  ...(state.searchable ? { header: () => h(SelectFilter, {
+   ref: (value: unknown) => { searchControl = value as InstanceType<typeof SelectFilter> | null; },
+   value: state.query, label: labels.filter, 'onUpdate:value': search,
+   onKeydownCapture: (event: KeyboardEvent) => {
+    if (event.key === ' ') event.stopPropagation();
+    if (event.key === 'Tab') {
+     event.stopPropagation();
+     const more = document.querySelector<HTMLButtonElement>(`[data-select-more="${originalId}"]:not(:disabled)`);
+     if (!event.shiftKey && more) { event.preventDefault(); more.focus(); }
+     else { visibility(false); control?.focus(); }
+    }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); visibility(false); control?.focus(); }
+   },
+  }) } : {}),
+  empty: () => state.empty,
+  ...(state.more ? { action: () => h(NButton, { 'data-select-more': originalId, text: true, 'aria-disabled': state.pending, 'aria-busy': state.pending, onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }, onClick: loadMore }, { default: () => state.more?.label }) } : {}),
+ }) });
  vnode.appContext = appContext ?? null;
  render(vnode, host);
  const observer = new MutationObserver(sync);

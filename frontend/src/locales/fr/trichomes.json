@@ -1,0 +1,59 @@
+{
+  "guide": "Cadrez la fleur en mode macro sous une lumière blanche et diffuse. Les têtes des trichomes doivent être nettes et distinctes.",
+  "limit": "Estimation visuelle expérimentale. La couleur seule ne détermine ni la date de récolte ni les taux de CBD ou de THC. Les images restent sur cet appareil.",
+  "failed": "Analyse indisponible. Rechargez la page lorsque vous êtes en ligne.",
+  "analyzing": "Analyse de l’image…",
+  "stage": {
+    "early": "Aspect précoce · surtout transparent",
+    "maturing": "En maturation · surtout laiteux",
+    "advanced": "Aspect avancé · surtout ambré",
+    "unknown": "Maturité indéterminée"
+  },
+  "quality": {
+    "good": "Qualité de détection bonne",
+    "limited": "Qualité de détection limitée",
+    "insufficient": "Qualité de détection insuffisante"
+  },
+  "issue": {
+    "exposure": "Image trop sombre ou trop claire. Ajustez l’éclairage.",
+    "blur": "Peu de détails nets. Stabilisez le téléphone et refaites la mise au point.",
+    "few": "Trop peu de formes reconnues. Rapprochez-vous ou utilisez une lentille macro.",
+    "uncertain": "Les couleurs sont ambiguës ou aucun aspect ne domine. Comparez une autre zone."
+  },
+  "kind": {
+    "clear": "Transparents",
+    "milky": "Laiteux",
+    "amber": "Ambrés",
+    "unknown": "Non classés"
+  },
+  "count": "Formes détectées · {total}",
+  "photo": "Gros plan analysé",
+  "markers": "Afficher les détections",
+  "link": "Rattacher à une plante",
+  "unlink": "Détacher",
+  "plant": "Plante à suivre",
+  "none": "Aucune plante",
+  "temporary": "Sans plante, aucun résultat n’est enregistré.",
+  "clear": "Effacer l’aperçu",
+  "history": "Suivi local de {name}",
+  "empty": "Aucune observation enregistrée. Figez l’image ou importez une photo pour l’enregistrer.",
+  "encryptHelp": "Choisissez une phrase secrète pour chiffrer les clichés et les résultats de cette plante. Sans elle, l’historique de ce navigateur sera irrécupérable.",
+  "unlockHelp": "Déverrouillez l’historique de cette plante dans ce navigateur pour le consulter ou ajouter une observation.",
+  "passphrase": "Phrase secrète (12 caractères minimum)",
+  "confirm": "Confirmer la phrase secrète",
+  "mismatch": "Les deux phrases doivent être identiques.",
+  "unlock": "Déverrouiller le suivi",
+  "lock": "Verrouiller",
+  "save": "Enregistrer l’observation",
+  "saved": "Observation enregistrée sur cet appareil.",
+  "full": "Limite de {max} observations atteinte. Supprimez un cliché pour libérer une place.",
+  "trend": "Évolution de la répartition des formes détectées (%)",
+  "compare": "Observation enregistrée à comparer",
+  "remove": "Supprimer cette observation",
+  "confirmRemove": "Supprimer le cliché et les mesures du {date} ?",
+  "removeNow": "Confirmer la suppression",
+  "unavailable": "Le suivi chiffré nécessite HTTPS ou localhost et le stockage local du navigateur.",
+  "storage": "Impossible d’accéder au suivi. Vérifiez le stockage du navigateur et l’espace disponible.",
+  "changed": "Le suivi a changé dans un autre onglet. Rouvrez-le pour continuer.",
+  "wrongKey": "Phrase secrète incorrecte ou données endommagées."
+}

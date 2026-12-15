@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\MeasurementQuality;
 use App\Models\Asset;
+use App\Models\Sensor;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\AuthenticationException;
@@ -12,7 +13,7 @@ use Illuminate\Support\Facades\Gate;
 
 class SourceDiagnostics
 {
-    public const SORT_COLUMNS = ['name' => 'sensor_sort', 'observed' => 'last_observed_at', 'accepted' => 'last_accepted_at'];
+    public const SORT_COLUMNS = ['name' => 'sensor_sort', 'observed' => 'last_observed_at', 'accepted' => 'last_accepted_at', 'issues' => 'needs_attention'];
 
     private const STATES = ['enabled', 'paused', 'sensor_disabled', 'device_retired', 'credential_invalid', 'source_unavailable'];
 
@@ -72,6 +73,40 @@ class SourceDiagnostics
             ->selectRaw("CASE WHEN last_observed_at IS NULL THEN 'missing' WHEN expected_interval_seconds IS NULL THEN 'unknown' WHEN last_observed_at < ".$cutoff." THEN 'stale' ELSE 'fresh' END AS freshness", [$asOf->format('Y-m-d H:i:s')]);
     }
 
+    public function monitor(): void
+    {
+        $asOf = CarbonImmutable::now('UTC');
+        // Catch expired credentials and silent push sources, even when no request reached ingestion.
+        $candidates = DB::query()->fromSub($this->sources($asOf), 'evaluated')
+            ->where(function ($query) {
+                $query->whereIn('state', ['credential_invalid', 'source_unavailable'])
+                    ->orWhere(function ($enabled) {
+                        $enabled->where('state', 'enabled')->where(function ($bad) {
+                            $bad->whereNotNull('last_error')->orWhere('freshness', 'stale')->orWhere(function ($missing) {
+                                $missing->where('freshness', 'missing')->whereNotNull('expected_interval_seconds');
+                            });
+                        });
+                    })->orWhereExists(fn ($q) => $q->selectRaw('1')->from('source_interruptions')->whereColumn('source_id', 'evaluated.id')->whereColumn('provider', 'evaluated.kind')->whereNull('ended_at'));
+            });
+        foreach ($candidates->orderBy('id')->orderBy('kind')->cursor() as $row) {
+            if (in_array($row->state, ['device_retired', 'paused', 'sensor_disabled'], true)) {
+                continue;
+            }
+            DB::transaction(function () use ($row, $asOf) {
+                $sensor = Sensor::whereKey($row->sensor_id)->lockForUpdate()->first();
+                if (! $sensor) {
+                    return;
+                }
+                $error = match ($row->state) {
+                    'credential_invalid','source_unavailable' => $row->state,
+                    'enabled' => $row->last_error ?: ($row->freshness === 'stale' || ($row->freshness === 'missing' && $row->expected_interval_seconds && $sensor->created_at?->addSeconds(max(120, $row->expected_interval_seconds * 2))->lt($asOf)) ? 'silent' : null),
+                    default => null,
+                };
+                SourceInterruptions::observe($row->kind, $row->id, $sensor, $error, true);
+            });
+        }
+    }
+
     private function time(?string $value): ?string
     {
         return $value === null ? null : CarbonImmutable::parse($value, 'UTC')->utc()->toISOString();
@@ -86,8 +121,11 @@ class SourceDiagnostics
     {
         $this->authorize($actor);
         $asOf = CarbonImmutable::now()->utc()->startOfSecond();
-        $base = $this->sources($asOf);
-        $aggregates = ['COUNT(*) AS total', "SUM(CASE WHEN kind = 'home_assistant' THEN 1 ELSE 0 END) AS home_assistant", "SUM(CASE WHEN kind = 'homebridge' THEN 1 ELSE 0 END) AS homebridge", "SUM(CASE WHEN kind = 'http' THEN 1 ELSE 0 END) AS http", "SUM(CASE WHEN kind = 'mqtt' THEN 1 ELSE 0 END) AS mqtt"];
+        $base = DB::query()->fromSub($this->sources($asOf), 'evaluated_sources')->select('evaluated_sources.*')
+            ->selectRaw("CASE WHEN state IN ('sensor_disabled', 'credential_invalid', 'source_unavailable')
+                OR (state = 'enabled' AND (freshness IN ('missing', 'stale') OR last_error IS NOT NULL))
+                THEN 1 ELSE 0 END AS needs_attention");
+        $aggregates = ['COUNT(*) AS total', 'SUM(needs_attention) AS issues', "SUM(CASE WHEN kind = 'home_assistant' THEN 1 ELSE 0 END) AS home_assistant", "SUM(CASE WHEN kind = 'homebridge' THEN 1 ELSE 0 END) AS homebridge", "SUM(CASE WHEN kind = 'http' THEN 1 ELSE 0 END) AS http", "SUM(CASE WHEN kind = 'mqtt' THEN 1 ELSE 0 END) AS mqtt"];
         foreach (self::STATES as $state) {
             $aggregates[] = "SUM(CASE WHEN state = '".$state."' THEN 1 ELSE 0 END) AS ".$state;
         }
@@ -97,9 +135,14 @@ class SourceDiagnostics
         $counts = DB::query()->fromSub(clone $base, 'source_status')->selectRaw(implode(', ', $aggregates))->first();
         $filtered = DB::query()->fromSub($base, 'sources');
         foreach (['kind', 'state', 'freshness'] as $filter) {
-            if (filled($criteria[$filter] ?? null)) {
+            if ($filter === 'freshness' && ($criteria[$filter] ?? null) === 'silent') {
+                $filtered->where('state', 'enabled')->whereIn('freshness', ['missing', 'stale']);
+            } elseif (filled($criteria[$filter] ?? null)) {
                 $filtered->where($filter, $criteria[$filter]);
             }
+        }
+        if (! empty($criteria['issues_only'])) {
+            $filtered->where('needs_attention', 1);
         }
         if (filled($criteria['search'] ?? null)) {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower(trim($criteria['search']))).'%';
@@ -115,7 +158,7 @@ class SourceDiagnostics
                 'lastObservedAt' => $this->time($record->last_observed_at), 'latestReceivedAt' => $this->time($record->latest_received_at), 'lastAttemptAt' => $this->time($record->last_attempt_at), 'lastSuccessAt' => $this->time($record->last_success_at), 'lastAcceptedAt' => $this->time($record->last_accepted_at),
                 'lastError' => $known ? $record->last_error : null, 'hasUnknownError' => filled($record->last_error) && ! $known];
         }
-        $summary = ['total' => (int) $counts->total, 'homeAssistant' => (int) $counts->home_assistant, 'homebridge' => (int) $counts->homebridge, 'http' => (int) $counts->http, 'mqtt' => (int) $counts->mqtt, 'states' => [], 'readings' => []];
+        $summary = ['total' => (int) $counts->total, 'issues' => (int) $counts->issues, 'homeAssistant' => (int) $counts->home_assistant, 'homebridge' => (int) $counts->homebridge, 'http' => (int) $counts->http, 'mqtt' => (int) $counts->mqtt, 'states' => [], 'readings' => []];
         foreach (self::STATES as $state) {
             $summary['states'][$state] = (int) $counts->{$state};
         }

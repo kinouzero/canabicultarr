@@ -79,3 +79,35 @@ test('fan editor saves fixed on/off times and an explicit timezone with guarded 
  expect(state.writes.at(-1)!.input.power_control).toEqual({ provider: 'home_assistant', entity: 'light.fixture', mode: 'auto', on_at: '10:00', off_at: '10:05', timezone: 'Europe/Paris' });
  expect(errors).toEqual([]);
 });
+
+test('equipment history reads only on expansion and distinguishes a mismatch from an unknown final state', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const { state, errors } = await setup(page);
+ const reads: number[] = [];
+ await page.route('**/api/v1/assets/light-one/commands?*', route => {
+  const request = route.request();
+  expect(request.method()).toBe('GET');
+  const current = Number(new URL(request.url()).searchParams.get('page'));
+  reads.push(current);
+  const event = { createdAt: '2026-12-17T10:00:00Z', confirmedAt: null, requestedOn: true, observedOn: false, origin: 'scheduled', status: 'uncertain', diagnostic: 'mismatch' };
+  const data = current === 1 ? [event] : [{ ...event, observedOn: null, diagnostic: 'unconfirmed' }];
+  return route.fulfill({ json: { data, meta: { current_page: current, last_page: 2, total: 11, per_page: 10 } } });
+ });
+ await page.getByRole('button', { name: 'Ouvrir Fictional light', exact: true }).click();
+ const history = page.locator('details').filter({ has: page.getByText('Historique des commandes', { exact: true }) });
+ await expect(history).toBeVisible();
+ expect(reads).toEqual([]);
+ await history.locator('summary').click();
+ await expect(history.getByRole('definition')).toHaveText(['Allumé', 'Éteint']);
+ await expect(history).toContainText('l’état inverse');
+ await history.getByRole('button', { name: /suivant/i }).click();
+ await expect(history.getByRole('definition')).toHaveText(['Allumé', 'Inconnu']);
+ await expect(history).toContainText('Confirmation impossible');
+ expect(reads).toEqual([1, 2]);
+ expect(state.writes).toEqual([]);
+ await page.getByRole('dialog').getByRole('button', { name: 'Commande', exact: true }).click();
+ await page.getByRole('dialog', { name: 'Commander Fictional light' }).getByRole('button', { name: 'Allumer', exact: true }).click();
+ await expect.poll(() => reads).toEqual([1, 2, 1]);
+ expect(state.writes).toHaveLength(1);
+ expect(errors).toEqual([]);
+});

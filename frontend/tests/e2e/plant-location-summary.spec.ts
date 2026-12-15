@@ -19,9 +19,9 @@ test('unnamed plants keep their editable name empty and open from current locati
  await editor.getByTestId('plant-location').click();
  const tree = editor.locator('.n-tree-select-menu');
  await tree.getByRole('textbox').fill('Summary zone');
- const zone = tree.getByRole('treeitem', { name: /^Summary zone \[/ });
+ const zone = tree.getByRole('treeitem', { name: 'Summary zone', exact: true });
  await expect(zone).toHaveAttribute('aria-disabled', 'false');
- await zone.getByText(/^Summary zone \[/).click();
+ await zone.getByText('Summary zone', { exact: true }).click();
  await expect(editor.getByTestId('plant-location')).toHaveAttribute('aria-expanded', 'false');
  await (await revealTabbedControl(editor.getByRole('switch', { name: 'Prévoir cette plante pour un semis ultérieur', exact: true }))).check();
  const creation = page.waitForResponse(response => response.url().endsWith('/api/v1/plants') && response.request().method() === 'POST');
@@ -36,13 +36,16 @@ test('unnamed plants keep their editable name empty and open from current locati
  await openModule(page, 'locations'); await page.getByRole('button', { name: 'Photos et informations de Summary site', exact: true }).click();
  const site = page.getByRole('dialog', { name: 'Summary site', exact: true });
  const plants = site.getByRole('region', { name: 'Plantes présentes', exact: true });
- await expect(plants).toContainText(label); await expect(plants).toContainText('Summary zone');
+ const unnamed = plants.getByRole('button', { name: `Ouvrir ${label}`, exact: true });
+ await expect(unnamed.getByText('Summary strain', { exact: true })).toBeVisible();
+ await expect(unnamed.getByText(`#${plant.id.slice(0, 8)}`, { exact: true })).toBeVisible();
+ await expect(plants).toContainText('Summary zone');
  const table = plants.getByRole('table');
  await expect(table).toContainText('Active summary plant');
  await expect(table.getByRole('columnheader', { name: 'Arrosage', exact: true })).toBeAttached();
  const status = plants.locator('select').first();
- await (await revealTabbedControl(status)).selectOption('active'); await expect(table).toContainText('Active summary plant'); await expect(table).not.toContainText(label);
- await (await revealTabbedControl(status)).selectOption('planned'); await expect(table).toContainText(label); await expect(table).not.toContainText('Active summary plant');
+ await (await revealTabbedControl(status)).selectOption('active'); await expect(table).toContainText('Active summary plant'); await expect(unnamed).toHaveCount(0);
+ await (await revealTabbedControl(status)).selectOption('planned'); await expect(unnamed).toBeVisible(); await expect(table).not.toContainText('Active summary plant');
  await (await revealTabbedControl(status)).selectOption('all'); await expect(table).toContainText('Active summary plant');
  if (process.env.LOCATION_PLANTS_REVIEW) for (const width of [1280, 390]) {
   await page.setViewportSize({ width, height: 1000 });
@@ -50,18 +53,21 @@ test('unnamed plants keep their editable name empty and open from current locati
   expect(await plants.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await site.screenshot({ path: test.info().outputPath(`canabicultarr-location-plants-${width}.png`), animations: 'disabled' });
  }
- await (await revealTabbedControl(status)).selectOption('planned'); await expect(table).toContainText(label);
+ await (await revealTabbedControl(status)).selectOption('planned'); await expect(unnamed).toBeVisible();
  await page.keyboard.press('Escape'); await expect(site).toHaveCount(0);
  await page.getByRole('button', { name: 'Photos et informations de Summary site', exact: true }).click();
- await expect(status).toHaveValue('planned'); await expect(table).toContainText(label);
- await plants.getByRole('button', { name: `Ouvrir ${label}`, exact: true }).click();
+ await expect(status).toHaveValue('planned'); await expect(unnamed).toBeVisible();
+ await unnamed.click();
  const detail = page.getByRole('dialog', { name: label, exact: true }); await expect(detail).toBeVisible(); await expect(site).toBeVisible();
  await page.keyboard.press('Escape'); await expect(detail).toHaveCount(0); await expect(site).toBeVisible();
  const current = (await (await page.request.get(`/api/v1/plants/${plant.id}`)).json()).data;
  const cookie = (await page.context().cookies()).find(cookie => cookie.name === 'XSRF-TOKEN')!;
  const move = await page.request.patch(`/api/v1/plants/${plant.id}`, { headers: { 'X-XSRF-TOKEN': decodeURIComponent(cookie.value) }, data: { version: current.version, location: { type: 'site', id: fixture.other } } });
  expect(move.status()).toBe(200);
- await plants.getByRole('button', { name: 'Recharger', exact: true }).click(); await expect(plants).toContainText('Aucune plante de ce statut dans cet emplacement.'); await expect(plants).not.toContainText(label);
+ await page.keyboard.press('Escape'); await expect(site).toHaveCount(0);
+ await page.getByRole('button', { name: 'Photos et informations de Summary site', exact: true }).click();
+ await expect(status).toHaveValue('planned');
+ await expect(plants).toContainText('Aucune plante de ce statut dans cet emplacement.'); await expect(unnamed).toHaveCount(0);
  await plants.getByRole('button', { name: 'Réinitialiser les filtres', exact: true }).click(); await expect(table).toContainText('Active summary plant');
  expect(errors).toEqual([]);
 });

@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\AssetCategory;
 use App\Enums\AssetStatus;
 use App\Exceptions\MeasurementException;
 use App\Models\Asset;
+use App\Models\AssetContext;
+use App\Models\HomeAssistantLink;
 use App\Models\Measurement;
 use App\Models\RemoteSensorLink;
 use App\Models\Sensor;
@@ -13,6 +16,7 @@ use App\Rules\ZonedTimestamp;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -20,6 +24,49 @@ use Illuminate\Support\Facades\Log;
 class RemoteSensorCollector
 {
     public function __construct(private RemoteSensorClient $client) {}
+
+    private function afterAssignment(HomeAssistantLink $link, array $state): array
+    {
+        $time = $state['last_reported'] ?? $state['last_updated'] ?? null;
+        (new ZonedTimestamp)->validate('time', $time, fn () => throw new MeasurementException('measurements.errors.invalidTime'));
+        $context = AssetContext::where('asset_id', $link->sensor->asset_id)
+            ->where('effective_at', '>', CarbonImmutable::parse($time)->utc()->format('Y-m-d H:i:s.u'))
+            ->orderByDesc('effective_at')->orderByDesc('id')->first();
+        if (! $context || (empty(AssetContexts::snapshot($context->snapshot)['locations']) && empty($context->snapshot['plants']))) {
+            return $state;
+        }
+        if (Measurement::usable()->where('sensor_id', $link->sensor_id)->where('asset_context_id', $context->id)
+            ->where('observed_at', '>=', $context->effective_at->format('Y-m-d H:i:s.u'))->exists()
+            || ! Cache::add("ha:assignment-report:{$link->id}:{$link->version}:{$context->id}", true, 300)) {
+            return $state;
+        }
+        $source = $link->sensor->device->homeAssistantDevices()->where('instance_key', $link->instance_key)->value('source_key');
+        if ($source) {
+            try {
+                return $this->client->assignmentReport($link->entity_id, $source, $context->effective_at) ?? $state;
+            } catch (MeasurementException $error) {
+                // Keep the original reading and its original placement when a refresh is not supported.
+                Log::notice('ha.assignment_refresh_failed', ['link_uuid' => $link->id, 'code' => $error->errorCode]);
+            }
+        }
+
+        return $state;
+    }
+
+    private function recoverValveControl(Asset $asset, HomeAssistantLink $link): void
+    {
+        // Old collectors rejected open/closed. Never rebind a previously working or explicitly configured pump.
+        if ($asset->pump_control !== null || $asset->category !== AssetCategory::Pump || $asset->status !== AssetStatus::Active
+            || $link->control_entity !== null || $link->getOriginal('last_success_at') !== null || $link->last_error !== 'measurements.errors.invalidValue') {
+            return;
+        }
+        if (! $asset->homeAssistantDevices()->where('instance_key', $link->instance_key)->exists()
+            || HomeAssistantLink::whereRelation('sensor', 'asset_id', $asset->id)->where('entity_id', 'like', 'valve.%')->whereKeyNot($link->id)->exists()) {
+            return;
+        }
+
+        $asset->update(['pump_control' => PumpControl::defaultHomeAssistantControl($link->instance_key, $link->entity_id)]);
+    }
 
     public function collect(RemoteSensorLink $target, ?User $actor = null, ?array $eventState = null, ?CarbonImmutable $receivedAt = null): array
     {
@@ -45,7 +92,11 @@ class RemoteSensorCollector
             if ($target->instance_key !== $this->client->instanceKey()) {
                 throw new MeasurementException('measurements.errors.instanceChanged');
             }
-            $state = $this->client->normalizeState($eventState ?? $this->client->state($target->entity_id));
+            $state = $eventState === null ? $this->client->state($target->entity_id) : $this->client->normalizeState($eventState);
+            if ($eventState === null && $target instanceof HomeAssistantLink && $this->client instanceof HomeAssistantClient
+                && is_numeric($state['state'] ?? null) && ! ($state['attributes']['restored'] ?? false)) {
+                $state = $this->afterAssignment($target, $state);
+            }
             $controlEntity = $this->client->controlEntity($state);
             $value = MeasurementValue::normalize($state['state'] ?? null);
             $unit = $state['attributes']['unit_of_measurement'] ?? null;
@@ -90,7 +141,6 @@ class RemoteSensorCollector
             if (! $link || $link->version !== $target->version || ! $link->is_enabled || ! $sensor->is_enabled || $asset->status === AssetStatus::Retired) {
                 return ['outcome' => 'skipped', 'code' => 'measurements.errors.disabled'];
             }
-            $link->control_entity = $controlEntity;
             $outcome = 'failed';
             if ($eventState === null) {
                 $link->last_attempt_at = now();
@@ -109,7 +159,14 @@ class RemoteSensorCollector
                     }
                 }
             }
+            if ($eventState === null || $sample !== null) {
+                SourceInterruptions::observe($link instanceof HomeAssistantLink ? 'home_assistant' : 'homebridge', $link->id, $sensor, $error);
+            }
             if ($eventState === null) {
+                if ($link instanceof HomeAssistantLink && $error === null && $controlEntity === $link->entity_id && str_starts_with($controlEntity, 'valve.')) {
+                    $this->recoverValveControl($asset, $link);
+                }
+                $link->control_entity = $controlEntity;
                 $link->last_error = $error;
                 $link->save();
             }

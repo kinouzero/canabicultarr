@@ -58,9 +58,12 @@ test('home groups plants by site/room/zone, ignores stale responses and supports
   await page.addInitScript(() => { if (!localStorage.getItem('locale')) localStorage.setItem('locale', 'fr'); }); await page.goto('/');
   const home = page.getByTestId('plant-home');
   await expect(home.getByTestId('home-plants')).toHaveText('4');
-  await expect(home.getByTestId(`plant-card-${plants[0]!.id}`).locator('.photo-age')).toHaveText('S2 · J8');
+  await expect(home.getByTestId(`plant-card-${plants[0]!.id}`).locator('.stage-age')).toHaveText('S2 · J8');
   await expect(home.locator('#dashboard-site').locator('option')).toHaveText(['First Site', 'Second Site']);
-  await expect(page.getByTestId(`plant-card-${plants[0]!.id}`)).toContainText('Prochain : sans fertilisant');
+  const firstCard = home.getByTestId(`plant-card-${plants[0]!.id}`);
+  await expect(firstCard.getByTestId('card-last-watering')).toContainText('Avec fertilisant');
+  await expect(firstCard.getByTestId('card-last-watering').locator('time')).toHaveAttribute('datetime', now);
+  await expect(firstCard.getByTestId('card-next-watering')).toContainText('Sans fertilisant');
   await expect(home.getByRole('heading', { name: 'Main Room', exact: true }).first()).toBeVisible();
   await expect(home.getByRole('heading', { name: 'North Zone', exact: true })).toBeVisible();
   expect(await home.locator('.photo-plant').evaluateAll(rows => rows.map(row => row.getAttribute('data-testid')))).toEqual([plants[0]!, plants[1]!].map(row => `plant-card-${row.id}`));
@@ -113,7 +116,7 @@ test('home groups plants by site/room/zone, ignores stale responses and supports
   const menu = page.getByRole('button', { name: 'Ouvrir le menu', exact: true }); await menu.click();
   const dialog = page.getByRole('dialog', { name: 'Navigation principale', exact: true });
   await expect(dialog).toBeVisible(); await expect(dialog.getByRole('button', { name: 'Gérer les utilisateurs', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Shift+Tab'); await expect(dialog.getByRole('button', { name: 'Se déconnecter', exact: true })).toBeFocused();
+  await page.keyboard.press('Shift+Tab'); await expect(dialog.getByRole('switch', { name: 'Mode sombre', exact: true })).toBeFocused();
   await page.keyboard.press('Tab'); await expect(dialog.getByRole('button', { name: 'Fermer le menu', exact: true })).toBeFocused();
   await page.keyboard.press('Escape'); await expect(menu).toBeFocused(); await expect(page.getByRole('dialog')).toHaveCount(0);
   await menu.click(); if (await dialog.getByTestId('nav-culture').getAttribute('aria-expanded') !== 'true') await dialog.getByTestId('nav-culture').click();

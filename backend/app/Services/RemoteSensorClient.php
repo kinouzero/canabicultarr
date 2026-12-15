@@ -43,6 +43,10 @@ abstract class RemoteSensorClient
         $entity = $state['attributes']['control_entity'] ?? null;
         $provider = $this->prefix() === 'hb' ? 'homebridge' : 'home_assistant';
 
+        if ($provider === 'home_assistant' && is_string($entity) && str_starts_with($entity, 'valve.')) {
+            return $entity === ($state['entity_id'] ?? null) && PumpControl::validTarget($provider, $entity) ? $entity : null;
+        }
+
         return DeviceControlClient::validTarget($provider, $entity) ? $entity : null;
     }
 

@@ -64,6 +64,7 @@ class PlantMaintenanceTypes
             if ($record->version !== $version) {
                 throw new PlantException('plants.errors.conflict');
             }
+            RecycleBin::keep($record, $actor);
             $record->delete();
             Log::notice('plant.maintenance_type_removed', ['actor_uuid' => $actor->uuid, 'type_uuid' => $record->id]);
         });

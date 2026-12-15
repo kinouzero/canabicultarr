@@ -1,0 +1,12 @@
+{
+  "preview": "Aperçu de la caméra en direct",
+  "starting": "En attente de l’accès à la caméra…",
+  "start": "Démarrer la caméra",
+  "stop": "Arrêter la caméra",
+  "freeze": "Figer l’image",
+  "take": "Prendre une photo",
+  "import": "Importer une photo",
+  "liveError": "La vidéo en direct est indisponible. Utilisez HTTPS ou localhost et autorisez la caméra.",
+  "cameraError": "La vidéo en direct est indisponible. Vérifiez la connexion HTTPS et les autorisations de la caméra ou utilisez une photo.",
+  "fileError": "Impossible d’ouvrir cette photo. Choisissez une image JPEG, PNG ou WebP de 10 Mio et 50 mégapixels maximum."
+}

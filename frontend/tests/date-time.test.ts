@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 process.env.TZ = 'UTC';
 globalThis.window = { matchMedia: () => ({ matches: false }) } as unknown as Window & typeof globalThis;
-const { formatDateTime, applyDisplaySettings, instanceDisplaySettings, resetDisplaySettings } = await import('../src/lib/date-time.ts');
+const { formatDateTime, instanceDate, instanceDateInput, applyDisplaySettings, instanceDisplaySettings, resetDisplaySettings } = await import('../src/lib/date-time.ts');
 
 test('numeric date formats and 12/24 hour clocks preserve midnight and year boundaries', () => {
  const date = '2026-12-31T00:05:00Z';
@@ -24,5 +24,24 @@ test('invalid display settings cannot overwrite the last accepted settings', () 
  resetDisplaySettings(); const previous = instanceDisplaySettings.value;
  for (const input of [null, false, 'invalid', {}, { dateFormat: 'Y-m-d', timeFormat: '24', version: 0 }, { dateFormat: 'invalid', timeFormat: '24', version: 1 }, { dateFormat: 'Y-m-d', timeFormat: 'invalid', version: 1 }]) {
   applyDisplaySettings(input); assert.equal(instanceDisplaySettings.value, previous);
+ }
+});
+
+test('instance time governs display, calendar days and datetime-local values across daylight saving', async () => {
+ const { localPlanningDay } = await import('../src/lib/planning-dates.ts');
+ const instant = new Date('2026-03-28T23:15:00Z');
+ resetDisplaySettings();
+ try {
+  assert.equal(formatDateTime(instant, 'fr'), '28/03/2026 23:15');
+  instanceDisplaySettings.value = { ...instanceDisplaySettings.value, timezone: 'Europe/Paris' };
+  assert.equal(formatDateTime(instant, 'fr'), '29/03/2026 00:15');
+  assert.equal(localPlanningDay(instant), '2026-03-29');
+  assert.equal(instanceDateInput(instant), '2026-03-29T00:15:00.000');
+  assert.equal(instanceDate('2026-03-29T00:15').toISOString(), instant.toISOString());
+  assert.ok(Number.isNaN(+instanceDate('2026-03-29T02:15')));
+  assert.equal(instanceDate('2026-03-29T03:15').toISOString(), '2026-03-29T01:15:00.000Z');
+  assert.equal(instanceDate('2026-10-25T02:30:00+02:00').toISOString(), '2026-10-25T00:30:00.000Z');
+ } finally {
+  resetDisplaySettings();
  }
 });

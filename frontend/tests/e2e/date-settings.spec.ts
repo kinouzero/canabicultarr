@@ -135,7 +135,7 @@ test('genetics palette previews, persists, updates tags and resets to instance d
  await form.locator('.genetics-settings').scrollIntoViewIfNeeded(); await page.screenshot({ path: test.info().outputPath('canabicultarr-genetics-settings-mobile.png'), animations: 'disabled' });
  await form.getByRole('button', { name: 'Rétablir les couleurs par défaut', exact: true }).click(); await expect(color).toHaveValue('#c75b50');
  await expect(page.getByText('Réglages enregistrés.', { exact: true }).first()).toBeVisible();
- await page.reload(); await openModule(page, 'instanceSettings'); await page.getByRole('tab', { name: 'Thèmes', exact: true }).click(); await expect(color).toHaveValue('#c75b50'); expect(failures).toEqual([]);
+ await page.reload(); await openModule(page, 'instanceSettings'); await page.getByRole('button', { name: /Toutes les rubriques/ }).click(); await page.getByRole('menuitem', { name: 'Thèmes', exact: true }).click(); await expect(color).toHaveValue('#c75b50'); expect(failures).toEqual([]);
 });
 
 test('site branding saves globally, survives reload, clears subtitle and fits mobile dark mode', async ({ page }) => {

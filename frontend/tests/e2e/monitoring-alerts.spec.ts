@@ -72,7 +72,14 @@ test('monitoring alerts retain one episode, acknowledge separately, recover and 
  await page.getByRole('button', { name: 'Évaluer E2E Missing Watch', exact: true }).click(); await page.getByRole('tab', { name: 'Alertes', exact: true }).click(); await (await revealTabbedControl(page.locator('#alerts-state'))).selectOption('active'); await page.getByRole('button', { name: 'Recharger la liste', exact: true }).click(); await expect(page.getByText('Aucune mesure reçue', { exact: true })).toBeVisible();
  await page.setViewportSize({ width: 390, height: 844 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
  if (process.env.PLAYWRIGHT_ALERTS_SCREENSHOT) await page.screenshot({ path: process.env.PLAYWRIGHT_ALERTS_SCREENSHOT, fullPage: true, animations: 'disabled' });
- await page.setViewportSize({ width: 1280, height: 720 }); await page.getByRole('tab', { name: 'Règles de surveillance', exact: true }).click(); await page.getByRole('button', { name: 'Modifier E2E Missing Watch', exact: true }).click(); await (await revealTabbedControl(page.locator('#alert-rule-enabled'))).uncheck(); await page.getByRole('button', { name: /^(?:Enregistrer la règle|Créer)$/, exact: true }).click(); await expect(page.getByText('Règle de surveillance enregistrée.', { exact: true }).last()).toBeVisible();
+ await page.setViewportSize({ width: 1280, height: 720 });
+ await page.getByRole('tab', { name: 'Règles de surveillance', exact: true }).click();
+ await page.getByRole('button', { name: 'Modifier E2E Missing Watch', exact: true }).click();
+ const edit = page.getByRole('dialog', { name: 'Modifier la règle de surveillance', exact: true });
+ await (await revealTabbedControl(edit.locator('#alert-rule-enabled'))).uncheck();
+ await edit.getByRole('button', { name: 'Enregistrer la règle', exact: true }).click();
+ await expect(edit).toHaveCount(0);
+ await expect(page.getByText('Règle de surveillance enregistrée.', { exact: true }).last()).toBeVisible();
  phase('history complete');
  const final = await page.request.get('/api/v1/alerts?state=resolved'); expect((await final.json()).meta.total).toBe(2);
 });

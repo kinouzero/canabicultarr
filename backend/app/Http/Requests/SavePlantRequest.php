@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Plant;
 use App\Rules\ZonedTimestamp;
+use App\Services\LifecycleDefinition;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -17,7 +18,7 @@ class SavePlantRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $data = [];
-        foreach (['request_id', 'strain_id'] as $field) {
+        foreach (['request_id', 'strain_id', 'source_plant_id'] as $field) {
             if (is_string($this->input($field))) {
                 $data[$field] = strtolower($this->input($field));
             }
@@ -44,7 +45,13 @@ class SavePlantRequest extends FormRequest
             'request_id' => [$editing ? 'prohibited' : 'required', 'uuid'],
             'strain_id' => [$editing ? 'sometimes' : 'required', 'required', 'uuid'],
             'strain_change_reason' => [$editing ? 'sometimes' : 'prohibited', 'nullable', 'string', 'max:2000'],
+            'duration_overrides' => [$editing ? 'sometimes' : 'prohibited', 'array:'.implode(',', array_diff(LifecycleDefinition::durationKeys(), ['flush']))],
+            'duration_overrides.*' => ['nullable', 'integer', 'between:1,3650'],
+            'source_plant_id' => [Rule::prohibitedIf($editing || $this->boolean('planned')), 'uuid'],
+            'is_mother' => [$editing || $this->filled('source_plant_id') ? 'sometimes' : 'prohibited', 'boolean'],
             'planned' => [$editing ? 'prohibited' : 'sometimes', 'boolean'],
+            'batch_size' => [$editing ? 'prohibited' : 'sometimes', 'integer', 'between:2,20'],
+            'use_selected_location' => [$editing ? 'prohibited' : 'sometimes', 'boolean'],
             'started_at' => [Rule::prohibitedIf($editing || $this->boolean('planned')), 'nullable', new ZonedTimestamp('plants.validation.invalid')],
             'location' => [$editing ? 'sometimes' : 'required', 'required', 'array:type,id', 'required_array_keys:type,id'],
             'location.type' => ['required_with:location', Rule::in(['site', 'room', 'zone'])],

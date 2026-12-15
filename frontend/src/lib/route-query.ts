@@ -12,14 +12,28 @@ export function useRecordQuery(key: 'plant' | 'strain' | 'sensor' | 'asset' | 's
   if (queryString(route.query[key]) === id) return;
   return router.push({ path: route.path, query: { ...route.query, [key]: id }, state: { recordParent: route.fullPath, recordKey: key } });
  }
+ function restoreFocus(id: string) {
+  // The dialog focus trap restores its opener after Vue removes the modal.
+  requestAnimationFrame(() => {
+   if (document.querySelector('[aria-modal="true"]')) return;
+   const selector = `[data-testid="${key}-row-${CSS.escape(id)}"] .open-plant, [data-record-id="${CSS.escape(id)}"] .collection-identity`;
+   document.querySelector<HTMLElement>(selector)?.focus();
+  });
+ }
+ function switchRecord(id: string) {
+  const query = { ...route.query, [key]: id };
+  if (key === 'plant') delete query['plantHistory.page'];
+  return router.replace({ path: route.path, query });
+ }
  function close() {
   if (!route.query[key]) return;
   const query = { ...route.query }; delete query[key];
+  if (key === 'plant') delete query['plantHistory.page'];
   const parent = router.resolve({ path: route.path, query }).fullPath;
   if (window.history.state?.recordKey === key && window.history.state?.recordParent === parent) router.back();
   else return router.replace({ path: route.path, query });
  }
- return { route, open, close };
+ return { route, open, switchRecord, close, restoreFocus };
 }
 
 /** Resolve read-only records only after guarded navigation; stale requests cannot reopen dialogs. */

@@ -62,6 +62,7 @@ class NotificationAdministration
             if ($settings->isDirty()) {
                 $settings->version++;
                 $settings->save();
+                SettingsHistory::record('notifications', $actor, $settings->version);
                 Log::notice('notification.settings_changed', ['actor_uuid' => $actor->uuid, 'version' => $settings->version]);
             }
         });

@@ -41,7 +41,7 @@ class HomebridgeController extends Controller
     {
         app(LocationAccess::class)->assertGlobal();
 
-        return response()->json(['data' => (new RemoteSensorImport($client))->importDevices($request->user(), $request->validated('device_ids'))], 201);
+        return response()->json(['data' => (new RemoteSensorImport($client))->importDevices($request->user(), $request->validated('device_ids'), $request->validated('entity_ids'))], 201);
     }
 
     public function links(HomebridgeRequest $request)

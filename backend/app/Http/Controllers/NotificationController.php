@@ -10,7 +10,14 @@ class NotificationController extends Controller
 {
     public function inbox(NotificationRequest $request, NotificationInbox $inbox)
     {
-        return ['data' => $inbox->feed($request->user(), (int) $request->validated('page', 1), $request->boolean('summary'))];
+        return ['data' => $inbox->feed($request->user(), (int) $request->validated('page', 1), $request->boolean('summary'), (int) $request->validated('action_page', 1), $request->validated('action_group'))];
+    }
+
+    public function snooze(NotificationRequest $request, NotificationInbox $inbox)
+    {
+        $inbox->snooze($request->user(), $request->validated('plant_id'), (int) $request->validated('version'));
+
+        return response()->noContent();
     }
 
     public function readInbox(NotificationRequest $request, NotificationInbox $inbox)

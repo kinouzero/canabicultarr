@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { instanceDate } from '../lib/date-time.ts';
 import { useFeedback } from '../lib/feedback';
 import PlantInventoryFields from './PlantInventoryFields.vue';
 import PlantActionTabs from './PlantActionTabs.vue';
@@ -7,7 +8,7 @@ import AppIcon from './AppIcon.vue';
 import DiscardChangesDialog from './DiscardChangesDialog.vue';
 import { useUnsavedChanges } from '../lib/unsaved-changes';
 import { hasCareDraft, plantActionTab, usePlantCareValidation } from '../lib/plant-care-form';
-import { phaseDefinition, actionDefinition, actionLabel } from '../lib/lifecycle';
+import { availablePlantActions, actionDefinition, actionLabel } from '../lib/lifecycle';
 import { plantActionIcon } from '../lib/plant-action-icon';
 import { useId, computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -26,7 +27,7 @@ const plant = ref<Plant | null>(null); const loading = ref(false); const saving 
 const attachmentBusy = ref(false); const attachmentPending = ref(false); const attachments = ref<PlantAttachment[]>([]);
 const busy = computed(() => saving.value || attachmentBusy.value);
 const error = ref(''); const form = reactive({ comment: '', occurredAt: '', harvestWeight: '' as string | number });
-const available = computed(() => plant.value?.canManage && phaseDefinition(plant.value.phase)?.actions.some(action => action.id === props.action));
+const available = computed(() => plant.value?.canManage && availablePlantActions(plant.value).some(action => action.id === props.action));
 const completed = ref(false); const inventoryChanged = ref(false);
 const inventoryDraft = ref(emptyInventoryDraft());
 const inventoryFields = ref<InstanceType<typeof PlantInventoryFields> | null>(null);
@@ -55,7 +56,7 @@ async function save() {
  if (!validation.validate()) { error.value = 'plants.validation.invalid'; return; }
  saving.value = true; error.value = '';
  try {
-  const occurredAt = form.occurredAt ? new Date(form.occurredAt).toISOString() : null;
+  const occurredAt = form.occurredAt ? instanceDate(form.occurredAt).toISOString() : null;
   await plantsApi.action(plant.value, props.action, requestId, form.comment || null, occurredAt, attachments.value.map(row => row.id), actionDefinition(props.action)?.requires_harvest_weight ? form.harvestWeight : undefined, substratePayload(inventoryDraft.value), containerPayload(inventoryDraft.value));
   if (active) { completed.value = true; saving.value = false; feedback.success(t('plants.actionSaved')); emit('saved'); }
  } catch (cause) { if (active) failure(cause); }

@@ -51,6 +51,6 @@ async function remove() {
 </script>
 <template><RecordPhotoActions v-if="canManage && showPhotos !== false" :has-photo="false" :disabled="disabled || busy" :fetch-photos="photosApi.library" @select="photo" :upload-file="upload" :upload-error="error ? t(error) : ''" @access-lost="failure" />
  <slot />
- <ListActionButton v-if="canDelete" icon="trash" :label="t('plants.delete', { name })" :disabled="disabled || busy" @click.stop="confirmDeletion" />
+ <ListActionButton v-if="canDelete" icon="trash" :short-label="t('actions.delete')" :label="t('plants.delete', { name })" :disabled="disabled || busy" @click.stop="confirmDeletion" />
  <ConfirmRecordDeletion v-if="deleting" :name="name" :message="t('plants.deleteHelp')" :busy="busy" :error="error ? t(error) : ''" @cancel="deleting = null; error = ''" @confirm="remove" />
  <Message v-if="error && !deleting" type="error" closable role="alert">{{ t(error) }}</Message></template>

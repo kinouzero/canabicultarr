@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\BatchUpdateStrainsRequest;
 use App\Http\Requests\ListStrainsRequest;
 use App\Http\Requests\SaveStrainRequest;
 use App\Http\Resources\StrainResource;
@@ -34,6 +35,13 @@ class StrainController extends Controller
         Gate::authorize('delete', $strain);
         $data = $request->validate(['version' => ['required', 'integer', 'min:1']]);
         $service->delete($request->user(), $strain, $data['version']);
+
+        return response()->noContent();
+    }
+
+    public function updateTraits(BatchUpdateStrainsRequest $request, StrainCatalog $catalog)
+    {
+        $catalog->updateTraits($request->user(), $request->validated('strains'), $request->validated('changes'));
 
         return response()->noContent();
     }

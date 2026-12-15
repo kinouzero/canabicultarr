@@ -13,7 +13,9 @@ withDefaults(defineProps<{ icon?: string; level?: 1 | 2 | 3 }>(), { level: 2 });
 .disclosure-summary::-webkit-details-marker { display: none; }
 .disclosure-summary::marker { content: ''; }
 .disclosure-summary:hover { background: color-mix(in srgb, var(--theme-focus) 12%, var(--theme-surface)); }
-details[open] > .disclosure-summary { color: var(--theme-accent); }
+details[open] > .disclosure-summary { color: var(--theme-text); }
+details[open] > .disclosure-summary > :deep(svg) { color: color-mix(in srgb, var(--theme-focus) 65%, var(--theme-text)); }
+details[open] > .disclosure-summary[data-level="1"] > :deep(svg) { background: var(--theme-accent); color: var(--theme-accent-text); }
 .disclosure-summary:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 2px; }
 .disclosure-summary > :deep(svg), .disclosure-summary > :deep(span > svg) { display: block; width: var(--disclosure-icon-size, 1rem); height: var(--disclosure-icon-size, 1rem); flex-shrink: 0; }
 .disclosure-summary > :deep(span:not(.disclosure-chevron)) { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
