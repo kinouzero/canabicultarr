@@ -1,0 +1,16 @@
+{
+  "missing": "Absent de Home Assistant",
+  "unavailable": "Indisponible dans Home Assistant",
+  "offline": "L’appareil est toujours enregistré, mais aucune entité ne répond.",
+  "blocked": "Le retrait groupé nécessite les droits sur toutes les affectations et un appareil lié exclusivement à Home Assistant.",
+  "remove": "Retirer l’appareil",
+  "removeNamed": "Retirer {name} de Canabicultarr",
+  "channels": "{count} entité | {count} entités",
+  "plants": "Une plante sera dissociée. | {count} plantes seront dissociées.",
+  "confirm": "Retirer « {name} » et toutes ses entités de Canabicultarr ?",
+  "effects": "Les entités seront déconnectées, y compris celles en pause. Les affectations et les commandes seront supprimées. L’appareil sera archivé avec ses mesures. Home Assistant restera inchangé.",
+  "removed": "Appareil retiré avec toutes ses entités.",
+  "checkFailed": "Impossible de vérifier le registre Home Assistant. Actualisez la page pour réessayer.",
+  "changed": "L’appareil a réapparu ou ses affectations ou entités ont changé. Vérifiez son état avant de réessayer.",
+  "failed": "Impossible de retirer l’appareil. Vérifiez sa configuration et la connexion à Home Assistant."
+}

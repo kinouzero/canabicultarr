@@ -21,6 +21,6 @@ class LifecycleSettingsController extends Controller
 
     private function payload(Request $request, $settings): array
     {
-        return ['data' => ['automaticRelocation' => $settings->automatic_relocation, 'stages' => $settings->stages, 'icons' => LifecycleDefinition::ICONS, 'wateringDefaults' => ['alertDays' => $settings->watering_alert_days, 'moistureThreshold' => $settings->watering_moisture_threshold], 'durations' => $settings->durations, 'version' => $settings->version, 'canManage' => $request->user()->can('lifecycle.manage')]];
+        return ['data' => ['automaticRelocation' => $settings->automatic_relocation, 'stages' => $settings->stages, 'icons' => LifecycleDefinition::ICONS, 'wateringDefaults' => ['alertDays' => $settings->watering_alert_days, 'moistureThreshold' => $settings->watering_moisture_threshold, 'defaultMode' => $settings->watering_default_mode], 'durations' => $settings->durations, 'version' => $settings->version, 'canManage' => $request->user()->can('lifecycle.manage')]];
     }
 }

@@ -13,8 +13,15 @@ function cancel(asset: string, refresh: Refresh) {
  refresh.controller.abort(); refresh.timers.forEach(clearTimeout); refreshes.delete(asset);
 }
 
+const commandListeners = new Set<(asset: string) => void>();
+export function onDeviceCommand(listener: (asset: string) => void) {
+ commandListeners.add(listener);
+ onScopeDispose(() => commandListeners.delete(listener));
+}
+
 /** Read only mounted channels, once per device/batch, after an explicit command. */
 export function refreshDeviceReadings(asset: string) {
+ commandListeners.forEach(listener => listener(asset));
  const previous = refreshes.get(asset);
  if (previous) cancel(asset, previous);
  if (!interested(asset).length) return;

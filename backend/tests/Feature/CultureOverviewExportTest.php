@@ -55,6 +55,7 @@ class CultureOverviewExportTest extends TestCase
         $plant->forceFill(['harvest_weight_grams' => '125.50'])->save();
         $this->plant($admin, $b, 'Hidden strain');
         $input = [...$this->input(), 'site_id' => $a->id, 'sections' => ['summary', 'strains']];
+        config(['app.display_timezone' => 'America/Toronto']);
         $id = $this->actingAs($admin)->postJson('/api/v1/culture/overview/exports', $input)->assertAccepted()->json('data.id');
         $this->postJson('/api/v1/culture/overview/exports', $input)->assertAccepted()->assertJsonPath('data.id', $id);
         $this->postJson('/api/v1/culture/overview/exports', [...$input, 'days' => 7])->assertConflict();
@@ -63,6 +64,7 @@ class CultureOverviewExportTest extends TestCase
         $export = MeasurementReportExport::findOrFail($id);
         $this->assertSame('ready', $export->status);
         $csv = Storage::disk('documents')->get($service->path($export));
+        $this->assertStringContainsString('Jour (America/Toronto)', $csv);
         $this->assertStringContainsString('Visible site', $csv);
         $this->assertStringContainsString("'=HYPERLINK", $csv);
         $this->assertStringContainsString('125.50', $csv);
@@ -88,6 +90,8 @@ class CultureOverviewExportTest extends TestCase
         $this->assertSame('ready', $export->status);
         $pdf = Storage::disk('documents')->get($service->path($export));
         $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertSame(1, substr_count($pdf, '%PDF-'));
+        $this->assertSame(1, substr_count($pdf, '%%EOF'));
         $this->assertStringContainsString('/Subtype /Image', $pdf);
         $next = $service->create($admin, null, $this->input('pdf'));
         $admin->forceFill(['is_active' => false])->save();

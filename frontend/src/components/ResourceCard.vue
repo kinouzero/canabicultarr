@@ -3,26 +3,25 @@ import AppIcon from './AppIcon.vue';
 import RecordCardActions from './RecordCardActions.vue';
 import RecordCardSelection, { type CardSelection } from './RecordCardSelection.vue';
 import '../styles/record-cards.css';
+import '../styles/record-badges.css';
 
 // Shared composition for operational records; domain fields and actions stay in each module.
-defineProps<{ icon: string; eyebrow: string; tone?: 'success' | 'warning' | 'muted'; selection?: CardSelection }>();
+defineProps<{ icon: string; eyebrow: string; labelsBelowTitle?: boolean; tone?: 'success' | 'warning' | 'muted'; selection?: CardSelection }>();
 </script>
 
 <template>
  <li class="resource-card record-card" :data-tone="tone" :data-selected="selection?.checked">
   <div v-if="$slots.media" class="resource-card-media">
    <slot name="media" />
-   <div class="resource-media-labels">
-    <RecordCardSelection v-if="selection" class="resource-media-selection" :selection="selection" />
-    <span class="record-card-badge"><AppIcon :name="icon" /><span :title="eyebrow">{{ eyebrow }}</span></span><div v-if="$slots.badge" class="resource-badge"><slot name="badge" /></div>
-   </div>
+   <RecordCardSelection v-if="selection" class="resource-media-selection" :selection="selection" />
   </div>
   <div class="resource-card-body">
    <header class="resource-card-heading">
-    <div v-if="!$slots.media" class="resource-card-labels">
-     <RecordCardSelection v-if="selection" :selection="selection" />
-     <span class="resource-type record-card-badge"><AppIcon :name="icon" /><span :title="eyebrow">{{ eyebrow }}</span></span>
-     <div v-if="$slots.badge" class="resource-badge"><slot name="badge" /></div>
+    <div :class="labelsBelowTitle ? 'record-badges' : 'resource-card-labels'">
+     <RecordCardSelection v-if="selection && !$slots.media" :selection="selection" />
+     <span :class="labelsBelowTitle ? 'record-badge' : 'resource-type record-card-badge'"><AppIcon :name="icon" /><span :title="eyebrow">{{ eyebrow }}</span></span>
+     <slot v-if="labelsBelowTitle" name="badge" />
+     <div v-else-if="$slots.badge" class="resource-badge"><slot name="badge" /></div>
     </div>
     <div class="resource-title"><h3 class="record-card-title"><slot name="title" /></h3></div>
    </header>
@@ -34,15 +33,14 @@ defineProps<{ icon: string; eyebrow: string; tone?: 'success' | 'warning' | 'mut
 
 <style scoped>
 .resource-card { display: flex; flex-direction: column; }
-.resource-card[data-tone="warning"] { border-color: color-mix(in srgb, var(--theme-warning) 45%, var(--theme-border)); }
+.resource-card[data-tone="warning"]:not([data-selected="true"]) { border-color: color-mix(in srgb, var(--theme-warning) 45%, var(--theme-border)); }
 .resource-card-body { display: grid; gap: var(--record-card-gap); min-width: 0; padding: var(--record-card-space); }
 .resource-card-media { position: relative; }
-.resource-media-labels { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-1-5); position: absolute; top: .75rem; inset-inline: .75rem; pointer-events: none; }
+.resource-card-media > .resource-media-selection { position: absolute; top: .75rem; inset-inline-start: .75rem; }
 .resource-card-heading { display: grid; gap: var(--space-2); min-width: 0; }
 .resource-card-labels { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .resource-card-labels .resource-badge { margin-inline-start: auto; }
-.resource-media-selection { pointer-events: auto; }
-.resource-media-labels > .record-card-badge { margin-inline-end: auto; }
+.resource-card-heading > .record-badges { order: 1; }
 .resource-type { width: fit-content; }
 .resource-title { grid-column: 1 / -1; min-width: 0; }
 .resource-badge { min-width: 0; max-width: 9rem; justify-self: end; }

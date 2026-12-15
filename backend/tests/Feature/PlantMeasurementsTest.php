@@ -81,10 +81,25 @@ class PlantMeasurementsTest extends TestCase
         $this->reading($sensor, '99', -60);
         foreach (['/api/v1/plants/'.$plant->id => 'data.measurements.0', '/api/v1/plants' => 'data.0.measurements.0', '/api/v1/sites/'.$this->site->id.'/plant-dashboard' => 'data.0.measurements.0', '/api/v1/sites/'.$this->site->id.'/plant-dashboard?grouped=1' => 'data.0.measurements.0'] as $url => $path) {
             $this->getJson($url)->assertOk()->assertJsonPath($path.'.sensorId', $sensor->id)
-                ->assertJsonPath($path.'.value', '0.000000000')->assertJsonPath($path.'.unit', '°C')
+                ->assertJsonPath($path.'.trend', [20.125, 0])->assertJsonPath($path.'.value', '0.000000000')->assertJsonPath($path.'.unit', '°C')
                 ->assertJsonPath($path.'.device.category', 'sensor')->assertJsonPath($path.'.measurementType.decimalPlaces', 1)->assertJsonPath($path.'.isStale', false)
                 ->assertJsonPath($path.'.observedAt', now()->subSeconds(10)->toISOString());
         }
+    }
+
+    public function test_tile_trends_are_bounded_and_keep_the_current_assignment(): void
+    {
+        $plant = $this->plant();
+        $sensor = $this->sensor($plant);
+        $url = '/api/v1/plants/'.$plant->id;
+        $this->reading($sensor, '99', 86401);
+        $this->reading($sensor, '98', 3600, Site::create(['name' => 'Previous site']));
+        $this->reading($sensor, '1', 60);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.measurements.0.trend', null);
+        foreach (range(2, 15) as $value) {
+            $this->reading($sensor, (string) $value, 60 - $value);
+        }
+        $this->getJson($url)->assertOk()->assertJsonPath('data.measurements.0.trend', range(4, 15));
     }
 
     public function test_missing_old_and_paused_channels_are_explicit_without_inventing_values(): void
@@ -143,6 +158,23 @@ class PlantMeasurementsTest extends TestCase
         $this->patchJson($url, ['version' => $plant->fresh()->version, 'summary_sensor_ids' => [$first->id]])->assertOk();
         $this->patchJson($url, ['version' => $plant->fresh()->version, 'device_ids' => [$second->asset_id]])->assertOk()->assertJsonPath('data.summarySensorIds', []);
         $this->assertSame([], $plant->fresh()->summary_sensor_ids);
+    }
+
+    public function test_manual_order_survives_creation_reordering_and_unlinking_another_device(): void
+    {
+        $original = $this->plant();
+        $sensors = collect([$this->sensor($original), $this->sensor($original), $this->sensor($original)])->sortByDesc('id')->values();
+        $order = $sensors->pluck('id')->all();
+        $input = ['name' => 'Ordered channels', 'request_id' => (string) Str::uuid(), 'strain_id' => $original->strain_id,
+            'location' => ['type' => 'site', 'id' => $this->site->id], 'device_ids' => $sensors->pluck('asset_id')->all(), 'summary_sensor_ids' => $order];
+        $created = $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonPath('data.summarySensorIds', $order)->json('data');
+        $url = '/api/v1/plants/'.$created['id'];
+        $changed = [$order[1], $order[0], $order[2]];
+        $this->postJson('/api/v1/plants', [...$input, 'summary_sensor_ids' => $changed])->assertConflict();
+        $this->patchJson($url, ['version' => 1, 'summary_sensor_ids' => $changed])->assertOk()->assertJsonPath('data.version', 2);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.summarySensorIds', $changed);
+        $this->patchJson($url, ['version' => 2, 'device_ids' => [$sensors[1]->asset_id, $sensors[2]->asset_id]])
+            ->assertOk()->assertJsonPath('data.summarySensorIds', [$order[1], $order[2]]);
     }
 
     public function test_creation_selection_is_saved_and_bound_to_idempotent_payload(): void

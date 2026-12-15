@@ -48,6 +48,8 @@
     "queueUnavailable": "Configure an asynchronous queue before starting a purge."
   },
   "policyHelp": "Automatically delete measurements older than the chosen number of days, every day. Enabling or changing this rule also starts a purge immediately.",
+  "invalid": "Invalid readings only",
+  "invalidHint": "Use 0 days to include recent invalid readings. Suspect and unclassified readings are kept.",
   "manualHelp": "Delete old measurements once, after reviewing the preview. This does not change the automatic retention rule.",
   "enable": "Configure",
   "edit": "Edit rule"

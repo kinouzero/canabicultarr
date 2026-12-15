@@ -11,7 +11,7 @@ class MeasurementPurgeRun extends Model
 
     protected $guarded = ['id'];
 
-    protected $attributes = ['status' => 'queued', 'deleted_count' => 0];
+    protected $attributes = ['invalid_only' => false, 'status' => 'queued', 'deleted_count' => 0];
 
     protected $hidden = ['confirmation_key', 'actor_session_version'];
 
@@ -19,6 +19,6 @@ class MeasurementPurgeRun extends Model
 
     protected function casts(): array
     {
-        return ['days' => 'integer', 'policy_version' => 'integer', 'actor_session_version' => 'integer', 'deleted_count' => 'integer', 'cutoff_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime'];
+        return ['invalid_only' => 'boolean', 'days' => 'integer', 'policy_version' => 'integer', 'actor_session_version' => 'integer', 'deleted_count' => 'integer', 'cutoff_at' => 'immutable_datetime', 'completed_at' => 'immutable_datetime'];
     }
 }

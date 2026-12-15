@@ -1,6 +1,6 @@
 import { phaseDefinition } from './lifecycle';
 const phaseIcons: Record<string, string> = {
- planned: 'clock', sowing: 'seed', germination: 'sprout', growth: 'leaf',
+ planned: 'clock', sowing: 'seed', germination: 'sprout', cutting: 'sprout', growth: 'leaf',
  flowering: 'flower', hanging_drying: 'hanger', rack_drying: 'rack',
  curing: 'jar', maturation: 'hourglass', archived: 'archive', flush: 'water',
 };

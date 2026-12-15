@@ -158,6 +158,9 @@ class SensorSwitchControlTest extends TestCase
         $this->assertCount(1, Http::recorded(fn ($request) => $request->method() === 'PUT'));
         $this->assertSame(1, DeviceCommand::count());
         $this->assertSame($this->sensor->id, DeviceCommand::first()->control['sensor_id']);
+        $this->getJson('/api/v1/assets/'.$this->sensor->asset_id.'/commands')->assertOk()
+            ->assertJsonPath('data.0.origin', 'channel')->assertJsonPath('data.0.observedOn', true)
+            ->assertDontSee($this->service);
         $this->postJson($this->url(), ['is_on' => false, 'request_id' => $request['request_id']])->assertConflict();
         $this->postJson($this->url(), ['is_on' => true, 'request_id' => (string) Str::uuid()])
             ->assertOk()->assertJsonPath('data.status', 'confirmed')->assertJsonPath('data.isOn', true);

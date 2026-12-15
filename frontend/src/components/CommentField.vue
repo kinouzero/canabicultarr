@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { instanceDate } from '../lib/date-time.ts';
 import CommentVariableHelp from './CommentVariableHelp.vue';
-import { phaseDefinition, actionLabel } from '../lib/lifecycle';
+import { availablePlantActions, actionLabel } from '../lib/lifecycle';
 import { photosApi, type RecordPhoto } from '../api/photos';
 import AppIcon from './AppIcon.vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
@@ -25,8 +26,8 @@ const events = ref<PlantEvent[] | null>(null); const photos = ref<RecordPhoto[] 
 const context = computed(() => ({ ...props.plant, strain: strain.value ?? props.plant.strain, ...(events.value ? { events: events.value } : {}), ...(photos.value ? { photos: photos.value } : {}) }));
 const currentAction = computed(() => {
  const draft = props.action ?? {}; const id = draft.id ?? draft.kind ?? '';
- const definition = phaseDefinition(props.plant.phase)?.actions.find(action => action.id === id);
- const date = draft.occurredAt ? new Date(draft.occurredAt) : new Date();
+ const definition = availablePlantActions(props.plant).find(action => action.id === id);
+ const date = draft.occurredAt ? instanceDate(draft.occurredAt) : new Date();
  return { ...draft, id, kind: draft.kind ?? id, name: id === 'watered' ? t('plants.watering.title') : id === 'maintained' ? t('plants.maintenance.record') : actionLabel(id, t, definition),
   comment: props.modelValue, occurredAt: Number.isNaN(date.getTime()) ? '' : date.toISOString(),
   fromPhase: props.plant.phase, definition: definition ?? null, toPhase: definition?.target ?? props.plant.phase,

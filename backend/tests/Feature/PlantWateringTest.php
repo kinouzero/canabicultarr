@@ -174,6 +174,42 @@ class PlantWateringTest extends TestCase
         }
     }
 
+    public function test_default_mode_controls_the_suggestion_and_hint_without_changing_the_actual_choice(): void
+    {
+        $plant = $this->flowering();
+        $plantUrl = '/api/v1/plants/'.$plant->id;
+        $settingsUrl = '/api/v1/lifecycle-settings';
+        $settings = $this->actingAs($this->admin)->getJson($settingsUrl)->assertOk()
+            ->assertJsonPath('data.wateringDefaults.defaultMode', 'alternate')->json('data');
+        $this->getJson($plantUrl)->assertOk()
+            ->assertJsonPath('data.watering.showFertilizerHint', true)
+            ->assertJsonPath('data.watering.nextWithProducts', null);
+
+        $input = ['version' => $settings['version'], 'durations' => $settings['durations']];
+        $this->patchJson($settingsUrl, [...$input, 'watering_default_mode' => 'invalid'])->assertUnprocessable()
+            ->assertJsonValidationErrors('watering_default_mode');
+        $water = $this->patchJson($settingsUrl, [...$input, 'watering_default_mode' => 'water'])->assertOk()
+            ->assertJsonPath('data.wateringDefaults.defaultMode', 'water');
+        $this->postJson($this->url($plant), $this->input($plant))->assertOk()
+            ->assertJsonPath('data.watering.status', 'water')
+            ->assertJsonPath('data.watering.last.withProducts', true)
+            ->assertJsonPath('data.watering.showFertilizerHint', false)
+            ->assertJsonPath('data.watering.nextWithProducts', false);
+
+        $this->patchJson($settingsUrl, [...$input, 'version' => $water->json('data.version'), 'watering_default_mode' => 'fertilizer'])->assertOk()
+            ->assertJsonPath('data.wateringDefaults.defaultMode', 'fertilizer');
+        $this->getJson($plantUrl)->assertOk()
+            ->assertJsonPath('data.watering.status', 'fertilizer')
+            ->assertJsonPath('data.watering.showFertilizerHint', false)
+            ->assertJsonPath('data.watering.nextWithProducts', true);
+
+        $this->travelTo($plant->phase_started_at->addDays(42));
+        $this->getJson($plantUrl)->assertOk()
+            ->assertJsonPath('data.watering.status', 'flush')
+            ->assertJsonPath('data.watering.showFertilizerHint', false)
+            ->assertJsonPath('data.watering.nextWithProducts', false);
+    }
+
     public function test_default_flush_boundary_is_inclusive_and_actual_choice_is_preserved(): void
     {
         $plant = $this->flowering();
@@ -184,8 +220,10 @@ class PlantWateringTest extends TestCase
         $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.watering.status', 'flush')->assertJsonPath('data.watering.nextWithProducts', false);
         $this->postJson($this->url($plant), $this->input($plant, true))->assertOk()->assertJsonPath('data.watering.last.withProducts', true)->assertJsonPath('data.watering.nextWithProducts', false);
         $this->getJson('/api/v1/plants/'.$plant->id.'/events')->assertOk()->assertJsonPath('data.0.watering.duringFlush', true)->assertJsonPath('data.0.watering.withProducts', true);
-        $this->travelTo($start->addDays(60));
+        $this->travelTo($plant->phase_due_at->subSecond());
         $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.watering.status', 'flush');
+        $this->travelTo($start->addDays(60));
+        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.watering.status', 'unavailable');
     }
 
     public function test_strain_override_and_zero_disable_flush_and_catalog_changes_do_not_rewrite_snapshot(): void
@@ -199,7 +237,7 @@ class PlantWateringTest extends TestCase
         $this->actingAs($this->admin)->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.watering.flushDays', 7)->assertJsonPath('data.watering.status', 'flush');
         $this->strain->update(['duration_overrides' => ['flush' => 0]]);
         $disabled = $this->flowering();
-        $this->travelTo($disabled->phase_due_at->addDay());
+        $this->travelTo($disabled->phase_due_at->subSecond());
         $this->getJson('/api/v1/plants/'.$disabled->id)->assertOk()->assertJsonPath('data.watering.status', 'choose')->assertJsonPath('data.watering.flushStartsAt', null);
     }
 

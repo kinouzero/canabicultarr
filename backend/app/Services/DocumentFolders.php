@@ -119,6 +119,7 @@ class DocumentFolders
             if (DocumentFolder::where('parent_key', $folder->id)->exists() || Document::withoutGlobalScopes()->where('folder_id', $folder->id)->exists()) {
                 throw new DocumentException('documents.errors.folderNotEmpty');
             }
+            RecycleBin::keep($folder, $current);
             $folder->delete();
         });
         Log::notice('document.folder_deleted', ['actor_uuid' => $actor->uuid, 'folder_uuid' => $target->id]);

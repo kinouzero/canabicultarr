@@ -3,9 +3,11 @@
 namespace App\Services;
 
 use App\Exceptions\InventoryException;
+use App\Exceptions\PlantException;
 use App\Models\InventoryBalance;
 use App\Models\InventoryItem;
 use App\Models\InventoryMovement;
+use App\Models\Plant;
 use App\Models\Strain;
 use App\Models\User;
 use App\Rules\StockQuantity;
@@ -146,9 +148,60 @@ class Inventory
         return $item->balances()->withoutGlobalScopes()->firstOrCreate(['storage_location_id' => $location['id']], ['quantity_units' => 0]);
     }
 
+    /**
+     * The caller owns the transaction and locks the actor and plants before issuing stock.
+     *
+     * @param  non-empty-list<Plant>  $plants
+     * @return array<string, string> Movement ID per plant.
+     */
+    public function issueSowingSeeds(User $actor, array $plants): array
+    {
+        $strain = $plants[0]->strain;
+        if (! $strain->seed_inventory_item_id) {
+            return [];
+        }
+        foreach ($plants as $plant) {
+            Gate::forUser($actor)->authorize('update', $plant);
+            if ($plant->strain_id !== $strain->id) {
+                throw new \LogicException('A sowing batch must use a single strain.');
+            }
+        }
+
+        $item = InventoryItem::whereKey($strain->seed_inventory_item_id)->lockForUpdate()->first();
+        if (! $item || $item->is_archived || $item->type !== 'seeds' || $item->unit !== 'piece' || $item->total_units < 1000 * count($plants)) {
+            throw new PlantException('plants.errors.seedStockEmpty', 422);
+        }
+
+        $query = $item->balances()->withoutGlobalScopes()->where('quantity_units', '>=', 1000)
+            ->whereHas('storageLocation', fn ($query) => $query->where('is_archived', false));
+        app(InventoryLocations::class)->scope($query, $actor);
+        // At most one new location can be needed per issue. Lock locations in a stable order.
+        $balances = $query->orderByDesc('quantity_units')->orderBy('id')->limit(count($plants))
+            ->with(['storageLocation' => fn ($q) => $q->where('is_archived', false)->orderBy('id')->lockForUpdate()])
+            ->lockForUpdate()->get()->filter(fn ($balance) => $balance->storageLocation !== null);
+
+        $movements = [];
+        foreach ($plants as $plant) {
+            $from = $balances->sortBy([['quantity_units', 'desc'], ['id', 'asc']])->first();
+            if (! $from || $from->quantity_units < 1000) {
+                throw new PlantException('plants.errors.seedStockEmpty', 422);
+            }
+            $reason = 'Sowing: '.$plant->displayName().' ('.$plant->id.')';
+            $hash = $this->movementHash($actor, 'issue', 1000, $from->storage_location_id, null, $reason, $item->version);
+            $movements[$plant->id] = $this->applyMovement($actor, $item, 'issue', 1000, $from, null, $reason, (string) Str::uuid(), $hash)->id;
+        }
+
+        return $movements;
+    }
+
+    private function movementHash(User $actor, string $kind, int $amount, ?string $from, ?string $to, string $reason, int $version): string
+    {
+        return hash('sha256', json_encode([$actor->uuid, $kind, $amount, $from, $to, $reason, $version], JSON_THROW_ON_ERROR));
+    }
+
     public function record(User $actor, InventoryItem $target, array $data): InventoryMovement
     {
-        [$movement,$created] = DB::transaction(function () use ($actor, $target, $data) {
+        $movement = DB::transaction(function () use ($actor, $target, $data) {
             $current = $this->actor($actor);
             $item = InventoryItem::whereKey($target->id)->lockForUpdate()->firstOrFail();
             Gate::forUser($current)->authorize('update', $item);
@@ -164,15 +217,15 @@ class Inventory
                 $locations[] = app(InventoryLocations::class)->resolve($current, $id);
             }
             $requestId = strtolower($data['request_id']);
-            $reason = trim($data['reason']);
-            $hash = hash('sha256', json_encode([$current->uuid, $kind, $amount, $source['id'] ?? null, $destination['id'] ?? null, $reason, (int) $data['version']], JSON_THROW_ON_ERROR));
+            $reason = trim($data['reason'] ?? '');
+            $hash = $this->movementHash($current, $kind, $amount, $source['id'] ?? null, $destination['id'] ?? null, $reason, (int) $data['version']);
             $existing = $item->movements()->withoutGlobalScopes()->where('request_id', $requestId)->first();
             if ($existing) {
                 if (! hash_equals($existing->request_hash, $hash)) {
                     throw new InventoryException('inventory.errors.requestConflict');
                 }
 
-                return [$existing, false];
+                return $existing;
             }
             foreach ($locations as $location) {
                 if ($location->is_archived) {
@@ -191,45 +244,53 @@ class Inventory
             if ($item->unit === 'piece' && $amount % 1000 !== 0) {
                 throw ValidationException::withMessages(['quantity' => ['inventory.validation.wholePieces']]);
             }
-            if (($source !== null) !== in_array($kind, ['issue', 'transfer'], true) || ($destination !== null) !== in_array($kind, ['receipt', 'transfer', 'count'], true) || $reason === '' || mb_strlen($reason) > 500) {
+            if (($source !== null) !== in_array($kind, ['issue', 'transfer'], true) || ($destination !== null) !== in_array($kind, ['receipt', 'transfer', 'count'], true)) {
                 throw ValidationException::withMessages(['source' => ['inventory.validation.locationInvalid']]);
+            }
+            if (mb_strlen($reason) > 500) {
+                throw ValidationException::withMessages(['reason' => ['inventory.validation.reasonInvalid']]);
             }
             if ($source && $destination && $source['id'] === $destination['id']) {
                 throw ValidationException::withMessages(['destination' => ['inventory.validation.differentLocations']]);
             }
             $from = $source ? $this->balance($item, $source) : null;
             $to = $destination ? $this->balance($item, $destination) : null;
-            $beforeFrom = $from?->quantity_units;
-            $beforeTo = $to?->quantity_units;
-            if ($from && $beforeFrom < $amount) {
-                throw new InventoryException('inventory.errors.insufficientStock');
-            }
-            $total = match ($kind) {
-                'receipt' => $item->total_units + $amount,'issue' => $item->total_units - $amount,'transfer' => $item->total_units,'count' => $item->total_units - $beforeTo + $amount
-            };
-            if ($total > StockQuantity::MAX_UNITS) {
-                throw new InventoryException('inventory.errors.quantityLimit');
-            }
-            if ($from) {
-                $from->quantity_units -= $amount;
-                $from->save();
-            }
-            if ($to) {
-                $to->quantity_units = $kind === 'count' ? $amount : $beforeTo + $amount;
-                $to->save();
-            }
-            $item->forceFill(['total_units' => $total, 'unit_locked' => true, 'version' => $item->version + 1])->save();
-            $movement = $item->movements()->create(['request_id' => $requestId, 'request_hash' => $hash, 'version' => $item->version, 'kind' => $kind, 'quantity_units' => $amount, 'reason' => $reason, 'item_name' => $item->name, 'unit' => $item->unit,
-                'source_balance_id' => $from?->id, 'destination_balance_id' => $to?->id, 'source_snapshot' => $from?->locationDetails(), 'destination_snapshot' => $to?->locationDetails(),
-                'source_before' => $beforeFrom, 'source_after' => $from?->quantity_units, 'destination_before' => $beforeTo, 'destination_after' => $to?->quantity_units, 'total_after' => $total, 'recorded_by' => $current->id, 'actor_uuid' => $current->uuid, 'recorded_at' => now()]);
 
-            return [$movement, true];
+            return $this->applyMovement($current, $item, $kind, $amount, $from, $to, $reason, $requestId, $hash);
         });
-        if ($created) {
-            Log::notice('inventory.movement_recorded', ['actor_uuid' => $actor->uuid, 'item_uuid' => $target->id, 'movement_uuid' => $movement->id, 'kind' => $movement->kind, 'version' => $movement->version]);
-        }
 
         return $movement->load('actor:id,uuid,name');
+    }
+
+    private function applyMovement(User $current, InventoryItem $item, string $kind, int $amount, ?InventoryBalance $from, ?InventoryBalance $to, string $reason, string $requestId, string $hash): InventoryMovement
+    {
+        $beforeFrom = $from?->quantity_units;
+        $beforeTo = $to?->quantity_units;
+        if ($from && $beforeFrom < $amount) {
+            throw new InventoryException('inventory.errors.insufficientStock');
+        }
+        $total = match ($kind) {
+            'receipt' => $item->total_units + $amount,'issue' => $item->total_units - $amount,'transfer' => $item->total_units,'count' => $item->total_units - $beforeTo + $amount
+        };
+        if ($total > StockQuantity::MAX_UNITS) {
+            throw new InventoryException('inventory.errors.quantityLimit');
+        }
+        if ($from) {
+            $from->quantity_units -= $amount;
+            $from->save();
+        }
+        if ($to) {
+            $to->quantity_units = $kind === 'count' ? $amount : $beforeTo + $amount;
+            $to->save();
+        }
+        $item->forceFill(['total_units' => $total, 'unit_locked' => true, 'version' => $item->version + 1])->save();
+        $movement = $item->movements()->create(['request_id' => $requestId, 'request_hash' => $hash, 'version' => $item->version, 'kind' => $kind, 'quantity_units' => $amount, 'reason' => $reason, 'item_name' => $item->name, 'unit' => $item->unit,
+            'source_balance_id' => $from?->id, 'destination_balance_id' => $to?->id, 'source_snapshot' => $from?->locationDetails(), 'destination_snapshot' => $to?->locationDetails(),
+            'source_before' => $beforeFrom, 'source_after' => $from?->quantity_units, 'destination_before' => $beforeTo, 'destination_after' => $to?->quantity_units, 'total_after' => $total, 'recorded_by' => $current->id, 'actor_uuid' => $current->uuid, 'recorded_at' => now()]);
+
+        DB::afterCommit(fn () => Log::notice('inventory.movement_recorded', ['actor_uuid' => $current->uuid, 'item_uuid' => $item->id, 'movement_uuid' => $movement->id, 'kind' => $movement->kind, 'version' => $movement->version]));
+
+        return $movement;
     }
 
     public function balances(InventoryItem $item, array $criteria)

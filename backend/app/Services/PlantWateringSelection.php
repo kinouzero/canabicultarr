@@ -24,12 +24,13 @@ class PlantWateringSelection
         $driver = $connection->getDriverName();
         $microseconds = (int) $asOf->format('Uu');
         $now = $asOf->format('Y-m-d H:i:s.u');
-        $base = (clone $plants)->withoutEagerLoads()->reorder()->select([
+        $events = PlantEvent::select('plant_id', 'occurred_at', 'plant_version')->where('kind', 'watered')->toBase();
+        $base = PlantWatering::eligible(clone $plants, $asOf)->withoutEagerLoads()->reorder()->select([
             'plants.id', 'plants.phase', 'plants.phase_due_at', 'plants.started_at', 'plants.site_id', 'plants.room_id', 'plants.zone_id',
-        ])->whereIn('plants.phase', LifecycleDefinition::allowing('watering'))
-            ->selectSub(PlantEvent::select('occurred_at')->whereColumn('plant_id', 'plants.id')->where('kind', 'watered')
+        ])
+            ->selectSub($connection->table('visible_watering_events')->select('occurred_at')->whereColumn('plant_id', 'plants.id')
                 ->orderByDesc('occurred_at')->orderByDesc('plant_version')->limit(1), 'last_watered_at');
-        $context = $connection->query()->fromSub($base->toBase(), 'watering_base')->select('watering_base.*')
+        $context = $connection->table('watering_base')->select('watering_base.*')
             ->leftJoinSub(Zone::select('id', 'room_id', 'watering_alert_days'), 'alert_zone', 'alert_zone.id', '=', 'watering_base.zone_id')
             ->leftJoinSub(Room::select('id', 'site_id', 'watering_alert_days'), 'alert_room', function ($join) {
                 $join->whereRaw('alert_room.id = COALESCE(alert_zone.room_id, watering_base.room_id)');
@@ -39,15 +40,16 @@ class PlantWateringSelection
             })
             ->selectRaw('COALESCE(alert_zone.watering_alert_days, alert_room.watering_alert_days, alert_site.watering_alert_days, ?) AS alert_days', [$settings->watering_alert_days]);
 
-        // Each eligible sensor probes the existing (sensor_id, observed_at) index.
-        // The latest visible usable non-future sample wins; freshness and unit checks remain separate.
+        // Keep the visibility predicates outside the correlated lookup so older SQLite parsers
+        // can handle the location scopes. The latest visible sample still uses the sensor/time index.
+        $readings = Measurement::usable()->select('sensor_id', 'observed_at')->where('observed_at', '<=', $now)->toBase();
         $sensors = Sensor::select('sensors.id as sensor_id', 'sensors.asset_id', 'sensors.expected_interval_seconds')
             ->where('is_enabled', true)->where('expected_interval_seconds', '>', 0)
             ->whereHas('device', fn ($asset) => $asset->where('status', AssetStatus::Active))
             ->whereHas('measurementType', fn ($type) => $type->where('nature', 'substrate_moisture')->where('unit', '%'))
-            ->selectSub(Measurement::usable()->select('measurements.observed_at')->whereColumn('sensor_id', 'sensors.id')
-                ->where('observed_at', '<=', $now)->orderByDesc('observed_at')->limit(1), 'latest_observed_at');
-        $minimum = $connection->query()->fromSub($sensors, 'moisture_sensors')
+            ->selectSub($connection->table('visible_moisture_readings')->select('observed_at')
+                ->whereColumn('sensor_id', 'sensors.id')->orderByDesc('observed_at')->limit(1), 'latest_observed_at');
+        $minimum = $connection->table('moisture_sensors')
             ->join('plant_device', 'plant_device.asset_id', '=', 'moisture_sensors.asset_id')
             ->join('measurements as moisture_reading', function ($join) {
                 $join->on('moisture_reading.sensor_id', '=', 'moisture_sensors.sensor_id')
@@ -73,15 +75,36 @@ class PlantWateringSelection
             default => throw new \LogicException('Watering selection requires PostgreSQL or SQLite.'),
         };
         $minimum->whereRaw($fresh, [$driver === 'sqlite' ? $microseconds : $now])->selectRaw('MIN(CAST(moisture_reading.value AS NUMERIC))');
-        $candidates = $connection->query()->fromSub($context, 'watering_context')
+        $candidates = $connection->table('watering_context')
             ->select('watering_context.*')->selectSub($minimum, 'moisture');
         $elapsed = match ($driver) {
             'pgsql' => "COALESCE(last_watered_at, started_at) + alert_days * INTERVAL '1 day' <= CAST(? AS TIMESTAMPTZ)",
             'sqlite' => $this->sqliteMicroseconds('COALESCE(last_watered_at, started_at)').' + alert_days * 86400000000 <= ?',
         };
 
-        return $connection->query()->fromSub($candidates, 'watering_candidates')->select('watering_candidates.id')
+        $due = $connection->table('watering_candidates')->select('watering_candidates.id')
             ->whereRaw('COALESCE(moisture < CAST(? AS NUMERIC), '.$elapsed.')', [$settings->watering_moisture_threshold, $driver === 'sqlite' ? $microseconds : $now]);
+
+        // Keep each query at the same nesting level so SQLite can parse callers that paginate or union the result.
+        $queries = [
+            'visible_watering_events' => $events,
+            'visible_moisture_readings' => $readings,
+            'moisture_sensors' => $sensors->toBase(),
+            'watering_base' => $base->toBase(),
+            'watering_context' => $context,
+            'watering_candidates' => $candidates,
+        ];
+        $definitions = [];
+        $bindings = [];
+        foreach ($queries as $name => $query) {
+            $definitions[] = $name.' AS ('.$query->toSql().')';
+            array_push($bindings, ...$query->getBindings());
+        }
+
+        return $connection->query()->select('watering_due.id')->fromRaw(
+            '(WITH '.implode(', ', $definitions).' '.$due->toSql().') as watering_due',
+            [...$bindings, ...$due->getBindings()],
+        );
     }
 
     private function sqliteMicroseconds(string $timestamp): string

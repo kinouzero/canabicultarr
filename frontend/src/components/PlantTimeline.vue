@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { phaseKeys } from '../lib/lifecycle';
 import { inject } from 'vue';
+import PlantEventCorrection from './PlantEventCorrection.vue';
+import ListActionButton from './ListActionButton.vue';
 import { filePreviewOpener } from '../lib/route-query';
 import { maintenanceLabel } from '../lib/plant-maintenance';
 import { phaseLabel, actionLabel } from '../lib/lifecycle';
@@ -14,13 +17,25 @@ import { NTimeline, NTimelineItem } from 'naive-ui';
 import RichNotes from './RichNotes.vue';
 import FilePreview from './FilePreview.vue';
 import type { ApiError } from '../api/auth';
-import type { PlantAttachment, PlantEvent } from '../api/plants';
-const props = defineProps<{ events: PlantEvent[]; busy: boolean }>();
-const emit = defineEmits<{ download: [document: PlantAttachment]; accessLost: [cause: ApiError] }>();
+import type { Plant, PlantAttachment, PlantEvent } from '../api/plants';
+const props = defineProps<{ plant?: Plant; events: PlantEvent[]; busy: boolean }>();
+const emit = defineEmits<{ corrected: [removed: boolean]; download: [document: PlantAttachment]; accessLost: [cause: ApiError] }>();
 const { t, locale } = useI18n();
+const editing = ref<PlantEvent | null>(null);
+function canReview(event: PlantEvent) {
+ if (props.plant?.phase === 'archived') return !!(props.plant.canReviewCorrections && event.revision);
+ return !!props.plant?.canManage;
+}
 const preview = ref<PlantAttachment | null>(null);
 const openPreview = inject(filePreviewOpener, null);
-function showPreview(file: PlantAttachment) { if (openPreview) openPreview(file); else preview.value = file; }
+function focusTrigger(event: MouseEvent) {
+ // Safari leaves focus on the underlying dialog when a button is tapped.
+ if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
+}
+function showPreview(file: PlantAttachment, event: MouseEvent) {
+ focusTrigger(event);
+ if (openPreview) openPreview(file); else preview.value = file;
+}
 const groups = computed(() => {
  const ordered = [...props.events].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || Date.parse(b.recordedAt) - Date.parse(a.recordedAt));
  const result: { date: string; events: PlantEvent[] }[] = [];
@@ -30,21 +45,36 @@ const groups = computed(() => {
  }
  return result;
 });
-function eventLabel(event: PlantEvent) { if (event.snapshot.strain_change) return t('plants.strainChanged'); if (event.snapshot.lifecycle_action) return actionLabel(event.kind, t, event.snapshot.lifecycle_action); return t(['imported', 'trello_comment', 'created', 'updated', 'matured', 'watered', 'maintained'].includes(event.kind) ? `plants.events.${event.kind}` : `plants.actions.${event.kind}`); }
-function icon(event: PlantEvent) { if (event.snapshot.lifecycle_action) return event.snapshot.lifecycle_action.icon; return event.kind === 'watered' ? 'water' : event.kind === 'maintained' ? 'scissors' : event.kind === 'trello_comment' ? 'message' : event.kind === 'updated' ? 'edit' : plantActionIcon(event.kind); }
+function eventLabel(event: PlantEvent) {
+ if (event.kind === 'created' && phaseKeys.value.includes('cutting') && event.snapshot.is_cutting) return t('plants.events.cuttingCreated');
+ if (event.snapshot.strain_change) return t('plants.strainChanged');
+ if (event.snapshot.lifecycle_action) return actionLabel(event.kind, t, event.snapshot.lifecycle_action);
+ return t(['imported', 'trello_comment', 'created', 'updated', 'matured', 'watered', 'maintained'].includes(event.kind) ? `plants.events.${event.kind}` : `plants.actions.${event.kind}`);
+}
+function icon(event: PlantEvent) {
+ if (event.kind === 'created' && phaseKeys.value.includes('cutting') && event.snapshot.is_cutting) return 'sprout';
+ if (event.snapshot.lifecycle_action) return event.snapshot.lifecycle_action.icon;
+ return event.kind === 'watered' ? 'water' : event.kind === 'maintained' ? 'scissors' : event.kind === 'trello_comment' ? 'message' : event.kind === 'updated' ? 'edit' : plantActionIcon(event.kind);
+}
 function image(document: PlantAttachment) { return ['image/jpeg', 'image/png', 'image/webp'].includes(document.mediaType); }
 function url(document: PlantAttachment) { return `/api/v1/documents/${encodeURIComponent(document.id)}/preview`; }
 </script>
 <template>
  <div class="plant-timeline">
-  <p v-if="!events.length" class="timeline-empty">{{ t('plants.noHistory') }}</p>
+  <p v-if="!events.length" class="timeline-empty"><AppIcon name="journal" /><span>{{ t('plants.noHistory') }}</span></p>
   <section v-for="group in groups" :key="group.date" class="timeline-day" :aria-label="group.date">
    <h5>{{ group.date }}</h5>
    <NTimeline class="plant-history" :theme-overrides="{ iconSizeMedium: '2rem' }"><NTimelineItem v-for="event in group.events" :key="event.id">
     <template #icon><span class="timeline-marker" :data-kind="event.kind"><AppIcon :name="icon(event)" /></span></template>
     <template #default>
      <article class="timeline-event" :data-kind="event.kind" :data-event-id="event.id">
-      <header class="timeline-heading"><strong>{{ eventLabel(event) }}</strong><time :datetime="event.occurredAt" :title="formatDateTime(event.occurredAt, locale)"><AppIcon name="clock" />{{ formatDateTime(event.occurredAt, locale, 'time') }}</time></header>
+      <header class="timeline-heading"><strong>{{ eventLabel(event) }}</strong>
+       <div class="timeline-controls">
+        <small v-if="event.revision">{{ t('plants.correction.corrected') }}</small>
+        <time :datetime="event.occurredAt" :title="formatDateTime(event.occurredAt, locale)"><AppIcon name="clock" />{{ formatDateTime(event.occurredAt, locale, 'time') }}</time>
+        <ListActionButton v-if="canReview(event)" :disabled="busy" :icon="plant?.phase === 'archived' ? 'journal' : 'edit'" :label="t(plant?.phase === 'archived' ? 'plants.correction.show' : 'plants.correction.edit')" @click="focusTrigger($event); editing = event" />
+       </div>
+      </header>
       <div class="timeline-context">
        <span v-if="event.kind !== 'trello_comment'" class="timeline-stage"><PlantPhaseIcon :phase="event.toPhase" :icon="event.snapshot.lifecycle_stage?.icon" />{{ phaseLabel(event.toPhase, t, event.snapshot.lifecycle_stage) }}</span>
        <span v-if="event.snapshot.location" class="timeline-location"><AppIcon name="location" />{{ locationLabel(event.snapshot.location) }}</span>
@@ -57,14 +87,20 @@ function url(document: PlantAttachment) { return `/api/v1/documents/${encodeURIC
        <span v-if="event.watering?.duringFlush">{{ t('plants.watering.duringFlush') }}</span>
        <span v-if="event.harvestWeightGrams && (event.snapshot.lifecycle_action?.requires_harvest_weight || event.kind === 'start_maturation')">{{ t('plants.harvestWeightValue', { weight: new Intl.NumberFormat(locale).format(Number(event.harvestWeightGrams)) }) }}</span>
       </div>
-      <div v-if="event.watering?.waterLiters || event.watering?.fertilizers?.length" class="timeline-tags"><span v-if="event.watering.waterLiters"><AppIcon name="water" />{{ event.watering.waterLiters }} L</span><span v-for="product in event.watering.fertilizers" :key="product.inventoryItemId"><AppIcon name="leaf" />{{ product.name }} · {{ product.quantity }} {{ product.unit }} ({{ product.dosePerLiter }} {{ product.unit }}/L)</span></div>
+      <div v-if="event.watering?.waterLiters || (event.watering?.withProducts && event.watering?.fertilizers?.length)" class="timeline-tags"><span v-if="event.watering.waterLiters"><AppIcon name="water" />{{ event.watering.waterLiters }} L</span><span v-for="product in (event.watering.withProducts ? event.watering.fertilizers : [])" :key="product.inventoryItemId"><AppIcon name="leaf" />{{ product.name }} · {{ product.quantity }} {{ product.unit }} ({{ product.dosePerLiter }} {{ product.unit }}/L)</span></div>
       <div v-if="event.substrates?.length" class="timeline-tags"><span v-for="product in event.substrates" :key="product.inventoryItemId"><AppIcon name="pot" />{{ product.name }} · {{ product.quantity }} {{ product.unit }}</span></div>
-      <div v-if="event.container" class="timeline-tags"><span><AppIcon name="pot" />{{ event.container.current.name }} · {{ Number(event.container.current.capacityLiters) }} L</span><span v-if="event.container.previous">{{ t(event.container.previousDisposition === 'recover' ? 'plants.containers.recover' : 'plants.containers.discard') }} · {{ event.container.previous.name }}</span></div>
+      <div v-if="event.container" class="timeline-tags"><span v-if="event.container.current"><AppIcon name="pot" />{{ event.container.current.name }} · {{ Number(event.container.current.capacityLiters) }} L</span><span v-if="event.container.previous">{{ t(event.container.previousDisposition === 'recover' ? 'plants.containers.recover' : 'plants.containers.discard') }} · {{ event.container.previous.name }}</span></div>
+      <div v-if="phaseKeys.includes('cutting') && (event.fields?.includes('is_mother') || (event.kind === 'created' && event.snapshot.is_mother))" class="timeline-comment">
+       {{ t(event.snapshot.is_mother ? 'plants.events.motherEnabled' : 'plants.events.motherDisabled') }}
+      </div>
+      <div v-for="(change, stage) in event.snapshot.duration_changes" :key="stage" class="timeline-comment">
+       <strong>{{ phaseLabel(stage, t) }}</strong> · {{ t('plants.durationDays', change.from) }} → {{ t('plants.durationDays', change.to) }}
+      </div>
       <div v-if="event.snapshot.strain_change" class="timeline-comment"><strong>{{ event.snapshot.strain_change.previous.name }} → {{ event.snapshot.strain_change.current.name }}</strong><p>{{ event.snapshot.strain_change.reason }}</p></div>
       <RichNotes v-if="event.comment" class="timeline-comment" :value="event.comment" />
       <ul v-if="event.attachments?.length" class="timeline-files">
        <li v-for="document in event.attachments" :key="document.id" :class="{ 'timeline-image-file': image(document) }">
-        <button class="timeline-file-preview" :aria-label="t(image(document) ? 'recordDetails.enlargePhoto' : 'filePreview.openNamed', { name: document.originalName })" :title="document.originalName" @click="showPreview(document)">
+        <button class="timeline-file-preview" :aria-label="t(image(document) ? 'recordDetails.enlargePhoto' : 'filePreview.openNamed', { name: document.originalName })" :title="document.originalName" @click="showPreview(document, $event)">
          <img v-if="image(document)" :src="url(document)" :alt="document.originalName" loading="lazy" />
          <span v-else class="timeline-file-icon"><AppIcon name="file" /></span>
          <span class="timeline-file-name">{{ document.originalName }}</span>
@@ -76,6 +112,7 @@ function url(document: PlantAttachment) { return `/api/v1/documents/${encodeURIC
     </template>
    </NTimelineItem></NTimeline>
   </section>
+  <PlantEventCorrection v-if="plant && editing" :plant="plant" :event="editing" @saved="editing = null; emit('corrected', $event)" @close="editing = null" @access-lost="editing = null; emit('accessLost', $event)" />
   <FilePreview v-if="preview" :file="preview" @close="preview = null" @access-lost="emit('accessLost', $event)" />
  </div>
 </template>
@@ -97,6 +134,7 @@ function url(document: PlantAttachment) { return `/api/v1/documents/${encodeURIC
 .timeline-event { min-width: 0; }
 .timeline-heading { min-height: 2rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-1-5) var(--space-3); }
 .timeline-heading strong { font-size: .8rem; font-weight: 650; color: var(--theme-text); overflow-wrap: anywhere; }
+.timeline-controls { display:inline-flex; align-items:center; flex-wrap:wrap; gap:var(--space-2); color:var(--theme-muted); }
 .timeline-heading time { display: inline-flex; align-items: center; gap: var(--space-1); flex-shrink: 0; font-size: .68rem; color: var(--theme-muted); font-variant-numeric: tabular-nums; }
 .timeline-heading time svg { width: .75rem; height: .75rem; }
 .timeline-context { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-3); margin-top: var(--space-1-5); font-size: .68rem; color: var(--theme-muted); }
@@ -122,6 +160,7 @@ function url(document: PlantAttachment) { return `/api/v1/documents/${encodeURIC
 .timeline-files button:enabled:hover { background: var(--theme-border); }
 .timeline-files button:disabled { opacity: .5; cursor: default; }
 .timeline-files button:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: -2px; }
-.timeline-empty { margin: 0; padding: var(--space-4); border: 1px dashed var(--theme-border); border-radius: .8rem; background: var(--theme-subtle); font-size: .8rem; color: var(--theme-muted); }
+.timeline-empty { display: flex; align-items: center; gap: var(--ui-icon-gap); margin: 0; padding: var(--space-4); border: 1px dashed var(--theme-border); border-radius: .8rem; background: var(--theme-subtle); font-size: .8rem; color: var(--theme-muted); }
 @media (max-width: 600px) {.timeline-heading strong { flex: 1 1 8rem; }.timeline-files { grid-template-columns: minmax(0, 1fr); } }
+.timeline-empty > svg { width: 1rem; height: 1rem; flex-shrink: 0; }
 </style>

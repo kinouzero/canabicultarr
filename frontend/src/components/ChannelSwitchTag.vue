@@ -10,7 +10,7 @@ import AppIcon from './AppIcon.vue';
 import { assetCategoryIcon } from '../lib/asset-category';
 import Message from './AppMessage.vue';
 import PumpControl from './PumpControl.vue';
-const props = defineProps<{ reading: PlantMeasurement; embedded?: boolean }>();
+const props = defineProps<{ reading: PlantMeasurement }>();
 const emit = defineEmits<{ accessLost: [cause: ApiError] }>();
 const { t, te } = useI18n();
 const pump = ref<InstanceType<typeof PumpControl> | null>(null);
@@ -23,7 +23,9 @@ watch([() => props.reading.value, () => props.reading.observedAt, () => props.re
 watch(() => props.reading.sourceRevision, () => { pending = null; });
 const on = computed(() => live.value ?? (props.reading.value === null ? null : Number(props.reading.value) === 1));
 const label = computed(() => t(on.value === null ? 'assets.power.unknown' : on.value ? 'plants.measurements.on' : 'plants.measurements.off'));
-const actionLabel = computed(() => `${t(on.value ? 'assets.power.turnOff' : 'assets.power.turnOn')} · ${props.reading.sensorName}`);
+const isPump = computed(() => props.reading.switchControl?.kind === 'pump');
+const action = computed(() => t(isPump.value ? 'plants.measurements.control' : on.value ? 'assets.power.turnOff' : 'assets.power.turnOn'));
+const actionLabel = computed(() => `${action.value} · ${props.reading.sensorName}`);
 async function toggle() {
  if (busy.value || !props.reading.switchControl?.canControl) return;
  busy.value = true; error.value = ''; success.value = false;
@@ -49,21 +51,37 @@ async function toggle() {
 }
 function activate() {
  if (!props.reading.switchControl?.canControl) return;
- if (props.reading.switchControl.kind === 'pump') void pump.value?.open();
+ if (isPump.value) void pump.value?.open();
  else void toggle();
 }
-defineExpose({ activate, busy });
 </script>
 <template>
- <PumpControl ref="pump" :hide-trigger="embedded" v-if="reading.switchControl?.kind === 'pump' && reading.switchControl.canControl" :asset-id="reading.device.id" :name="reading.device.name" :tag-label="label" @access-lost="emit('accessLost', $event)" />
- <NButton v-else-if="reading.switchControl?.canControl && !embedded" text class="channel-switch-tag" :disabled="busy" :loading="busy" :aria-label="actionLabel" :title="actionLabel" @click.stop="toggle"><NTag :type="on ? 'success' : 'default'"><AppIcon :name="assetCategoryIcon(reading.device.category)" />{{ label }}</NTag></NButton>
- <NTag v-if="embedded || !reading.switchControl?.canControl" :type="on ? 'success' : 'default'">{{ label }}</NTag>
+ <span class="channel-switch">
+  <span class="reading-value" role="status">
+   <span v-if="on === null" class="switch-unknown">{{ label }}</span>
+   <NTag v-else :type="on ? 'success' : 'default'">{{ label }}</NTag>
+  </span>
+  <NButton v-if="reading.switchControl?.canControl" size="small" class="switch-command" :aria-disabled="busy"
+   :loading="busy" :aria-label="actionLabel" :title="actionLabel" @click.stop="activate">
+   <template #icon><AppIcon :name="isPump ? 'pump' : assetCategoryIcon(reading.device.category)" /></template>
+   {{ action }}
+  </NButton>
+ </span>
+ <PumpControl v-if="isPump && reading.switchControl?.canControl" ref="pump" hide-trigger
+  :asset-id="reading.device.id" :name="reading.device.name" @access-lost="emit('accessLost', $event)" />
  <Message v-if="error" type="error" closable>{{ t(error) }}</Message>
  <Message v-if="success" type="success" closable>{{ t('assets.power.sent') }}</Message>
 </template>
 <style scoped>
-.channel-switch-tag { border-radius: 2rem; max-width: 100%; }
-.channel-switch-tag:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 2px; }
-.channel-switch-tag :deep(.n-tag__content) { white-space: nowrap; }
-.channel-switch-tag svg { width: .8rem; height: .8rem; flex-shrink: 0; }
+.channel-switch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); min-width: 0; }
+.reading-value { display: inline-flex; min-width: 0; }
+.switch-unknown { color: var(--theme-muted); font-size: .7rem; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+:is(#workspace-content, .app-dialog) .channel-switch .switch-command {
+ flex: 1 0 6.75rem; max-width: min(100%, 10rem); min-height: 2rem;
+ padding: 0 var(--space-1-5); gap: var(--space-1); font-size: .75rem;
+}
+.switch-command :deep(.n-button__icon) { margin: 0; }
+.switch-command :deep(.n-button__content) { white-space: nowrap; }
+.switch-command svg { width: .9rem; height: .9rem; }
+.switch-command:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 2px; }
 </style>

@@ -1,0 +1,120 @@
+{
+  "location": "Location",
+  "period": "Period",
+  "planning": {
+    "title": "Planning",
+    "allLocations": "All locations",
+    "nextDays": "Next {count} day | Next {count} days",
+    "action": "Action",
+    "all": "All actions",
+    "watering": "Watering due",
+    "lifecycle": "Lifecycle deadline",
+    "today": "Today",
+    "overdue": "Overdue",
+    "empty": "No work is due in this period.",
+    "view": "Planning view",
+    "list": "List",
+    "week": "Week",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "weekSummary": "Actions by day for the full week",
+    "weekExpected": "No scheduled actions | {count} scheduled action | {count} scheduled actions",
+    "weekCompleted": "{count} recorded action | {count} recorded actions",
+    "actionCount": "{count} action | {count} actions",
+    "calendar": "Calendar",
+    "calendarActions": "Calendar actions",
+    "calendarMore": "+ {count} more action | + {count} more actions",
+    "selectPlant": "Select {name}",
+    "selectPlace": "Select plants in {name}",
+    "completed": "Recorded",
+    "expected": "Scheduled",
+    "calendarIndicator": "{kind} · {status} · {count}",
+    "kinds": {
+      "watering": "Watering",
+      "maintenance": "Maintenance",
+      "lifecycle": "Lifecycle"
+    }
+  },
+  "commandHistory": {
+    "title": "Command history",
+    "empty": "No commands to display.",
+    "requested": "Requested",
+    "observed": "Observed",
+    "unknown": "Unknown",
+    "submitted": "Sent",
+    "origin": {
+      "manual": "Manual control",
+      "channel": "Channel",
+      "scheduled": "Schedule",
+      "pump": "Pump start",
+      "timer": "Timer stop",
+      "stop": "Manual stop"
+    },
+    "diagnostic": {
+      "verified": "The integration reported the requested state.",
+      "unchanged": "Already in the requested state. No command was sent.",
+      "mismatch": "The integration still reported the opposite state.",
+      "unavailable": "The integration did not report a usable state. Check the device.",
+      "submitted": "Start sent to a self-stopping pump. Final state unavailable.",
+      "legacy": "The observed state was not recorded for this command.",
+      "pending": "Waiting for confirmation.",
+      "unconfirmed": "No reliable confirmation. Check the device before retrying."
+    }
+  },
+  "schedules": {
+    "title": "Schedules",
+    "search": "Equipment name",
+    "all": "All states",
+    "hours": "Daily schedule",
+    "next": "Next scheduled command",
+    "last": "Last recorded scheduled command",
+    "never": "No command recorded",
+    "empty": "No schedules match these filters.",
+    "provider": "Integration",
+    "results": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "uncertain": "Unconfirmed"
+    }
+  },
+  "stock": {
+    "title": "Stock analysis",
+    "lastDays": "Last {count} days",
+    "consumption": "Most consumed items by unit",
+    "noConsumption": "No stock was consumed in this period.",
+    "low": "Low stock",
+    "noLow": "No items have reached their stock threshold.",
+    "restricted": "Global stock thresholds are available to users with access to all storage locations.",
+    "balance": "{quantity} {unit} · threshold {threshold}",
+    "viewLow": "View all low-stock items",
+    "dailyAverage": "{quantity}/day",
+    "remainingDays": "Less than a day | About {count} day left | About {count} days left"
+  },
+  "diagnostics": {
+    "issuesOnly": "Sources to check",
+    "next": "What to check",
+    "openIntegration": "Open integration",
+    "steps": {
+      "paused": "This source is paused. Check whether it should be collecting data.",
+      "sensorDisabled": "Enable the measurement channel on the equipment record if you expect readings.",
+      "deviceRetired": "Check the equipment status before resuming collection.",
+      "credential": "Check that the sending application uses an active credential for this HTTP source.",
+      "mqtt": "Check that the broker and subscription are running and that the configured topic matches the published messages.",
+      "entity": "Check whether the entity still exists on the connected instance and verify the binding.",
+      "payload": "Check the value, unit, and timestamp sent for this channel.",
+      "conflict": "Check whether the sender is submitting different values for the same sample timestamp.",
+      "collection": "Check the integration connection and the last collection attempt.",
+      "sender": "Check that the sending application is running and that its last HTTP request was accepted.",
+      "reading": "Check the timestamp reported by the entity and the channel’s expected reporting interval."
+    },
+    "incidentFor": "Incident · {name}",
+    "latestReading": "Latest usable reading",
+    "relatedAlerts": "Related alerts",
+    "noAlerts": "No alerts recorded for this channel.",
+    "active": "Open",
+    "resolved": "Resolved",
+    "openHistory": "Open measurement history"
+  }
+}

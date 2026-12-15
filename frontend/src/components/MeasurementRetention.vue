@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSwitch from "./AppSwitch.vue";
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NButton as Button } from 'naive-ui';
@@ -16,11 +17,12 @@ import fr from '../locales/fr/retention.json';
 const { t, locale, mergeLocaleMessage } = useI18n({ useScope: 'global' });
 mergeLocaleMessage('en', { retention: en }); mergeLocaleMessage('fr', { retention: fr });
 const state = ref<RetentionState | null>(null); const busy = ref(false); const error = ref(''); const dialogError = ref('');
+const invalidOnly = ref(false);
 const open = ref(false); const days = ref<number | null>(30); const mode = ref<'manual' | 'policy'>('manual'); const preview = ref<RetentionPreview | null>(null);
 let alive = true; let timer: ReturnType<typeof setTimeout> | undefined;
 const active = computed(() => state.value?.runs.some(run => ['queued', 'running'].includes(run.status)) ?? false);
 const columns = computed(() => ['createdAt', 'mode', 'cutoffAt', 'deletedCount', 'status', 'actions'].map(key => ({ key, label: t(`retention.columns.${key}`) })));
-const validDays = computed(() => days.value !== null && Number.isInteger(days.value) && days.value >= 1 && days.value <= 36500);
+const validDays = computed(() => days.value !== null && Number.isInteger(days.value) && days.value >= (invalidOnly.value ? 0 : 1) && days.value <= 36500);
 function date(value: string) { return formatDateTime(value, locale.value); }
 function message(cause: unknown) { return cause instanceof ApiError && cause.code.startsWith('retention.') ? cause.code : 'retention.errors.failed'; }
 async function reload() {
@@ -29,8 +31,8 @@ async function reload() {
  catch (cause) { if (alive) error.value = message(cause); }
  finally { if (alive) { busy.value = false; if (active.value) timer = setTimeout(() => { void reload(); }, 5000); } }
 }
-function show(next: 'manual' | 'policy') { mode.value = next; days.value = state.value?.policy.days ?? 30; preview.value = null; dialogError.value = ''; open.value = true; }
-watch(days, () => { preview.value = null; dialogError.value = ''; });
+function show(next: 'manual' | 'policy') { mode.value = next; invalidOnly.value = false; days.value = state.value?.policy.days ?? 30; preview.value = null; dialogError.value = ''; open.value = true; }
+watch([invalidOnly, days], () => { preview.value = null; dialogError.value = ''; });
 async function recover(cause: unknown) {
  dialogError.value = message(cause);
  if (cause instanceof ApiError && ['retention.errors.previewExpired', 'retention.errors.conflict'].includes(cause.code)) preview.value = null;
@@ -40,7 +42,7 @@ async function recover(cause: unknown) {
 }
 async function inspect() {
  if (!state.value || !validDays.value || busy.value) return; busy.value = true; dialogError.value = '';
- try { const result = await measurementRetentionApi.preview(days.value!, mode.value, state.value.policy.version); if (alive) preview.value = result; }
+ try { const result = await measurementRetentionApi.preview(days.value!, mode.value, state.value.policy.version, invalidOnly.value); if (alive) preview.value = result; }
  catch (cause) { if (alive) await recover(cause); }
  finally { if (alive) busy.value = false; }
 }
@@ -84,10 +86,13 @@ defineExpose({ reload, busy });
    </div>
    <Message v-if="active" type="info" closable>{{ t('retention.active') }}</Message>
    <h3 v-if="state.runs.length">{{ t('retention.history') }}</h3>
-   <CollectionTable v-if="state.runs.length" :rows="state.runs" :columns="columns"><template #createdAt="{ row }">{{ date(row.createdAt) }}</template><template #mode="{ row }">{{ t(`retention.modes.${row.mode}`) }}</template><template #cutoffAt="{ row }">{{ date(row.cutoffAt) }}</template><template #deletedCount="{ row }">{{ row.deletedCount.toLocaleString(locale) }}</template>
+   <CollectionTable v-if="state.runs.length" :rows="state.runs" :columns="columns"><template #createdAt="{ row }">{{ date(row.createdAt) }}</template><template #mode="{ row }">{{ t(row.invalidOnly ? "retention.invalid" : `retention.modes.${row.mode}`) }}</template><template #cutoffAt="{ row }">{{ date(row.cutoffAt) }}</template><template #deletedCount="{ row }">{{ row.deletedCount.toLocaleString(locale) }}</template>
     <template #status="{ row }"><span>{{ t(`retention.statuses.${row.status}`) }}</span><small v-if="row.errorCode">{{ t(row.errorCode) }}</small></template>
-    <template #actions="{ row }"><Button v-if="['queued', 'running'].includes(row.status)" type="default" :disabled="busy" :aria-label="t('retention.cancel')" :title="t('retention.cancel')" @click="cancel(row)"><template #icon><AppIcon name="close" /></template></Button></template></CollectionTable></template>
-  <FormDialog v-if="open" :visible="true" :title="t(mode === 'manual' ? 'retention.purge' : 'retention.configure')" :close-label="t('actions.cancel')" :busy="busy" :error="dialogError ? t(dialogError) : ''" :icon="mode === 'manual' ? 'trash' : 'clock'" size="compact" @update:visible="open = $event"><div class="dialog-form"><p class="retention-dialog-help">{{ t(mode === 'manual' ? 'retention.manualHelp' : 'retention.policyHelp') }}</p><div class="field"><label for="retention-days">{{ t('retention.days') }}</label><InputNumber :input-props="{ id: 'retention-days' }" v-model:value="days" :min="1" :max="36500" :disabled="busy"></InputNumber><small>{{ t('retention.receiptGuard') }}</small></div>
+    <template #actions="{ row }"><Button v-if="['queued', 'running'].includes(row.status)" type="default" :disabled="busy" :aria-label="t('retention.cancel')" :title="t('retention.cancel')" @click="cancel(row)"><template #icon><AppIcon name="close" /></template>{{ t('actions.cancel') }}</Button></template></CollectionTable></template>
+  <FormDialog v-if="open" :visible="true" :title="t(mode === 'manual' ? 'retention.purge' : 'retention.configure')" :close-label="t('actions.cancel')" :busy="busy" :error="dialogError ? t(dialogError) : ''" :icon="mode === 'manual' ? 'trash' : 'clock'" size="compact" @update:visible="open = $event"><div class="dialog-form"><p class="retention-dialog-help">{{ t(mode === 'manual' ? 'retention.manualHelp' : 'retention.policyHelp') }}</p>
+   <AppSwitch v-if="mode === 'manual'" id="retention-invalid" v-model="invalidOnly" :disabled="busy">{{ t('retention.invalid') }}</AppSwitch>
+   <small v-if="invalidOnly">{{ t('retention.invalidHint') }}</small>
+   <div class="field"><label for="retention-days">{{ t('retention.days') }}</label><InputNumber :input-props="{ id: 'retention-days' }" v-model:value="days" :min="invalidOnly ? 0 : 1" :max="36500" :disabled="busy"></InputNumber><small>{{ t('retention.receiptGuard') }}</small></div>
     <template v-if="preview"><dl class="retention-preview"><div><dt>{{ t('retention.cutoff') }}</dt><dd>{{ date(preview.cutoffAt) }}</dd></div><div><dt>{{ t('retention.affected') }}</dt><dd>{{ preview.countIsExact ? preview.count.toLocaleString(locale) : t('retention.atLeast', { count: preview.count.toLocaleString(locale) }) }}</dd></div></dl>
      <Message type="warning" closable>{{ t(mode === 'manual' ? 'retention.confirmManual' : 'retention.confirmPolicy') }}</Message><p>{{ t('retention.preserved') }}</p></template></div>
    <template #footer><Button type="default" :disabled="busy" @click="open = false"><AppIcon name="close" /><span>{{ t('actions.cancel') }}</span></Button>

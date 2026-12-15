@@ -42,6 +42,16 @@ class LifecycleRelocation
 
     public function apply(User $actor, Plant $plant, LifecycleSetting $settings): ?array
     {
+        if ($plant->phase === 'archived') {
+            $before = $plant->locationDetails();
+            if (! $before || $before['type'] === 'site') {
+                return null;
+            }
+            $plant->forceFill(['site_id' => $before['site']['id'], 'room_id' => null, 'zone_id' => null]);
+            $plant->unsetRelation('site')->unsetRelation('room')->unsetRelation('zone');
+
+            return $before;
+        }
         if (! $settings->automatic_relocation) {
             return null;
         }

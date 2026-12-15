@@ -12,9 +12,9 @@ class CultureOverviewExport
 {
     public function generate(User $actor, MeasurementReportExport $export, Closure $checkpoint)
     {
-        $report = app(CultureOverview::class)->read($actor, $export->criteria);
+        $report = app(CultureOverview::class)->read($actor, [...$export->criteria, 'timezone' => $export->timezone]);
         $site = empty($export->criteria['site_id']) ? null : app(LocationAccess::class)->run($actor, fn () => Site::findOrFail($export->criteria['site_id'])->name);
-        $translate = fn ($key) => __('culture_exports.'.$key, [], $export->locale);
+        $translate = fn ($key) => __('culture_exports.'.$key, ['timezone' => $export->timezone], $export->locale);
         $number = fn ($value) => app(MeasurementReportPdf::class)->number($value, $export->locale);
         $date = fn ($value) => app(MeasurementReportPdf::class)->date($value, $export);
         $phase = function ($id) use ($translate) {
@@ -37,7 +37,7 @@ class CultureOverviewExport
             $sections[] = ['id' => 'strains', 'headers' => [$translate('strain'), $translate('active'), $translate('harvested'), $translate('harvestWeightGrams')], 'rows' => array_map(fn ($row) => [$row['name'], $row['active'], $row['harvested'], $row['harvestWeightGrams']], $report['strains'])];
         }
         if (in_array('activity', $export->criteria['sections'], true)) {
-            $sections[] = ['id' => 'activity', 'headers' => [$translate('dayUtc'), $translate('waterings'), $translate('maintenance'), $translate('transitions')], 'rows' => array_map(fn ($row) => [$row['day'], $row['waterings'], $row['maintenance'], $row['transitions']], $report['activity'])];
+            $sections[] = ['id' => 'activity', 'headers' => [$translate('day'), $translate('waterings'), $translate('maintenance'), $translate('transitions')], 'rows' => array_map(fn ($row) => [$row['day'], $row['waterings'], $row['maintenance'], $row['transitions']], $report['activity'])];
         }
         if (in_array('locations', $export->criteria['sections'], true)) {
             $sections[] = ['id' => 'locations', 'headers' => [$translate('location'), $translate('active'), $translate('planned'), $translate('due')], 'rows' => array_map(fn ($row) => [$location($row['location']), $row['active'], $row['planned'], $row['due']], $report['locations'])];
@@ -62,11 +62,6 @@ class CultureOverviewExport
                         $charts[$section['id']] = $this->chart($section['rows'], $section['id'] === 'activity');
                     }
                 }
-                $html = view('reports.culture', compact('report', 'export', 'sections', 'site', 'translate', 'number', 'date', 'charts'))->render();
-                $pdf = app(MeasurementReportPdf::class)->renderHtml($html);
-                if (fwrite($stream, $pdf) !== strlen($pdf)) {
-                    throw new ReportException('reportExports.errors.failed', 503);
-                }
                 $html = view('reports.culture', compact('report', 'export', 'site', 'sections', 'charts', 'translate', 'number', 'date'))->render();
                 $pdf = app(MeasurementReportPdf::class)->renderHtml($html);
                 if (fwrite($stream, $pdf) !== strlen($pdf)) {
@@ -84,7 +79,7 @@ class CultureOverviewExport
                 $write([$translate('title'), $export->display['siteTitle']]);
                 $write([$translate('site'), $site ?? $translate('allSites')]);
                 $write([$translate('generated'), $date($report['generatedAt'])]);
-                $write([$translate('period'), $report['days'], $translate('dayUtc')]);
+                $write([$translate('period'), $report['days'], $translate('day')]);
                 $write([$translate('scope')]);
                 foreach ($sections as $section) {
                     $write([]);

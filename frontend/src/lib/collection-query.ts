@@ -1,3 +1,4 @@
+import { instanceDate, instanceDateInput } from './date-time.ts';
 import { nextTick, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { isNavigationFailure, useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { useLiveFilters } from './live-filters';
@@ -38,7 +39,7 @@ export const queryField = {
    read: () => {
     if (restoredInput !== null && model.value === restoredInput) return restoredInstant;
     if (!model.value) return '';
-    const date = new Date(model.value);
+    const date = instanceDate(model.value);
     return Number.isFinite(+date) ? date.toISOString() : '!invalid';
    },
    restore: raw => {
@@ -49,7 +50,7 @@ export const queryField = {
     const day = new Date(`${raw.slice(0, 10)}T00:00:00Z`);
     if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== raw.slice(0, 10)) { model.value = '!invalid'; return; }
     const date = new Date(raw);
-    model.value = Number.isFinite(+date) ? new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, -1).replace(/:00\.000$/, '').replace(/\.000$/, '') : '!invalid';
+    model.value = Number.isFinite(+date) ? instanceDateInput(date).replace(/:00\.000$/, '').replace(/\.000$/, '') : '!invalid';
     if (Number.isFinite(+date)) {
      // Preserve the exact supplied instant during a repeated DST hour until the input changes.
      restoredInput = model.value; restoredInstant = date.toISOString();

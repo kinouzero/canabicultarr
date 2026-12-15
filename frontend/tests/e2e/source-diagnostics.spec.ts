@@ -4,6 +4,53 @@ import { openModule } from './navigation';
 import { test, expect } from '../coverage/fixture';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { insightRoutes } from './insights-fixture';
+
+test('mobile diagnostics prioritize issues, open filtered integrations and retain an explicit sort', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const { errors } = await insightRoutes(page);
+ await page.route('**/api/v1/auth/user', route => route.fulfill({ json: { data: {
+  id: 'insight-reader', name: 'Diagnostics reader', email: 'diagnostics@example.test', role: 'member', permissions: ['integrations.manage'], isActive: true,
+ } } }));
+ const requests: URLSearchParams[] = [];
+ await page.route('**/api/v1/integrations/sources?*', route => {
+  requests.push(new URL(route.request().url()).searchParams);
+  return route.fulfill({ json: {
+   data: [{ id: 'link', kind: 'home_assistant', sensorId: 'sensor-0', sensorName: 'Moisture & air', deviceName: 'Probe', state: 'enabled',
+    freshness: 'missing', credentialCurrent: null, lastObservedAt: null, latestReceivedAt: null, lastAttemptAt: null, lastSuccessAt: null,
+    lastAcceptedAt: null, lastError: null, hasUnknownError: false }],
+   meta: { current_page: 1, last_page: 1, total: 1, per_page: 20 },
+   summary: { total: 1, issues: 1, homeAssistant: 1, homebridge: 0, http: 0, mqtt: 0, states: { enabled: 1 }, readings: { missing: 1 } },
+   asOf: '2026-11-09T12:00:00Z', generatedAt: '2026-11-09T12:00:00Z',
+  } });
+ });
+ await page.goto('/diagnostics');
+ const open = page.getByRole('link', { name: 'Ouvrir l’intégration' });
+ await expect(open).toBeInViewport();
+ expect(requests[0]?.get('sort')).toBe('issues_desc');
+ expect(new URL(await open.getAttribute('href') ?? '', page.url()).searchParams.get('links.q')).toBe('Moisture & air');
+ await page.getByText('Détails de la collecte', { exact: true }).click();
+ await expect(page.getByText('Dernière tentative de collecte enregistrée', { exact: true })).toBeVisible();
+ await page.locator('.diagnostics-card .filter-primary select').selectOption('name_desc');
+ await expect.poll(() => requests.at(-1)?.get('sort')).toBe('name_desc');
+ await page.getByRole('switch', { name: 'Sources à vérifier' }).click();
+ await expect.poll(() => requests.at(-1)?.get('issues_only')).toBe('1');
+ expect(requests.at(-1)?.get('sort')).toBe('name_desc');
+ const filters = page.getByRole('button', { name: /^Filtres/ });
+ await filters.click();
+ await page.locator('#diagnostics-freshness').selectOption('silent');
+ await expect.poll(() => requests.at(-1)?.get('freshness')).toBe('silent');
+ await page.locator('#diagnostics-kind').selectOption('home_assistant');
+ await expect.poll(() => requests.at(-1)?.get('kind')).toBe('home_assistant');
+ await filters.click();
+ await page.getByRole('button', { name: 'Retirer le filtre Home Assistant' }).click();
+ await expect.poll(() => requests.at(-1)?.get('kind')).toBe('');
+ expect(requests.at(-1)?.get('issues_only')).toBe('1');
+ await page.getByRole('button', { name: 'Réinitialiser les filtres' }).click();
+ await expect.poll(() => requests.at(-1)?.get('sort')).toBe('issues_desc');
+ expect(requests.at(-1)?.has('issues_only')).toBe(false);
+ expect(errors).toEqual([]);
+});
 
 test('integration delegates diagnose mixed sources, filter safely, open exact sensor history and lose revoked access', async ({ page, browser }) => {
  const projectRoot = fileURLToPath(new URL('../../..', import.meta.url));

@@ -130,3 +130,28 @@ test('OIDC logo selection saves independently from an environment-locked provide
  await expect(page.locator('#instance-oidc-provider-icon')).toBeDisabled();
  await expect(page.locator('.oidc-provider-settings button[type="submit"]')).toHaveCount(0);
 });
+
+test('confirmation links use the right endpoint on first load and after in-page navigation', async ({ page }) => {
+ const requests: { path: string; email: string; token: string }[] = [];
+ await signIn(page, true, true);
+ await page.route('**/api/v1/auth/**/confirm', async route => {
+  requests.push({ path: new URL(route.request().url()).pathname, ...route.request().postDataJSON() });
+  await route.fulfill({ status: 204 });
+ });
+ const email = 'member@example.test';
+ async function confirm() {
+  await expect(page.locator('#activation-email')).toBeVisible();
+  await expect.poll(() => new URL(page.url()).hash).toBe('');
+  await page.locator('#activation-email').fill(email);
+  await page.locator('.auth-card [type="submit"]').click();
+  await expect(page.locator('#login-email')).toBeVisible();
+ }
+ await page.goto('/?initial=1#activate-account=example-activation');
+ await confirm();
+ await page.evaluate(() => { location.hash = 'confirm-email=example-confirmation'; });
+ await confirm();
+ expect(requests).toEqual([
+  { path: '/api/v1/auth/activation/confirm', email, token: 'example-activation' },
+  { path: '/api/v1/auth/email-change/confirm', email, token: 'example-confirmation' },
+ ]);
+});

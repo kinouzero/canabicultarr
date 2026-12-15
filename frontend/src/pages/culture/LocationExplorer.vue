@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SiteArchive from '../../components/SiteArchive.vue';
+import RecordCardTitle from '../../components/RecordCardTitle.vue';
 import LocationTrail from '../../components/LocationTrail.vue';
 import { useFormTabs } from '../../lib/form-tabs';
 import AppTabs from '../../components/AppTabs.vue';
@@ -23,6 +25,7 @@ import SortSelect from '../../components/SortSelect.vue';
 import PageTitle from '../../components/PageTitle.vue';
 import { queryField, useCollectionQuery } from '../../lib/collection-query';
 import AppIcon from '../../components/AppIcon.vue';
+import LocationHardware from '../../components/LocationHardware.vue';
 import LocationPlants from '../../components/LocationPlants.vue';
 import ResourceCard from '../../components/ResourceCard.vue';
 import RecordCardMedia from '../../components/RecordCardMedia.vue';
@@ -43,11 +46,11 @@ import { NCard as Card } from 'naive-ui';
 import { NInput as InputText } from 'naive-ui';
 import Message from '../../components/AppMessage.vue';
 import { ApiError } from '../../api/auth';
-import { locationsApi, type LocationNode } from '../../api/locations';
+import { locationsApi, type DeviceChange, type LocationNode } from '../../api/locations';
 const pageSize = useCollectionPageSize('locations');
 const sort = useCollectionSort('locations', sortOptions.common);
 
-const props = defineProps<{ embedded?: boolean; canManage: boolean; canCreateSite?: boolean }>();
+const props = defineProps<{ embedded?: boolean; canManage: boolean; canCreateSite?: boolean; canManageHardware?: boolean }>();
 const emit = defineEmits<{ close: []; accessLost: [error: ApiError] }>();
 const { t, te } = useI18n();
 const site = ref<LocationNode | null>(null);
@@ -88,13 +91,33 @@ let requestSequence = 0;
 let alive = true;
 onUnmounted(() => { alive = false; requestSequence++; });
 const kind = computed(() => room.value ? 'zone' : site.value ? 'room' : 'site');
+
+function locationCounts(entry: LocationNode) {
+  const counts = [];
+  if (entry.canSelect !== false && entry.plantCount != null) {
+    counts.push({ icon: 'leaf', label: t('navigation.plants'), value: entry.plantCount });
+  }
+  if (entry.kind === 'site') {
+    counts.push({ icon: locationIcons.room, label: t('locations.level.room'), value: entry.childrenCount });
+  }
+  const zones = entry.kind === 'room' ? entry.childrenCount : entry.zoneCount;
+  if (zones != null) counts.push({ icon: locationIcons.zone, label: t('locations.level.zone'), value: zones });
+  return counts;
+}
+
+function wateringDelay(days?: number | null) {
+  return days == null ? t('collection.inherited') : t('collection.days', days);
+}
+
 const formKind = computed(() => editing.value?.kind ?? kind.value);
 const path = computed(() => !site.value ? 'sites' : !room.value
   ? `sites/${encodeURIComponent(site.value.id)}/rooms`
   : `sites/${encodeURIComponent(site.value.id)}/rooms/${encodeURIComponent(room.value.id)}/zones`);
 
 const baseline = ref('');
-const snapshot = () => JSON.stringify(form);
+const deviceChanges = ref<DeviceChange[]>([]);
+const hardwareRevision = ref(0);
+const snapshot = () => JSON.stringify([form, deviceChanges.value]);
 const dirty = computed(() => saving.value || formOpen.value && snapshot() !== baseline.value);
 const unsaved = useUnsavedChanges(dirty, saving, { onNavigate: () => { formOpen.value = false; } });
 const editorTabs = useFormTabs(formOpen, {"watering_alert_days": "conditions", "description": "notes"});
@@ -115,7 +138,7 @@ async function closeLocation() { if (await closeForm()) void locationRoute.close
 async function leave() { if (await closeForm()) emit('close'); }
 
 function key(value: string): string {
-  return /^(auth|locations)\.(errors|validation)\.[A-Za-z]+$/.test(value) && te(value) ? value : 'auth.errors.requestFailed';
+  return /^(auth|locations|assets)\.(errors|validation)\.[A-Za-z]+$/.test(value) && te(value) ? value : 'auth.errors.requestFailed';
 }
 function showError(cause: unknown) {
   if (!alive) return;
@@ -126,7 +149,7 @@ function showError(cause: unknown) {
       if (cause.code === 'locations.errors.codeTaken') { validation.set('code', cause.code); void validation.focus(); }
       if (cause.code === 'locations.errors.nameTaken') { validation.set('name', cause.code); void validation.focus(); }
     }
-    if (cause.status === 422) error.value = 'auth.errors.validationFailed';
+    if (cause.status === 422 && cause.code !== 'assets.errors.deviceUnavailable') error.value = 'auth.errors.validationFailed';
     if (cause.status === 401 || cause.status === 403) {
       records.value = []; formOpen.value = false; selectedLocation.value = null; deleting.value = null;
       emit('accessLost', cause);
@@ -195,6 +218,7 @@ async function loadContext(target = 1) {
 async function open(entry: LocationNode | null = null) {
   if (!await unsaved.confirmDiscard()) return;
   editing.value = entry;
+  deviceChanges.value = [];
   form.name = entry?.name ?? '';
   form.code = entry?.code ?? '';
   form.description = entry?.description ?? '';
@@ -213,10 +237,11 @@ async function save() {
   if (Object.keys(fields.value).length) { error.value = 'auth.errors.validationFailed'; void validation.focus(); return; }
   saving.value = true;
   try {
-    const input = { name: form.name, ...(formKind.value !== 'site' && (editing.value || form.code.trim()) ? { code: form.code.trim() } : {}), description: form.description.trim() || null, watering_alert_days: form.wateringDays === '' ? null : form.wateringDays };
+    const input = { ...(deviceChanges.value.length ? { device_changes: deviceChanges.value } : {}), name: form.name, ...(formKind.value !== 'site' && (editing.value || form.code.trim()) ? { code: form.code.trim() } : {}), description: form.description.trim() || null, watering_alert_days: form.wateringDays === '' ? null : form.wateringDays };
     const result = editing.value ? await locationsApi.update(photoPath(editing.value), editing.value.id, input) : await locationsApi.create(path.value, input);
     if (!alive) return;
     applyRecord(result);
+    if (deviceChanges.value.length) hardwareRevision.value++;
     formOpen.value = false;
     success.value = editing.value ? 'locations.updated' : 'locations.created';
     await load(editing.value ? page.value : 1);
@@ -227,7 +252,7 @@ function photoPath(entry: LocationNode): string {
  return entry.kind === 'site' ? 'sites' : entry.kind === 'room' ? `sites/${encodeURIComponent(site.value!.id)}/rooms` : path.value;
 }
 function applyRecord(record: LocationNode) {
- records.value = records.value.map(entry => entry.id === record.id ? record : entry);
+ records.value = records.value.map(entry => entry.id === record.id ? { ...entry, ...record } : entry);
  if (site.value?.id === record.id) site.value = record;
  if (room.value?.id === record.id) room.value = record;
  if (selectedLocation.value?.id === record.id) selectedLocation.value = record;
@@ -293,34 +318,77 @@ const selectionHeader = ref<HTMLElement | null>(null);
         <Tag round size="small" type="default"><template #icon><AppIcon :name="locationIcons[selectedLocation.kind]" /></template>{{ t(`locations.singular.${selectedLocation.kind}`) }}</Tag>
         <Tag v-if="selectedLocation.code" round size="small" type="default" :aria-label="`${t('locations.code')} : ${selectedLocation.code}`"><template #icon><AppIcon name="hash" /></template><code :title="selectedLocation.code">{{ selectedLocation.code }}</code></Tag>
         <Tag v-if="parentLocation" round size="small" type="default" :title="`${t(`locations.singular.${parentLocation.kind}`)} : ${parentLocation.name}`"><template #icon><AppIcon :name="locationIcons[parentLocation.kind]" /></template>{{ parentLocation.name }}</Tag>
-       </div><div class="location-zone-setting"><AppIcon name="water" /><div><small>{{ t('collection.wateringDelay') }}</small><strong>{{ selectedLocation.wateringAlertDays == null ? t('collection.inherited') : t('collection.days', { count: selectedLocation.wateringAlertDays }) }}</strong></div></div><RichNotes v-if="selectedLocation.description" :value="selectedLocation.description" /><p v-else class="location-muted">{{ t('locations.noNotes') }}</p></div></div>
+       </div><div class="location-zone-setting"><AppIcon name="water" /><div><small>{{ t('collection.wateringDelay') }}</small><strong>{{ wateringDelay(selectedLocation.wateringAlertDays) }}</strong></div></div><RichNotes v-if="selectedLocation.description" :value="selectedLocation.description" /><p v-else class="location-muted">{{ t('locations.noNotes') }}</p></div></div>
+       <SiteArchive v-if="selectedLocation.kind === 'site' && canManage && selectedLocation.canManage !== false" :key="selectedLocation.id" :site="selectedLocation.id" />
+       <LocationHardware :key="selectedLocation.id + hardwareRevision" :location="selectedLocation" readonly @access-lost="showError" />
        <LocationPlants :key="`${selectedLocation.kind}:${selectedLocation.id}`" :location="selectedLocation" @access-lost="showError" /></DetailDialog>
-      <FormDialog :icon="locationIcons[formKind]" v-if="formOpen && canManage" :visible="true" :title="t(`locations.${editing ? 'editTitle' : 'createTitle'}.${formKind}`)" :close-label="t('locations.cancel')" :busy="saving" :error="error ? t(error) : ''" @update:visible="!$event && closeForm()"><form :id="`${dialogId}-0`" @submit.prevent="save" class="dialog-form location-form" novalidate><AppTabs v-model:value="editorTab" :aria-label="t('actions.edit')"><NTabPane name="general" display-directive="show"><template #tab><AppIcon name="edit" />{{ t('editorTabs.general') }}</template><div class="dialog-form"><div class="field"><label for="location-name">{{ t('locations.name') }}</label><InputText placeholder="" v-bind="validation.attrs('name')" v-model:value="form.name" maxlength="120" :status="!!fields.name ? 'error' : undefined" :disabled="saving" :input-props="{ 'id': 'location-name' }"></InputText><small v-if="fields.name" id="location-name-error" role="alert" class="field-error">{{ t(fields.name) }}</small></div>
+      <FormDialog :icon="locationIcons[formKind]" v-if="formOpen && canManage" :visible="true" :title="t(`locations.${editing ? 'editTitle' : 'createTitle'}.${formKind}`)" :close-label="t('locations.cancel')" :busy="saving" :error="error ? t(error) : ''" @update:visible="!$event && closeForm()"><form :id="`${dialogId}-0`" @submit.prevent="save" class="dialog-form location-form" novalidate><AppTabs v-model:value="editorTab" class="location-editor-tabs" :aria-label="t('actions.edit')"><NTabPane name="general" display-directive="show"><template #tab><AppIcon name="edit" />{{ t('editorTabs.general') }}</template><div class="dialog-form"><div class="field"><label for="location-name">{{ t('locations.name') }}</label><InputText placeholder="" v-bind="validation.attrs('name')" v-model:value="form.name" maxlength="120" :status="!!fields.name ? 'error' : undefined" :disabled="saving" :input-props="{ 'id': 'location-name' }"></InputText><small v-if="fields.name" id="location-name-error" role="alert" class="field-error">{{ t(fields.name) }}</small></div>
 
         <div v-if="formKind !== 'site'" class="field"><label for="location-code">{{ t('locations.code') }}</label><InputText placeholder="" v-bind="validation.attrs('code')" v-model:value="form.code" maxlength="32" :status="!!fields.code ? 'error' : undefined" :disabled="saving" :input-props="{ 'id': 'location-code' }"></InputText><small>{{ t('locations.codeHelp') }}</small><small v-if="fields.code" id="location-code-error" role="alert" class="field-error">{{ t(fields.code) }}</small></div>
         </div></NTabPane><NTabPane name="conditions" display-directive="show"><template #tab><AppIcon name="settings" />{{ t('editorTabs.conditions') }}</template><div class="dialog-form"><div class="field"><label for="location-watering-days">{{ t('locations.wateringDays') }}</label><input id="location-watering-days" v-bind="validation.attrs('watering_alert_days')" v-model.number="form.wateringDays" type="number" min="1" max="3650" step="1" :disabled="saving" :aria-invalid="!!fields.watering_alert_days" :aria-describedby="fields.watering_alert_days ? 'location-watering-help location-watering-days-error' : 'location-watering-help'" /><small id="location-watering-help">{{ t('locations.wateringDaysHelp') }}</small><small v-if="fields.watering_alert_days" id="location-watering-days-error" role="alert" class="field-error">{{ t(fields.watering_alert_days) }}</small></div>
-        </div></NTabPane><NTabPane name="notes" display-directive="show"><template #tab><AppIcon name="file" />{{ t('editorTabs.notes') }}</template><div class="dialog-form"><div class="field dialog-wide"><label for="location-description">{{ t('locations.notes') }}</label><NotesEditor id="location-description" v-model="form.description" :label="t('locations.notes')" :disabled="saving" :invalid="!!fields.description" :described-by="fields.description ? 'location-description-error' : undefined" /><small v-if="fields.description" id="location-description-error" role="alert" class="field-error">{{ t(fields.description) }}</small></div></div></NTabPane></AppTabs></form>
+        </div></NTabPane><NTabPane v-if="canManageHardware" name="hardware" display-directive="show">
+ <template #tab><AppIcon name="device" />{{ t('assets.title') }}</template>
+ <div class="dialog-form">
+  <LocationHardware v-model="deviceChanges" :location="editing" :disabled="saving" @access-lost="showError" />
+ </div>
+</NTabPane><NTabPane name="notes" display-directive="show"><template #tab><AppIcon name="file" />{{ t('editorTabs.notes') }}</template><div class="dialog-form"><div class="field dialog-wide"><label for="location-description">{{ t('locations.notes') }}</label><NotesEditor id="location-description" v-model="form.description" :label="t('locations.notes')" :disabled="saving" :invalid="!!fields.description" :described-by="fields.description ? 'location-description-error' : undefined" /><small v-if="fields.description" id="location-description-error" role="alert" class="field-error">{{ t(fields.description) }}</small></div></div></NTabPane></AppTabs></form>
 <template #footer><div class="dialog-actions"><Button :aria-label="t('locations.cancel')" type="default" :disabled="saving" @click="closeForm"><template #icon><AppIcon name="close" /></template><span>{{ t('actions.cancel') }}</span></Button><Button :form="`${dialogId}-0`" attr-type="submit" :aria-label="editing ? t('locations.save') : t('actions.create')" :loading="saving" type="primary"><template #icon><AppIcon name="save" /></template><span>{{ t(editing ? 'actions.save' : 'actions.create') }}</span></Button></div></template></FormDialog>
 
       <div class="location-list-heading"><h3><AppIcon :name="locationIcons[kind]" />{{ t(`locations.level.${kind}`) }}</h3><span>{{ t(`locations.levelHelp.${kind}`) }}</span></div>
       <div :aria-busy="loading" class="location-results"><p v-if="loading" role="status">{{ t('locations.loading') }}</p>
-        <div v-else-if="!records.length" class="resource-empty"><AppIcon name="location" /><span>{{ t(`locations.empty.${kind}`) }}</span></div>
+        <div v-else-if="!records.length" class="resource-empty"><AppIcon :name="locationIcons[kind]" /><span>{{ t(`locations.empty.${kind}`) }}</span></div>
         <CollectionTable :selection-target="selectionHeader" :preference-key="`locations:${kind}`" :key="kind" grid-class="resource-grid location-grid" v-if="records.length" :rows="records" :can-select="row => canManage && row.canManage !== false" :row-name="row => row.name" :remove="row => locationsApi.remove(photoPath(row), row.id)" :loading="loading || saving" @removed="load(page)" @access-lost="showError" :columns="[{ key: 'name', label: t('collection.name') }, { key: 'children', label: t('collection.contents') }, { key: 'watering', label: t('collection.wateringDelay') }, { key: 'actions', label: t('collection.actions') }]">
-<template #cards="{ selectionFor }"><ResourceCard :selection="selectionFor(entry)" v-for="entry in records" :key="entry.id" :icon="locationIcons[kind]" :eyebrow="t(`locations.singular.${kind}`)"><template #title><button v-if="kind !== 'zone'" type="button" class="location-name" :disabled="saving" :aria-label="t('locations.open', { name: entry.name })" @click="navigate(kind === 'site' ? 'rooms' : 'zones', entry)"><span class="location-name-content"><span>{{ entry.name }}</span><AppIcon name="arrow" /></span></button><button v-else type="button" class="location-name" :disabled="saving" :aria-label="t('locations.open', { name: entry.name })" @click="locationRoute.open(`${entry.kind}:${entry.id}`)"><span class="location-name-content"><span>{{ entry.name }}</span><AppIcon name="arrow" /></span></button></template>
-            <template v-if="entry.canSelect === false" #badge><Tag type="default">{{ t('collection.navigationOnly') }}</Tag></template>
-            <template v-if="entry.canSelect !== false" #media><button type="button" class="location-cover record-card-media-open" :aria-label="t('locations.detailsNamed', { name: entry.name })" :disabled="saving" @click="error = ''; locationRoute.open(`${entry.kind}:${entry.id}`)"><RecordCardMedia :src="entry.photoUrl ? photoThumbnailUrl(entry.photoUrl) : null" :alt="entry.name" :empty-label="t('recordDetails.noPhotos')" :error-label="t('recordDetails.photoUnavailable')"><span class="record-card-media-action"><AppIcon name="expand" /></span></RecordCardMedia></button></template>
+<template #cards="{ selectionFor }"><ResourceCard labels-below-title :selection="selectionFor(entry)" v-for="entry in records" :key="entry.id" :icon="locationIcons[kind]" :eyebrow="t(`locations.singular.${kind}`)">
+            <template #title>
+             <button type="button" class="location-name" :disabled="saving" :aria-label="t('locations.open', { name: entry.name })"
+              @click="kind === 'zone' ? locationRoute.open(`${entry.kind}:${entry.id}`) : navigate(kind === 'site' ? 'rooms' : 'zones', entry)">
+              <RecordCardTitle :name="entry.name" :record-id="entry.id" :code="entry.code" />
+             </button>
+            </template>
+            <template v-if="entry.canSelect === false" #badge><span class="record-badge">{{ t('collection.navigationOnly') }}</span></template>
+            <template v-if="entry.canSelect !== false" #media>
+              <button type="button" class="location-cover record-card-media-open" :aria-label="t('locations.detailsNamed', { name: entry.name })"
+                :disabled="saving" @click="error = ''; locationRoute.open(`${entry.kind}:${entry.id}`)">
+                <RecordCardMedia :src="entry.photoUrl ? photoThumbnailUrl(entry.photoUrl) : null" :alt="entry.name"
+                  :empty-label="t('recordDetails.noPhotos')" :error-label="t('recordDetails.photoUnavailable')" />
+              </button>
+            </template>
             <LocationTrail v-if="site" class="resource-path" :location="{ type: room ? 'room' : 'site', id: room?.id ?? site.id, site, room, zone: null }" />
-            <dl class="resource-facts"><div v-if="entry.code"><dt>{{ t('locations.code') }}</dt><dd>{{ entry.code }}</dd></div>
-              <div v-if="kind !== 'zone'"><dt><AppIcon :name="locationIcons[kind === 'site' ? 'room' : 'zone']" />{{ t(kind === 'site' ? 'locations.level.room' : 'locations.level.zone') }}</dt><dd>{{ entry.childrenCount }}</dd></div>
-              <div v-if="entry.canSelect !== false" :class="{ 'resource-wide': kind === 'zone' }"><dt><AppIcon name="water" />{{ t('collection.wateringDelay') }}</dt><dd>{{ entry.wateringAlertDays == null ? t('collection.inherited') : t('collection.days', { count: entry.wateringAlertDays }) }}</dd></div></dl>
-            <RichNotes v-if="entry.description" class="resource-note" :value="entry.description" />
+            <dl v-if="kind !== 'zone' || entry.canSelect !== false" class="location-facts">
+              <div v-for="count in locationCounts(entry)" :key="count.icon" class="location-count">
+                <dt><AppIcon :name="count.icon" />{{ count.label }}</dt>
+                <dd>{{ count.value }}</dd>
+              </div>
+              <div v-if="entry.canSelect !== false" class="location-delay">
+                <dt><AppIcon name="water" />{{ t('collection.wateringDelay') }}</dt>
+                <dd>{{ wateringDelay(entry.wateringAlertDays) }}</dd>
+              </div>
+            </dl>
+            <RichNotes v-if="entry.description" class="location-note" :value="entry.description" />
             <template #management><ListActionButton icon="edit" v-if="canManage && entry.canManage !== false" :label="t('locations.editNamed', { name: entry.name })" :disabled="saving" @click="open(entry)" /><ListActionButton icon="trash" v-if="canManage && entry.canManage !== false" :label="t('locations.deleteNamed', { name: entry.name })" :disabled="saving" @click="error = ''; deleting = entry" /></template></ResourceCard></template><template #name="{ row: entry }"><div class="collection-table-name"><CollectionIdentity :name="entry.name" :photo-url="entry.photoUrl" image :label="t('locations.open', { name: entry.name })" :disabled="saving" @open="kind === 'zone' ? locationRoute.open(`${entry.kind}:${entry.id}`) : navigate(kind === 'site' ? 'rooms' : 'zones', entry)" /><span v-if="entry.code" class="card-reference">{{ entry.code }}</span><div v-if="entry.canSelect === false" class="collection-table-tags"><Tag type="default">{{ t('collection.navigationOnly') }}</Tag></div></div></template>
-<template #children="{ row: entry }">{{ kind === 'zone' ? '—' : `${entry.childrenCount} ${t(kind === 'site' ? 'locations.level.room' : 'locations.level.zone')}` }}</template>
-<template #watering="{ row: entry }">{{ entry.wateringAlertDays == null ? t('collection.inherited') : t('collection.days', { count: entry.wateringAlertDays }) }}</template>
-<template #actions="{ row: entry }"><div class="collection-table-actions"><ListActionButton icon="eye" :label="t(kind === 'site' ? 'locations.viewRoomsNamed' : kind === 'room' ? 'locations.viewZonesNamed' : 'locations.open', { name: entry.name })" :disabled="saving" @click="kind === 'zone' ? locationRoute.open(`${entry.kind}:${entry.id}`) : navigate(kind === 'site' ? 'rooms' : 'zones', entry)" /><ListActionButton v-if="entry.canSelect !== false && kind !== 'zone'" icon="image" :label="t('locations.detailsNamed', { name: entry.name })" :disabled="saving" @click="error = ''; locationRoute.open(`${entry.kind}:${entry.id}`)" /><ListActionButton icon="edit" v-if="canManage && entry.canManage !== false" :label="t('locations.editNamed', { name: entry.name })" :disabled="saving" @click="open(entry)" /><ListActionButton icon="trash" v-if="canManage && entry.canManage !== false" :label="t('locations.deleteNamed', { name: entry.name })" :disabled="saving" @click="error = ''; deleting = entry" /></div></template></CollectionTable></div>
+<template #children="{ row: entry }">
+  <dl class="location-table-counts">
+    <div v-for="count in locationCounts(entry)" :key="count.icon"><dt><AppIcon :name="count.icon" />{{ count.label }}</dt><dd>{{ count.value }}</dd></div>
+  </dl>
+</template>
+<template #watering="{ row: entry }">{{ wateringDelay(entry.wateringAlertDays) }}</template>
+<template #actions="{ row: entry }">
+  <div class="collection-table-actions">
+    <ListActionButton :icon="kind === 'site' ? locationIcons.room : kind === 'room' ? locationIcons.zone : 'eye'" :label="t(kind === 'site' ? 'locations.viewRoomsNamed' : kind === 'room' ? 'locations.viewZonesNamed' : 'locations.open', { name: entry.name })"
+      :short-label="t(kind === 'site' ? 'locations.level.room' : kind === 'room' ? 'locations.level.zone' : 'collection.details')"
+      :disabled="saving" @click="kind === 'zone' ? locationRoute.open(`${entry.kind}:${entry.id}`) : navigate(kind === 'site' ? 'rooms' : 'zones', entry)" />
+    <ListActionButton v-if="entry.canSelect !== false && kind !== 'zone'" icon="eye" :label="t('locations.detailsNamed', { name: entry.name })"
+      :short-label="t('collection.details')" :disabled="saving" @click="error = ''; locationRoute.open(`${entry.kind}:${entry.id}`)" />
+    <ListActionButton v-if="canManage && entry.canManage !== false" icon="edit" :label="t('locations.editNamed', { name: entry.name })"
+      :short-label="t('locations.edit')" :disabled="saving" @click="open(entry)" />
+    <ListActionButton v-if="canManage && entry.canManage !== false" icon="trash" :label="t('locations.deleteNamed', { name: entry.name })"
+      :short-label="t('actions.delete')" :disabled="saving" @click="error = ''; deleting = entry" />
+  </div>
+</template></CollectionTable></div>
       <CollectionPagination v-model:page-size="pageSize" :page="page" :last-page="lastPage" :total="total" :disabled="saving || loading" :label="t('locations.pagination')" :previous-label="t('locations.previous')" :next-label="t('locations.next')" @page="collectionQuery.go($event)" /></template></Card></template>
 
 <style scoped>
+.location-editor-tabs { width: 100%; min-width: 0; }
 .locations-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .location-breadcrumbs { margin: var(--space-1-5) 0 var(--ui-content-gap); }
 .location-breadcrumbs svg { width: .9rem; height: .9rem; flex-shrink: 0; }
@@ -330,6 +398,19 @@ const selectionHeader = ref<HTMLElement | null>(null);
 .location-list-heading > span { color: var(--theme-muted); font-size: .72rem; }
 .location-zone-details { min-width: 0; display: grid; gap: var(--ui-grid-gap); }.location-zone-details .resource-path { margin: 0; }
 .location-zone-setting { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); background: var(--theme-subtle); border-radius: .65rem; }.location-zone-setting > svg { width: 1.2rem; height: 1.2rem; color: var(--theme-accent); }.location-zone-setting div { display: grid; gap: var(--space-1); }.location-zone-setting small { color: var(--theme-muted); }.location-zone-setting strong { font-size: .85rem; }
+.location-facts, .location-table-counts { display: grid; gap: var(--space-2); margin: 0; font-size: .75rem; line-height: 1.4; }
+.location-facts { display: flex; flex-wrap: wrap; column-gap: 0; padding: var(--space-2) var(--space-1); background: var(--theme-subtle); border-radius: .65rem; }
+.location-count { flex: 1 0 max-content; padding-inline: var(--space-1); display: grid; justify-items: center; gap: var(--space-1); }
+.location-count dt { white-space: nowrap; }
+.location-count + .location-count { border-inline-start: 1px solid var(--theme-border); }
+:is(.location-facts, .location-table-counts) dt { display: flex; align-items: center; gap: var(--space-1); color: var(--theme-muted); }
+:is(.location-facts, .location-table-counts) svg { width: .9rem; height: .9rem; flex-shrink: 0; }
+:is(.location-facts, .location-table-counts) dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.location-count dd { font-size: 1rem; line-height: 1.2; }
+.location-table-counts > div, .location-delay, .location-count:first-child:has(+ .location-delay) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.location-delay { flex-basis: 100%; flex-wrap: wrap; margin-inline: var(--space-1); }
+.location-count + .location-delay { border-top: 1px solid var(--theme-border); padding-top: var(--space-2); }
+.location-note { font-size: .76rem; line-height: 1.55; }
 .location-cover:disabled { cursor: default; opacity: .65; }
 .location-detail-overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ui-grid-gap); align-items: start; }
 @media (max-width: 600px) { .location-detail-overview { grid-template-columns: minmax(0, 1fr); } }
@@ -340,7 +421,4 @@ const selectionHeader = ref<HTMLElement | null>(null);
 .location-detail-tags :deep(.n-tag.n-tag--round .n-tag__icon) { flex: 0 0 auto; margin: 0; }
 .location-detail-tags :deep(.n-tag__icon svg) { display: block; width: .85rem; height: .85rem; }
 .location-detail-tags code { min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: inherit; font-weight: 600; overflow-wrap: anywhere; }
-.location-name-content { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); min-width: 0; }
-.location-name-content > span { min-width: 0; overflow-wrap: anywhere; }
-.location-name-content > svg { width: 1rem; height: 1rem; color: var(--theme-muted); flex-shrink: 0; }
 </style>

@@ -24,6 +24,17 @@ class AssetPolicy
         return $user->hasOperationalPermission(DelegatedPermission::Assets);
     }
 
+    public function delete(User $user, Asset $asset): bool
+    {
+        return $this->deleteAny($user);
+    }
+
+    public function deleteAny(User $user): bool
+    {
+        return $this->create($user) && $user->hasOperationalPermission(DelegatedPermission::Sensors)
+            && ! app(LocationAccess::class)->restricted($user);
+    }
+
     public function update(User $user, Asset $asset): bool
     {
         return $this->create($user) && app(LocationAccess::class)->record($user, $asset);

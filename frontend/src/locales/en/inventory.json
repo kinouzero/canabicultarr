@@ -42,7 +42,8 @@
   "totalStock": "Total stock",
   "lowStock": "Low stock",
   "record": "Record a movement",
-  "refresh": "Refresh details",
+  "recordNamed": "Stock movement for {name}",
+  "dosePerLiter": "Dose per liter",
   "kind": "Operation",
   "kinds": {
     "receipt": "Receipt",
@@ -58,7 +59,7 @@
   "chooseSource": "Choose source location",
   "chooseDestination": "Choose destination location",
   "noLocation": "No location selected",
-  "reason": "Reason / reference",
+  "reason": "Reason or reference (optional)",
   "saveMovement": "Save movement",
   "retry": "Retry the same operation",
   "movementSaved": "Movement recorded.",

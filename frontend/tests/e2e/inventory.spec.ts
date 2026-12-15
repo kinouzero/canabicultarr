@@ -50,7 +50,7 @@ test('inventory balances, exact transfers, counts, retry protection, and member 
   await expect(page.getByText('Article enregistré.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stocks et historique de Test Cable', exact: true }).click();
   const details = page.getByRole('dialog', { name: 'Test Cable', exact: true });
-  await expect(details.locator('.stock-total').filter({ hasText: 'Stock total: 0,000 m' })).toBeVisible();
+  await expect(details.locator('.stock-total strong')).toHaveText('0,000 m');
   const choose = async (side: 'source' | 'destination', location: string) => {
     await selectOptionByText(page, `#inventory-${side}`, location);
   };
@@ -60,7 +60,7 @@ test('inventory balances, exact transfers, counts, retry protection, and member 
   await choose('destination', 'Inventory Warehouse');
   await expect(page.locator('#movement-quantity')).toHaveValue('10.125');
   await page.getByRole('button', { name: 'Valider le mouvement', exact: true }).click();
-  await expect(details.locator('.stock-total').filter({ hasText: 'Stock total: 10,125 m' })).toBeVisible();
+  await expect(details.locator('.stock-total strong')).toHaveText('10,125 m');
   const storedItem = (await (await page.request.get('/api/v1/inventory/items?search=CABLE-TEST')).json()).data[0];
   const csrf = (await page.context().cookies()).find(cookie => cookie.name === 'XSRF-TOKEN')!;
   const firstMovement = (await (await page.request.get(`/api/v1/inventory/items/${storedItem.id}/movements`)).json()).data[0];
@@ -70,8 +70,8 @@ test('inventory balances, exact transfers, counts, retry protection, and member 
   await (await revealTabbedControl(page.locator('#movement-reason'))).fill('Transfer to workshop');
   await choose('source', 'Inventory Warehouse'); await choose('destination', 'Inventory Workshop');
   await page.getByRole('button', { name: 'Valider le mouvement', exact: true }).click();
-  await expect(details.locator('.balances')).toContainText('7,124 m');
-  await expect(details.locator('.balances')).toContainText('3,001 m');
+  await expect(details.locator('.stock-balances')).toContainText('7,124 m');
+  await expect(details.locator('.stock-balances')).toContainText('3,001 m');
   // A receipt replay remains idempotent even after a later transfer.
   const replay = await page.request.post(`/api/v1/inventory/items/${storedItem.id}/movements`, { headers: { 'X-XSRF-TOKEN': decodeURIComponent(csrf.value) }, data: { kind: 'receipt', quantity: '10.125', reason: 'Initial <b>literal</b> receipt', version: 1, request_id: firstMovement.requestId, destination: { id: firstMovement.destination.id } } });
   expect(replay.status()).toBe(201); expect((await replay.json()).data.id).toBe(firstMovement.id);
@@ -84,7 +84,7 @@ test('inventory balances, exact transfers, counts, retry protection, and member 
   await expect(page.locator('#movement-quantity-error')).toHaveText('Le stock du lieu d’origine est insuffisant.');
   await (await revealTabbedControl(page.locator('#movement-quantity'))).fill('0.001');
   await page.getByRole('button', { name: 'Valider le mouvement', exact: true }).click();
-  await expect(details.locator('.stock-total').filter({ hasText: 'Stock total: 10,124 m' })).toBeVisible();
+  await expect(details.locator('.stock-total strong')).toHaveText('10,124 m');
   // Lose the first count response after it commits; the UI must retry its UUID.
   let dropResponse = true;
   await page.route(`**/api/v1/inventory/items/${storedItem.id}/movements`, async route => {
@@ -100,9 +100,9 @@ test('inventory balances, exact transfers, counts, retry protection, and member 
   await expect(page.getByRole('alert').last()).toContainText('Le résultat n’a pas pu être confirmé.');
   await expect(page.locator('#movement-quantity')).toBeDisabled();
   await page.getByRole('button', { name: 'Réessayer la même opération', exact: true }).click();
-  await expect(details.locator('.stock-total').filter({ hasText: 'Stock total: 4,000 m' })).toBeVisible();
-  await expect(details.locator('.history > li')).toHaveCount(4);
-  await details.locator('.history summary').first().click();
+  await expect(details.locator('.stock-total strong')).toHaveText('4,000 m');
+  await expect(details.locator('.stock-history > li')).toHaveCount(4);
+  await details.locator('.stock-history summary').first().click();
   await expect(details.getByText('Physical stock verification', { exact: true })).toBeVisible();
   // A metadata change invalidates the opened movement version.
   await page.getByRole('button', { name: 'Enregistrer un mouvement', exact: true }).click();
@@ -135,7 +135,7 @@ test('inventory balances, exact transfers, counts, retry protection, and member 
     await expect(member.getByRole('button', { name: 'Add item', exact: true })).toHaveCount(0);
     await member.getByRole('button', { name: 'Stock and history for Test Cable', exact: true }).click();
     await expect(member.getByRole('button', { name: 'Record a movement', exact: true })).toHaveCount(0);
-    await expect(member.locator('.history > li')).toHaveCount(4);
+    await expect(member.locator('.stock-history > li')).toHaveCount(4);
     await member.request.get('/api/v1/auth/csrf'); const memberCsrf = (await memberContext.cookies()).find(cookie => cookie.name === 'XSRF-TOKEN')!;
     expect((await member.request.patch(`/api/v1/inventory/items/${storedItem.id}`, { headers: { 'X-XSRF-TOKEN': decodeURIComponent(memberCsrf.value) }, data: { version: 7, name: 'Denied' } })).status()).toBe(403);
   } finally { await memberContext.close(); }

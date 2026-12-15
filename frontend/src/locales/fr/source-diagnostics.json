@@ -6,6 +6,9 @@
   "refresh": "Actualiser le diagnostic",
   "loading": "Chargement du diagnostic des sources…",
   "summary": "Toutes les sources enregistrées",
+  "details": "Détails de la collecte",
+  "overview": "Répartition par intégration et par état",
+  "noIssues": "Aucune source à vérifier pour ces filtres.",
   "total": "Total des sources",
   "homeAssistant": "Home Assistant",
   "http": "HTTP",
@@ -14,7 +17,7 @@
   "summaryHelp": "Les compteurs couvrent tous vos lieux accessibles, quels que soient les filtres. Les relevés concernent les sources et capteurs activés, le matériel en service et les configurations HTTP/MQTT valides.",
   "freshnessHelp": "Un relevé est récent pendant au moins 120 secondes, ou deux fois l’intervalle attendu si ce délai est plus long. Sans intervalle, son ancienneté n’est pas évaluée. Cela ne confirme pas que l’appareil ou le service est en ligne.",
   "asOf": "Ancienneté évaluée à {date}",
-  "search": "Nom du capteur ou de l’appareil",
+  "search": "Capteur ou appareil",
   "kind": "Type de source",
   "state": "Configuration",
   "freshness": "Ancienneté du relevé",
@@ -52,6 +55,7 @@
     "source_unavailable": "Configuration du broker indisponible"
   },
   "freshnesses": {
+    "silent": "Canaux actifs sans relevé récent",
     "fresh": "Relevé récent",
     "stale": "Relevé ancien",
     "missing": "Aucun relevé",

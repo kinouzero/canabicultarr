@@ -15,6 +15,7 @@ import CollectionPagination from '../../components/CollectionPagination.vue';
 import ResetFilters from '../../components/ResetFilters.vue';
 import { useCollectionSort, sortOptions } from '../../lib/collection-sorting';
 import SortSelect from '../../components/SortSelect.vue';
+import AccessProfileComparison from '../../components/AccessProfileComparison.vue';
 import PermissionFields from '../../components/PermissionFields.vue';
 import ResourceCard from '../../components/ResourceCard.vue';
 import { NTag as Tag } from 'naive-ui';
@@ -42,6 +43,7 @@ defineProps<{ embedded?: boolean }>();
 const emit = defineEmits<{ close: []; accessLost: [cause: ApiError] }>();
 const { t, te, mergeLocaleMessage } = useI18n({ useScope: 'global' });
 mergeLocaleMessage('en', { accessProfiles: en }); mergeLocaleMessage('fr', { accessProfiles: fr });
+const comparing = ref(false);
 const rows = ref<AccessProfile[]>([]); const search = ref(''); const status = ref<'active' | 'archived' | 'all'>('active');
 const page = ref(1); const lastPage = ref(1); const total = ref(0); const loading = ref(false); const saving = ref(false); const open = ref(false);
 const editing = ref<AccessProfile | null>(null); const error = ref(''); const notice = ref('');
@@ -71,7 +73,7 @@ function failure(cause: unknown, editor = true) {
  if (!alive) return;
  error.value = key(cause instanceof ApiError ? cause.code : 'auth.errors.requestFailed');
  if (!(cause instanceof ApiError)) return;
- if (cause.status === 401 || cause.status === 403) { rows.value = []; resetEditor(); emit('accessLost', cause); return; }
+ if (cause.status === 401 || cause.status === 403) { rows.value = []; comparing.value = false; resetEditor(); emit('accessLost', cause); return; }
  if (!editor || !open.value) return;
  validation.capture(cause);
  const field = ({ 'accessProfiles.errors.nameTaken': 'name', 'accessProfiles.errors.assigned': 'is_archived' } as Record<string, string>)[cause.code];
@@ -140,7 +142,7 @@ const applyFilters = collectionQuery.apply;
 
 </script>
 <template><DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
- <Card class="profiles-card"><template #header><div class="card-heading-block"><div class="page-heading"><div class="profile-heading"><PageTitle icon="shield">{{ t('accessProfiles.title') }}</PageTitle></div><div class="page-actions"><Button v-if="!embedded" :aria-label="t('accessProfiles.back')" type="default" :disabled="busy" @click="leave" :title="t('accessProfiles.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button><ListActionButton icon="refresh" v-if="!open" :label="t('accessProfiles.reload')" severity="secondary" :disabled="busy || loading" @click="reload" /><CollectionViewToggle preference-key="access-profiles" :disabled="busy || loading" /><Button :aria-label="t('accessProfiles.add')" :disabled="busy || loading" @click="edit()" data-action-icon="plus" :title="t('accessProfiles.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></div></div><div class="card-subtitle">{{ t('accessProfiles.description') }}</div></div></template>
+ <Card class="profiles-card"><template #header><div class="card-heading-block"><div class="page-heading"><div class="profile-heading"><PageTitle icon="shield">{{ t('accessProfiles.title') }}</PageTitle></div><div class="page-actions"><Button v-if="!embedded" :aria-label="t('accessProfiles.back')" type="default" :disabled="busy" @click="leave" :title="t('accessProfiles.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button><ListActionButton icon="refresh" v-if="!open" :label="t('accessProfiles.reload')" severity="secondary" :disabled="busy || loading" @click="reload" /><Button :disabled="busy || loading || !rows.length" @click="comparing = true">{{ t('accessProfiles.compare') }}</Button><CollectionViewToggle preference-key="access-profiles" :disabled="busy || loading" /><Button :aria-label="t('accessProfiles.add')" :disabled="busy || loading" @click="edit()" data-action-icon="plus" :title="t('accessProfiles.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></div></div><div class="card-subtitle">{{ t('accessProfiles.description') }}</div></div></template>
 
   <template #default><slot name="navigation" />
    <Message v-if="error && !(open)" closable type="error" role="alert">{{ t(error) }}</Message>
@@ -150,6 +152,7 @@ const applyFilters = collectionQuery.apply;
      <SortSelect v-model="sort" :options="sortOptions.profiles" :disabled="busy" /></div>
     <div class="filter-secondary"><div class="field filter-field"><label for="profile-status">{{ t('accessProfiles.status') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="profile-status" v-model="status" :disabled="busy"><option value="active">{{ t('accessProfiles.active') }}</option><option value="archived">{{ t('accessProfiles.archived') }}</option><option value="all">{{ t('accessProfiles.all') }}</option></select></div></div>
     <ResetFilters :disabled="busy" @reset="search = ''; status = 'active'; sort = 'name_asc'" /></form>
+   <AccessProfileComparison v-if="comparing" :initial="rows" @close="comparing = false" @access-lost="failure($event, false)" />
    <FormDialog icon="shield" v-if="open" :visible="true" :title="t(editing ? 'accessProfiles.editTitle' : 'accessProfiles.createTitle')" :close-label="t('accessProfiles.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && closeForm()"><template #feedback><div v-if="fields.version" id="profile-version" tabindex="-1" v-bind="validation.attrs('version')"><small id="profile-version-error" class="field-error" role="alert">{{ t(fields.version) }}</small></div><Button v-if="conflict" :aria-label="t('accessProfiles.reload')" type="default" :disabled="busy" @click="reload"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button></template>
 <form :id="`${dialogId}-0`" class="dialog-form profile-form" @submit.prevent="save" novalidate><AppTabs v-model:value="editorTab" :aria-label="t('actions.edit')"><NTabPane name="general" display-directive="show"><template #tab><AppIcon name="edit" />{{ t('editorTabs.general') }}</template><div class="dialog-form"><Message closable type="info" role="status">{{ t('accessProfiles.effects') }}</Message>
     <div class="field"><label for="profile-name">{{ t('accessProfiles.name') }}</label><InputText placeholder="" v-bind="validation.attrs('name')" v-model:value="form.name" maxlength="120" :disabled="busy" :status="!!fields.name ? 'error' : undefined" :input-props="{ 'id': 'profile-name' }"></InputText><small v-if="fields.name" id="profile-name-error" role="alert" class="field-error">{{ t(fields.name) }}</small></div>

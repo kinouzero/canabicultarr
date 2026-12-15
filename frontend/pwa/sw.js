@@ -1,3 +1,4 @@
+// Application build: __APP_BUILD__
 /* Only the build-generated public fallback may enter this worker's cache. */
 const CACHE_PREFIX = 'canabicultarr-public-offline-';
 const CACHE_NAME = CACHE_PREFIX + '__OFFLINE_VERSION__';
@@ -41,7 +42,7 @@ self.addEventListener('fetch', event => {
       return new Response(fallback.body, { status: 503, headers: {
         'Content-Type': 'text/html; charset=UTF-8',
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+        'Content-Security-Policy': "default-src 'none'; script-src '__OFFLINE_SCRIPT_HASH__'; style-src 'unsafe-inline'; img-src blob:; base-uri 'none'; form-action 'none'",
         'Referrer-Policy': 'no-referrer',
       } });
     }
@@ -50,6 +51,7 @@ self.addEventListener('fetch', event => {
 
 const PUSH_MESSAGES = __PUSH_MESSAGES__;
 self.addEventListener('message', event => {
+  if (event.data?.type === 'canabicultarr.apply-update') event.waitUntil(self.skipWaiting());
   if (event.data?.type === 'canabicultarr.push-capabilities' && event.ports?.[0]) event.ports[0].postMessage({ pushVersion: 1 });
 });
 self.addEventListener('push', event => {

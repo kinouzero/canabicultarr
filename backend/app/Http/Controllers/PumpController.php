@@ -43,10 +43,17 @@ class PumpController extends Controller
         return ['data' => $pumps->stop($activation, $request->user())];
     }
 
+    public function stopDirect(Request $request, Asset $asset, PumpControl $pumps)
+    {
+        $pumps->stopDirect($request->user(), $asset);
+
+        return ['data' => ['stopped' => true]];
+    }
+
     public function activate(Request $request, Asset $asset, PumpControl $pumps)
     {
-        $data = $request->validate(['plant_id' => ['required', 'uuid'], 'request_id' => ['required', 'uuid']]);
+        $data = $request->validate(['plant_id' => ['nullable', 'uuid'], 'request_id' => ['required', 'uuid']]);
 
-        return ['data' => $pumps->activate($request->user(), $asset, strtolower($data['plant_id']), strtolower($data['request_id']))];
+        return ['data' => $pumps->activate($request->user(), $asset, isset($data['plant_id']) ? strtolower($data['plant_id']) : null, strtolower($data['request_id']))];
     }
 }

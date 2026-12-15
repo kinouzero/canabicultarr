@@ -67,7 +67,6 @@
  padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
 #workspace-content.workspace-pages .instance-settings .lifecycle-settings.n-card > .n-card-content { padding: 0; }
-#workspace-content .instance-settings .lifecycle-settings .cycle-defaults { padding: 0; border: 0; border-radius: 0; }
 
 /* Keep every settings editor aligned without nesting additional surfaces. */
 .instance-settings .general-settings-form,.instance-settings .theme-settings-form { max-width: 76rem; }

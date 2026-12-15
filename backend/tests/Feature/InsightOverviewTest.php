@@ -144,6 +144,7 @@ class InsightOverviewTest extends TestCase
         $hidden = Site::create(['name' => 'Hidden culture']);
         $active = $this->plant($admin, $site, 'growth', '2026-11-09T11:00:00Z');
         $this->plant($admin, $site, 'planned');
+        $this->plant($admin, $site, 'maturation')->forceFill(['harvest_weight_grams' => '5.25'])->save();
         $archived = $this->plant($admin, $site, 'archived');
         $archived->forceFill(['harvest_weight_grams' => '12.50'])->save();
         $this->plant($admin, $hidden, 'growth');
@@ -151,10 +152,63 @@ class InsightOverviewTest extends TestCase
             PlantEvent::create(['plant_id' => $active->id, 'plant_version' => 10 + $index, 'kind' => 'maintained', 'to_phase' => 'growth', 'snapshot' => ['location' => $active->locationDetails()], 'fields' => [], 'occurred_at' => $date, 'recorded_at' => now()]);
         }
         $reader = User::factory()->create(['location_access' => [['type' => 'site', 'id' => $site->id]]]);
-        $result = $this->actingAs($reader)->getJson('/api/v1/culture/overview')->assertOk()->assertJsonPath('data.plants.total', 3)->assertJsonPath('data.plants.active', 1)->assertJsonPath('data.plants.planned', 1)->assertJsonPath('data.plants.archived', 1)->assertJsonPath('data.plants.due', 1)->assertJsonPath('data.plants.wateringDue', 1)->assertJsonPath('data.plants.lifecycleDue', 1)->assertJsonPath('data.plants.harvestWeightGrams', '12.50')->assertJsonCount(7, 'data.activity')->assertJsonPath('data.activity.6.maintenance', 1)->assertJsonCount(1, 'data.upcoming')->assertJsonPath('data.locations.0.active', 1);
+        $result = $this->actingAs($reader)->getJson('/api/v1/culture/overview')->assertOk()->assertJsonPath('data.plants.total', 4)->assertJsonPath('data.plants.active', 1)->assertJsonPath('data.plants.planned', 1)->assertJsonPath('data.plants.archived', 1)->assertJsonPath('data.plants.due', 1)->assertJsonPath('data.plants.wateringDue', 1)->assertJsonPath('data.plants.lifecycleDue', 1)->assertJsonPath('data.plants.harvestWeightGrams', '17.75')->assertJsonPath('data.plants.byPhase.maturation', 1)->assertJsonPath('data.strains.0.active', 1)->assertJsonCount(7, 'data.activity')->assertJsonPath('data.activity.6.maintenance', 1)->assertJsonCount(1, 'data.upcoming')->assertJsonPath('data.locations.0.active', 1);
         $this->assertStringNotContainsString('Hidden culture', $result->getContent());
         $this->getJson('/api/v1/culture/overview?days=30')->assertOk()->assertJsonCount(30, 'data.activity');
         $this->getJson('/api/v1/culture/overview?site_id='.$hidden->id)->assertNotFound();
+    }
+
+    public function test_activity_and_planning_use_instance_midnights_on_short_and_long_days(): void
+    {
+        config(['app.display_timezone' => 'Europe/Paris']);
+        $admin = User::factory()->create(['permission_role_ids' => [AccessProfileSeeder::defaultProfile('administrator')->id]]);
+        $plant = $this->plant($admin, Site::create(['name' => 'Calendar']), 'growth');
+        $version = 10;
+        foreach ([
+            ['2026-03-29', '2026-03-28T23:00:00Z', '2026-03-29T22:00:00Z'],
+            ['2026-10-25', '2026-10-24T22:00:00Z', '2026-10-25T23:00:00Z'],
+        ] as [$day, $start, $end]) {
+            $first = CarbonImmutable::parse($start);
+            $after = CarbonImmutable::parse($end);
+            $this->travelTo($after->addMinute());
+            foreach ([$first->subSecond(), $first, $after->subSecond(), $after] as $at) {
+                $plant->events()->create(['plant_version' => $version++, 'kind' => 'maintained', 'to_phase' => 'growth',
+                    'snapshot' => [], 'fields' => [], 'occurred_at' => $at, 'recorded_at' => now()]);
+            }
+            $this->actingAs($admin)->getJson('/api/v1/culture/overview')->assertOk()
+                ->assertJsonPath('data.activity.4.maintenance', 1)
+                ->assertJsonPath('data.activity.5.day', $day)->assertJsonPath('data.activity.5.maintenance', 2)
+                ->assertJsonPath('data.activity.6.maintenance', 1);
+            $this->getJson("/api/v1/culture/planning?from=$day&range_days=1&timezone=America%2FNew_York&kind=maintenance&include_calendar=1")
+                ->assertOk()->assertJsonCount(2, 'data')
+                ->assertJsonPath('calendar.0.day', $day)->assertJsonPath('calendar.0.count', 2);
+        }
+    }
+
+    public function test_culture_totals_include_plants_beyond_the_upcoming_limit_without_loading_their_details(): void
+    {
+        $admin = User::factory()->create(['permission_role_ids' => [AccessProfileSeeder::defaultProfile('administrator')->id]]);
+        $site = Site::create(['name' => 'Overview']);
+        $ids = [];
+        for ($i = 0; $i < 15; $i++) {
+            $ids[] = $this->plant($admin, $site, 'growth', '2026-11-09T11:00:00Z')->id;
+        }
+        sort($ids);
+        foreach (['0.10', '0.20'] as $weight) {
+            $this->plant($admin, $site, 'archived')->forceFill(['harvest_weight_grams' => $weight])->save();
+        }
+        $loaded = [];
+        Plant::retrieved(function (Plant $plant) use (&$loaded) {
+            if ($plant->getKey()) {
+                $loaded[] = $plant->getKey();
+            }
+        });
+        $result = $this->actingAs($admin)->getJson('/api/v1/culture/overview')->assertOk()
+            ->assertJsonPath('data.plants.total', 17)->assertJsonPath('data.plants.due', 15)
+            ->assertJsonPath('data.locations.0.due', 15)->assertJsonPath('data.strains.0.active', 15)
+            ->assertJsonPath('data.plants.harvestWeightGrams', '0.30')->assertJsonPath('data.strains.0.harvestWeightGrams', '0.30');
+        $this->assertSame(array_slice($ids, 0, 12), array_column($result->json('data.upcoming'), 'id'));
+        $this->assertCount(12, $loaded);
     }
 
     public function test_history_health_matches_the_overview_and_never_uses_future_samples(): void
