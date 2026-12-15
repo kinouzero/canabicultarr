@@ -1,0 +1,20 @@
+{
+  "open": "Guide de restauration",
+  "readOnly": "Ce guide ne modifie aucune donnée. Pour tester une restauration, utilisez uniquement une installation isolée et jetable.",
+  "check": "Vérifier la sauvegarde",
+  "isolate": "Restaurer sur une copie de test",
+  "verify": "Contrôler le résultat",
+  "documentation": "Voir la procédure détaillée en anglais",
+  "desktop": {
+    "title": "Restaurer une sauvegarde Desktop",
+    "check": "Vérifiez la date du fichier ZIP chiffré. Retrouvez son mot de passe, conservé séparément. Gardez une copie du ZIP sur un autre appareil.",
+    "isolate": "Sur un profil Desktop vierge, hors du réseau de production, choisissez « Restaurer une sauvegarde » avant la première configuration. Sélectionnez la copie du ZIP, saisissez son mot de passe et démarrez le serveur.",
+    "verify": "Connectez-vous avec le compte d’origine. Vérifiez les fiches et ouvrez un fichier privé. Après une restauration définitive, reconfigurez les sauvegardes automatiques."
+  },
+  "docker": {
+    "title": "Restaurer une sauvegarde Docker",
+    "check": "Vérifiez la date de l’archive chiffrée .tar.age et retrouvez la clé privée age correspondante, conservée séparément. Une archive .part est incomplète.",
+    "isolate": "Déchiffrez une copie en privé. Conservez la clé APP_KEY d’origine. Utilisez une base PostgreSQL vide et un stockage dédié, sans accès aux services de production. Suivez la procédure détaillée pour importer la base et les fichiers.",
+    "verify": "Connectez-vous, comparez le nombre de fiches et vérifiez les fichiers privés et les réglages chiffrés. Supprimez les copies déchiffrées après le test."
+  }
+}

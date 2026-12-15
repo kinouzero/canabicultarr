@@ -1,0 +1,59 @@
+{
+  "guide": "Frame the flower in macro mode under diffuse white light. Individual trichome heads should be sharp and distinct.",
+  "limit": "Experimental visual estimate. Color alone cannot establish a harvest date or CBD or THC levels. Images stay on this device.",
+  "failed": "Analysis unavailable. Reload the page when online.",
+  "analyzing": "Analyzing image…",
+  "stage": {
+    "early": "Early appearance · mostly clear",
+    "maturing": "Maturing · mostly milky",
+    "advanced": "Advanced appearance · mostly amber",
+    "unknown": "Maturity undetermined"
+  },
+  "quality": {
+    "good": "Good detection quality",
+    "limited": "Limited detection quality",
+    "insufficient": "Insufficient detection quality"
+  },
+  "issue": {
+    "exposure": "Image too dark or too bright. Adjust the lighting.",
+    "blur": "Too little sharp detail. Hold the phone steady and refocus.",
+    "few": "Too few shapes detected. Move closer or use a macro lens.",
+    "uncertain": "Colors are ambiguous or no appearance dominates. Compare another area."
+  },
+  "kind": {
+    "clear": "Clear",
+    "milky": "Milky",
+    "amber": "Amber",
+    "unknown": "Unclassified"
+  },
+  "count": "Detected shapes · {total}",
+  "photo": "Analyzed close-up",
+  "markers": "Show detections",
+  "link": "Link to a plant",
+  "unlink": "Unlink",
+  "plant": "Plant to track",
+  "none": "No plant",
+  "temporary": "No results are saved without a linked plant.",
+  "clear": "Clear preview",
+  "history": "Local history for {name}",
+  "empty": "No saved observations. Freeze the frame or import a photo to save one.",
+  "encryptHelp": "Choose a passphrase to encrypt this plant’s photos and results. Without it, you cannot recover this browser’s history.",
+  "unlockHelp": "Unlock this plant’s history in this browser to review it or add an observation.",
+  "passphrase": "Passphrase (at least 12 characters)",
+  "confirm": "Confirm passphrase",
+  "mismatch": "The passphrases must match.",
+  "unlock": "Unlock history",
+  "lock": "Lock",
+  "save": "Save observation",
+  "saved": "Observation saved on this device.",
+  "full": "Limit of {max} observations reached. Remove a photo to make room.",
+  "trend": "Share of detected shapes by appearance over time (%)",
+  "compare": "Saved observation to compare",
+  "remove": "Delete this observation",
+  "confirmRemove": "Delete the photo and measurements saved on {date}?",
+  "removeNow": "Confirm deletion",
+  "unavailable": "Encrypted history requires HTTPS or localhost and browser storage.",
+  "storage": "Cannot access history. Check browser storage and available space.",
+  "changed": "Another tab changed this history. Reopen it to continue.",
+  "wrongKey": "Incorrect passphrase or damaged data."
+}

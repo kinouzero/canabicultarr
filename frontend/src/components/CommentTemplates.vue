@@ -11,6 +11,7 @@ import ResetFilters from './ResetFilters.vue';
 import { useCollectionSort, sortOptions } from '../lib/collection-sorting';
 import SortSelect from './SortSelect.vue';
 import PageTitle from './PageTitle.vue';
+import { catalogTabs } from '../tab-paths';
 import { queryField, useCollectionQuery } from '../lib/collection-query';
 import AppIcon from './AppIcon.vue';
 import ListActionButton from './ListActionButton.vue';
@@ -96,7 +97,7 @@ async function save() {
 function errorText() { return te(error.value) ? t(error.value) : error.value; }
 onMounted(() => load(page.value)); onUnmounted(() => { alive = false; sequence++; });
 defineExpose({ reload, create: () => edit(), loading, saving: blocked, canManage, confirmLeave });
-const collectionQuery = useCollectionQuery({ paths: ['/settings/catalogs'], prefix: 'templates.', fields: { q: queryField.text(search), status: queryField.choice(status, ['active', 'archived', 'all']), sort: queryField.choice(sort, sortOptions.templates) }, page, pageSize, load: target => load(target) });
+const collectionQuery = useCollectionQuery({ paths: [catalogTabs.templates], prefix: 'templates.', fields: { q: queryField.text(search), status: queryField.choice(status, ['active', 'archived', 'all']), sort: queryField.choice(sort, sortOptions.templates) }, page, pageSize, load: target => load(target) });
 const applyFilters = collectionQuery.apply;
 
 

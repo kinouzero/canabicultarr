@@ -5,10 +5,10 @@ import { uiPreferencesFixture } from './ui-preferences-fixture';
 import { insightReport } from './insights-fixture';
 import { lifecycleStages, lifecycleIcons } from './lifecycle-fixture';
 import { test, expect, type Page } from '../coverage/fixture';
-import { openSelect, revealTabbedControl, expectControlFocused, openModule, openNotificationSection } from './navigation';
+import { selectOptionByText, openSelect, revealTabbedControl, expectControlFocused, openModule, openNotificationSection } from './navigation';
 import { delegatedPermissions } from '../../src/api/permissions';
 
-async function syntheticSession(page: Page, role: 'admin' | 'member', permissions: string[], avatarUrl?: string) {
+async function syntheticSession(page: Page, role: 'admin' | 'member', permissions: string[], avatarUrl?: string, timezone = 'UTC') {
  const preferences = uiPreferencesFixture('fictional-user');
  const requests: string[] = []; const failures: string[] = [];
  page.on('pageerror', error => failures.push(error.message));
@@ -26,7 +26,14 @@ async function syntheticSession(page: Page, role: 'admin' | 'member', permission
   if (path.endsWith('/notifications/settings')) return route.fulfill({ json: { data: { canManage: role === 'admin', settings: { email_enabled: false, push_enabled: false, webhook_enabled: false, include_recovery: true, minimum_severity: 'info', locale: 'en', version: 1 }, channels: { email: { configured: false }, push: { configured: false, publicKey: null }, webhook: { configured: false, format: 'generic' } } } } });
   if (path.endsWith('/notifications/preferences')) return route.fulfill({ json: { data: { email_enabled: false, push_enabled: false, locale: 'en', version: 1 } } });
   if (path.endsWith('/inventory/items')) return route.fulfill({ json: { data: [], meta, canEditCatalog: role === 'admin' } });
-  if (path.endsWith('/instance-settings')) return route.fulfill({ json: { data: { siteTitle: 'Canabicultarr', siteSubtitle: null, dateFormat: 'd/m/Y', timeFormat: '24', version: 1, canManage: role === 'admin' } } });
+  if (path.endsWith('/instance-settings/status')) return route.fulfill({ json: { data: {
+   desktop: false, database: 'pgsql', storage: { driver: 'local', freeBytes: 2147483648 },
+   queue: { synchronous: false, size: 5, failed: 0 },
+   configured: { homeAssistant: false, homebridge: true, mqtt: false, oidc: false },
+   backups: { enabled: true, frequency: 'daily', recipient: true, archives: { count: 2, latestAt: '2026-12-17T10:00:00Z' } },
+   changes: [{ group: 'instance', actor: 'Fictional Admin', version: 3, changedAt: '2026-12-17T08:30:00Z' }],
+  } } });
+  if (path.endsWith('/instance-settings')) return route.fulfill({ json: { data: { siteTitle: 'Canabicultarr', siteSubtitle: null, dateFormat: 'd/m/Y', timeFormat: '24', timezone, version: 1, canManage: role === 'admin' } } });
   if (path.endsWith('/lifecycle-settings')) return route.fulfill({ json: { data: { stages: lifecycleStages, icons: lifecycleIcons, wateringDefaults: { alertDays: 3, moistureThreshold: 35 }, version: 1, canManage: role === 'admin', durations: { sowing: 3, germination: 7, growth: 21, flowering: 56, hanging_drying: 7, rack_drying: 7, curing: 14, flush: 14 } } } });
   if (path.endsWith('/integrations/home-assistant') || path.endsWith('/integrations/mqtt')) return route.fulfill({ json: { data: { configured: false } } });
   return route.fulfill({ json: { data: [], meta } });
@@ -40,7 +47,7 @@ test('grouped menu exposes child destinations directly with contextual tools and
  const { requests, failures } = await syntheticSession(page, 'admin', ['administration.view']);
  const primary = page.locator('#app-navigation .primary-link');
  await expect(primary).toHaveText(['Tableau de bord', 'Culture', 'Surveillance', 'Intégrations', 'Administration']);
- await expect(page.locator('#submenu-culture button')).toHaveText(['Plantes', 'Variétés', 'Sites', 'Vue d’ensemble']);
+ await expect(page.locator('#submenu-culture button')).toHaveText(['Plantes', 'Variétés', 'Sites', 'Vue d’ensemble', 'Analyseur']);
  await expect(page.getByRole('tablist', { name: 'Culture', exact: true })).toHaveCount(0);
  const integration = page.getByTestId('nav-integration'); await integration.focus(); await page.keyboard.press('Space');
  await expect(integration).toHaveAttribute('aria-expanded', 'true');
@@ -100,7 +107,7 @@ test('grouped menu exposes child destinations directly with contextual tools and
  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
  await page.getByRole('button', { name: 'Ouvrir le menu', exact: true }).click();
  const drawer = page.getByRole('dialog', { name: 'Navigation principale', exact: true }); await expect(drawer.locator('.primary-link')).toHaveCount(5);
- await expect(drawer.locator('#submenu-culture button')).toHaveText(['Plantes', 'Variétés', 'Sites', 'Vue d’ensemble']);
+ await expect(drawer.locator('#submenu-culture button')).toHaveText(['Plantes', 'Variétés', 'Sites', 'Vue d’ensemble', 'Analyseur']);
  if (await drawer.getByTestId('nav-administration').getAttribute('aria-expanded') !== 'true') await drawer.getByTestId('nav-administration').click();
  await drawer.getByTestId('nav-item-inventory').click();
  await expect(page.getByRole('heading', { name: 'Inventaire', exact: true })).toBeVisible();
@@ -114,7 +121,11 @@ test('grouped menu exposes child destinations directly with contextual tools and
  await expect(page.getByRole('dialog', { name: 'Navigation principale', exact: true })).toHaveCount(0);
  await expect(page.getByRole('heading', { name: 'Catalogue des variétés', exact: true })).toBeVisible();
  await page.getByRole('button', { name: 'Ouvrir le menu', exact: true }).click();
- await page.keyboard.press('Shift+Tab'); await expectControlFocused(drawer.getByRole('button', { name: 'Se déconnecter', exact: true }));
+ await drawer.getByTestId('notification-bell').focus();
+ await page.keyboard.press('Tab');
+ await expectControlFocused(drawer.getByRole('button', { name: 'Se déconnecter', exact: true }));
+ await drawer.getByRole('button', { name: 'Fermer le menu', exact: true }).focus();
+ await page.keyboard.press('Shift+Tab'); await expectControlFocused(drawer.getByRole('switch', { name: 'Mode sombre', exact: true }));
  await page.keyboard.press('Tab'); await expectControlFocused(drawer.getByRole('button', { name: 'Fermer le menu', exact: true }));
  await page.keyboard.press('Escape'); await expectControlFocused(page.getByRole('button', { name: 'Ouvrir le menu', exact: true }));
  expect(failures).toEqual([]);
@@ -253,18 +264,163 @@ test('workspace creation forms open, expose submit controls and return focus on 
  expect(failures).toEqual([]);
 });
 
+test('location hardware editor only submits changed assignments on save', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
+ const site = { id: 'example-site', kind: 'site', name: 'Example Site', childrenCount: 0, canManage: true };
+ const meta = { current_page: 1, last_page: 1, per_page: 20, total: 1 };
+ const device = { id: 'original', name: 'Old probe', status: 'active', category: 'sensor', locations: [] };
+ const writes: unknown[] = [];
+ await page.route('**/api/v1/sites?*', route => route.fulfill({ json: { data: [site], meta } }));
+ await page.route('**/api/v1/sites/example-site', route => {
+  writes.push(route.request().postDataJSON().device_changes);
+  return route.fulfill({ json: { data: site } });
+ });
+ await page.route('**/api/v1/assets?*', route => {
+  const params = new URL(route.request().url()).searchParams;
+  const linked = params.get('location_id') === site.id && params.get('location_type') === site.kind;
+  return route.fulfill({ json: { data: [linked ? device : { ...device, id: 'new', name: 'New probe' }], meta } });
+ });
+ await openModule(page, 'locations');
+ await page.getByRole('button', { name: 'Modifier Example Site' }).click();
+ const editor = page.getByRole('dialog', { name: 'Modifier le site' });
+ await editor.getByRole('tab', { name: 'Matériels' }).click();
+ await editor.getByRole('button', { name: 'Retirer Old probe' }).click();
+ await selectOptionByText(page, '#location-device-picker', 'New probe');
+ await expect(editor.getByRole('listitem')).toContainText('New probe');
+ expect(writes).toEqual([]);
+ await editor.getByRole('button', { name: 'Enregistrer le lieu' }).click();
+ await expect(editor).toHaveCount(0);
+ expect(writes).toEqual([[{ id: 'new', attached: true }, { id: 'original', attached: false }]]);
+ expect(failures).toEqual([]);
+});
+
+test('channel deletion from hardware details keeps the device and updates its totals', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
+ const device = { id: 'probe', name: 'Probe', category: 'sensor', status: 'active', locations: [], plants: [], plantsCount: 0, channelsCount: 1, enabledChannelsCount: 1 };
+ const channel = { id: 'temp', name: 'Temperature', channelKey: 'temp', device, isEnabled: true, canDelete: true, measurementType: { name: 'Air', nature: 'temperature', unit: '°C' } };
+ const meta = { current_page: 1, last_page: 1, total: 1, per_page: 20 };
+ await page.route('**/api/v1/assets?*', route => route.fulfill({ json: { data: [device], meta } }));
+ await page.route('**/api/v1/assets/probe', route => route.fulfill({ json: { data: device } }));
+ await page.route('**/api/v1/sensors?*', route => route.fulfill({ json: { data: device.channelsCount ? [channel] : [], meta: { ...meta, total: device.channelsCount } } }));
+ await page.route('**/api/v1/sensors/temp', route => {
+  expect(route.request().method()).toBe('DELETE');
+  expect(route.request().postDataJSON()).toEqual({ confirm_id: channel.id });
+  device.channelsCount = device.enabledChannelsCount = 0;
+  return route.fulfill({ status: 204 });
+ });
+ await openModule(page, 'assets');
+ await page.getByRole('button', { name: 'Ouvrir Probe' }).click();
+ const detail = page.getByRole('dialog', { name: 'Probe', exact: true });
+ await detail.getByRole('button', { name: /Supprimer Temperature/ }).click();
+ const dialog = page.getByRole('dialog', { name: /Supprimer Temperature/ });
+ await expect(dialog).toContainText('toutes ses mesures');
+ await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click();
+ await expect(dialog).toHaveCount(0);
+ await expect(detail).toBeVisible();
+ await expect(detail.getByRole('button', { name: /Supprimer Temperature/ })).toHaveCount(0);
+ await detail.getByRole('button', { name: 'Fermer la fiche matériel', exact: true }).click();
+ await expect(page.locator('.device-channels-summary')).toContainText('Aucun canal');
+ expect(failures).toEqual([]);
+});
+
+test('batch hardware deletion preserves the selection on conflict and clears it after a confirmed removal', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
+ const device = { category: 'sensor', status: 'active', locations: [], plants: [], plantsCount: 0, channelsCount: 2, enabledChannelsCount: 2, canDelete: true };
+ const rows = ['North', 'South', 'West'].map(name => ({ ...device, name, id: name.toLowerCase() }));
+ const writes: unknown[] = [];
+ await page.route('**/api/v1/assets?*', route => {
+  const data = writes.length < 2 ? rows : [{ ...rows[2], canDelete: false }];
+  return route.fulfill({ json: { data, meta: { current_page: 1, last_page: 1, per_page: 20, total: data.length } } });
+ });
+ await page.route('**/api/v1/assets', route => {
+  expect(route.request().method()).toBe('DELETE');
+  writes.push(route.request().postDataJSON());
+  return writes.length === 1
+   ? route.fulfill({ status: 422, json: { error: { code: 'auth.errors.validationFailed' }, errors: { 'confirm_ids.1': ['assets.errors.protected'] } } })
+   : route.fulfill({ status: 204 });
+ });
+ await openModule(page, 'assets');
+ const workspace = page.getByTestId('hardware-workspace');
+ const remove = workspace.getByRole('button', { name: 'Supprimer', exact: true });
+ const dialog = page.getByRole('dialog', { name: 'Supprimer 2 matériels ?' });
+ const confirm = dialog.getByRole('button', { name: 'Supprimer', exact: true });
+ await workspace.getByRole('button', { name: 'Sélectionner toutes les cartes visibles' }).click();
+ await workspace.getByRole('checkbox', { name: 'Sélectionner West' }).click();
+ await remove.click();
+ await expect(dialog).toContainText('les canaux et toutes leurs mesures');
+ await expect(dialog).toContainText('North');
+ await expect(dialog).not.toContainText('West');
+ await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
+ await expect(dialog).toHaveCount(0);
+ expect(writes).toEqual([]);
+ await workspace.getByRole('button', { name: 'Tableau', exact: true }).click();
+ await remove.click();
+ await confirm.click();
+ await expect(dialog.getByRole('alert')).toContainText('South');
+ await expect(dialog.getByRole('alert')).toContainText('entrée du journal');
+ await confirm.click();
+ await expect(dialog).toHaveCount(0);
+ await expect(workspace.getByRole('checkbox', { name: 'Sélectionner North' })).toHaveCount(0);
+ await expect(workspace.getByRole('button', { name: 'Sélectionner toutes les lignes visibles' })).toHaveAttribute('aria-pressed', 'false');
+ await workspace.getByRole('button', { name: 'Sélectionner toutes les lignes visibles' }).click();
+ await expect(remove).toHaveCount(0);
+ expect(writes).toEqual([{ confirm_ids: ['north', 'south'] }, { confirm_ids: ['north', 'south'] }]);
+ expect(failures).toEqual([]);
+});
+
+test('hardware deletion requires confirmation and leaves the device visible on conflict', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
+ const asset = { id: 'probe', name: 'Probe', category: 'sensor', status: 'active', locations: [], plants: [], plantsCount: 0, channelsCount: 2, enabledChannelsCount: 2, canDelete: true };
+ const writes: unknown[] = [];
+ await page.route('**/api/v1/assets?*', route => {
+  const data = writes.length < 2 ? [asset] : [];
+  return route.fulfill({ json: { data, meta: { current_page: 1, last_page: 1, per_page: 20, total: data.length } } });
+ });
+ await page.route('**/api/v1/assets/probe', route => {
+  expect(route.request().method()).toBe('DELETE');
+  writes.push(route.request().postDataJSON());
+  return writes.length === 1 ? route.fulfill({ status: 409, json: { error: { code: 'assets.errors.protected' } } }) : route.fulfill({ status: 204 });
+ });
+ await openModule(page, 'assets');
+ const remove = page.getByRole('button', { name: /Supprimer Probe/ });
+ await remove.click();
+ const dialog = page.getByRole('dialog', { name: /Supprimer Probe/ });
+ await expect(dialog).toContainText('tous ses canaux et leurs mesures');
+ await dialog.getByRole('button', { name: 'Annuler', exact: true }).last().click();
+ await expect(dialog).toHaveCount(0);
+ expect(writes).toEqual([]);
+ await remove.click();
+ const confirm = dialog.getByRole('button', { name: 'Supprimer', exact: true });
+ await confirm.click();
+ await expect(dialog).toContainText('entrée du journal');
+ await confirm.click();
+ await expect(dialog).toHaveCount(0);
+ await expect(remove).toHaveCount(0);
+ expect(writes).toEqual([{ confirm_id: asset.id }, { confirm_id: asset.id }]);
+ expect(failures).toEqual([]);
+});
+
 test('location list icons preserve distinct contextual navigation and edit names', async ({ page }) => {
  const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
  const meta = { current_page: 1, last_page: 1, per_page: 20, total: 1 };
- await page.route('**/api/v1/sites?*', route => route.fulfill({ json: { data: [{ id: 'fictional-site', name: 'Fictional Site', childrenCount: 1, canManage: true }], meta } }));
- await page.route('**/api/v1/sites/fictional-site/rooms?*', route => route.fulfill({ json: { data: [{ id: 'fictional-room', name: 'Fictional Room', childrenCount: 1, canManage: true }], meta } }));
+ await page.route('**/api/v1/sites?*', route => route.fulfill({ json: { data: [{ id: 'fictional-site', kind: 'site', name: 'Fictional Site', childrenCount: 1, zoneCount: 2, plantCount: 8, canManage: true }], meta } }));
+ await page.route('**/api/v1/sites/fictional-site/rooms?*', route => route.fulfill({ json: { data: [{ id: 'fictional-room', kind: 'room', name: 'Fictional Room', childrenCount: 1, canManage: true }], meta } }));
  await openModule(page, 'locations');
  const content = page.locator('#workspace-content');
  await expect(content.getByRole('button', { name: 'Ouvrir Fictional Site', exact: true })).toHaveCount(1);
  const open = content.getByRole('button', { name: 'Ouvrir Fictional Site', exact: true });
- await expect(open).toHaveText('Fictional Site'); await open.click();
+ await expect(open.getByText('Fictional Site', { exact: true })).toBeVisible();
+ await expect(open.getByText('#fictiona', { exact: true })).toBeVisible();
+ await content.getByRole('button', { name: 'Tableau', exact: true }).click();
+ await expect(content.locator('.location-table-counts dd')).toHaveText(['8', '1', '2']);
+ const rooms = content.getByRole('button', { name: 'Voir les pièces de Fictional Site', exact: true });
+ await expect(rooms.locator('.list-action-label')).toBeVisible();
+ await expect(content.locator('.table-row-actions .list-action-label')).toHaveText(['Pièces', 'Détails', 'Modifier', 'Supprimer']);
+ await rooms.click();
  await expect(content.getByRole('button', { name: 'Ouvrir Fictional Room', exact: true })).toHaveCount(1);
- await expect(content.getByRole('button', { name: 'Ouvrir Fictional Room', exact: true })).toHaveText('Fictional Room');
+ const room = content.getByRole('button', { name: 'Ouvrir Fictional Room', exact: true });
+ await expect(room.getByText('Fictional Room', { exact: true })).toBeVisible();
+ await expect(room.getByText('#fictiona', { exact: true })).toBeVisible();
  await content.getByRole('button', { name: 'Modifier Fictional Room', exact: true }).click();
  await expect(page.locator('.form-dialog #location-name')).toHaveValue('Fictional Room'); await page.keyboard.press('Escape');
  expect(failures).toEqual([]);
@@ -457,9 +613,23 @@ test('source diagnostics opens read-only measurement history without leaving its
  await page.route('**/api/v1/sensors/fictional-sensor/measurements?*', route => route.fulfill({ json: { data: [], meta, summary: { sensor, latest: null, status: 'missing' } } }));
  await page.route('**/api/v1/integrations/sources?*', route => route.fulfill({ json: {
   data: [{ id: 'fictional-source', kind: 'mqtt', sensorId: sensor.id, sensorName: sensor.name, deviceName: 'Fictional device', state: 'enabled', freshness: 'missing', credentialCurrent: null, lastObservedAt: null, latestReceivedAt: null, lastAcceptedAt: null, lastError: null, hasUnknownError: false }], meta,
-  summary: { total: 1, homeAssistant: 0, homebridge: 0, http: 0, mqtt: 1, states: { enabled: 1 }, readings: { fresh: 0, stale: 0, missing: 1, unknown: 0 } }, asOf: '2026-11-09T12:00:00Z', generatedAt: '2026-11-09T12:00:00Z',
+  summary: { total: 1, issues: 1, homeAssistant: 0, homebridge: 0, http: 0, mqtt: 1, states: { enabled: 1 }, readings: { fresh: 0, stale: 0, missing: 1, unknown: 0 } }, asOf: '2026-11-09T12:00:00Z', generatedAt: '2026-11-09T12:00:00Z',
  } }));
  await openModule(page, 'sources');
+ await expect(page.getByText(/Vérifie le broker et l’abonnement/)).toBeVisible();
+ await page.route('**/sources/mqtt/fictional-source/interruptions?*', route => route.fulfill({ json: {
+  data: [{ id: 1, reason: 'silent', failures: 2, start: '2026-03-29T05:30:00Z', end: null }],current_page:1,last_page:1,total:1,
+ } }));
+ await page.getByRole('button', { name: /Interruptions et reprises/ }).click();
+ const interruptions = page.getByRole('dialog',{ name: 'Interruptions et reprises' });
+ await expect(interruptions.getByText('Aucun signal')).toBeVisible();
+ await expect(interruptions.getByText('Échecs enregistrés · 2')).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(interruptions).not.toBeVisible();
+ await expect(page.getByRole('link', { name: 'Ouvrir l’intégration' })).toHaveAttribute('href', '/integrations/mqtt?q=Fictional+humidity');
+ const filtered = page.waitForRequest(request => request.url().includes('/integrations/sources?') && new URL(request.url()).searchParams.get('issues_only') === '1');
+ await page.getByRole('switch', { name: 'Sources à vérifier' }).click();
+ await filtered;
  if (process.env.DIAGNOSTICS_REVIEW) {
   await expect(page.getByTestId('source-total')).toHaveText('1');
   for (const width of [1280, 390]) {
@@ -473,7 +643,23 @@ test('source diagnostics opens read-only measurement history without leaving its
  await expect(dialog.getByTestId('sensor-analysis')).toBeVisible();
  await expect(page.locator('#workspace-content .source-list')).toBeAttached();
  await expect(dialog.getByRole('button', { name: 'Parcourir les appareils Home Assistant', exact: true })).toHaveCount(0);
- await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0); await expectControlFocused(opener); expect(failures).toEqual([]);
+ await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0); await expectControlFocused(opener);
+ await page.route('**/api/v1/measurements/overview?*', route => {
+  const criteria = new URL(route.request().url()).searchParams;
+  expect(criteria.get('pinned_only')).toBe('1');
+  expect(criteria.get('sensor_ids[]')).toBe(sensor.id);
+  return route.fulfill({ json: { data: [{ sensor, latest: { value: '38', unit: '%', observedAt: '2026-11-09T11:00:00Z' } }], meta } });
+ });
+ await page.route('**/api/v1/alerts?*', route => {
+  expect(new URL(route.request().url()).searchParams.get('sensor_id')).toBe(sensor.id);
+  return route.fulfill({ json: { data: [{ id: 'episode', rule: { name: 'Fictional alert' }, openedAt: '2026-11-09T10:00:00Z' }], meta } });
+ });
+ await page.getByRole('button', { name: 'Incident · Fictional humidity' }).click();
+ const incident = page.getByRole('dialog', { name: 'Incident · Fictional humidity' });
+ await expect(incident.getByText('38 %')).toBeVisible();
+ await expect(incident.getByText('Fictional alert')).toBeVisible();
+ await expect(incident.getByText(/Vérifie le broker et l’abonnement/)).toBeVisible();
+ expect(failures).toEqual([]);
 });
 
 test('appearance follows the system by default and the menu switch persists an explicit choice', async ({ page }) => {
@@ -585,6 +771,280 @@ test('culture overview clears stale counts on errors and access loss', async ({ 
  await expect(view).toHaveCount(0); expect(failures).toEqual([]);
 });
 
+test('operational planning groups overdue work by day and location and restores the action filter', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', [], undefined, 'Asia/Kathmandu');
+ const site = { id: 'planning-site', name: 'Fictional site' };
+ const location = { type: 'zone', id: 'planning-zone', site, room: { id: 'planning-room', name: 'Fictional room' }, zone: { id: 'planning-zone', name: 'Work zone' } };
+ await page.route('**/api/v1/culture/planning?*', route => {
+  const filter = new URL(route.request().url()).searchParams.get('kind');
+  const tasks = [
+   { id: 'plant-one', name: 'Overdue fixture', phase: 'growth', dueAt: '2026-12-07T10:00:00Z', kind: 'lifecycle', location, action: { id: 'repotted', name: 'Repot', icon: 'pot' } },
+   { id: 'plant-one', name: 'Overdue fixture', phase: 'growth', dueAt: '2026-12-08T10:00:00Z', kind: 'watering', location },
+   { id: 'plant-two', name: 'Upcoming fixture', phase: 'growth', dueAt: '2026-12-12T19:00:00Z', kind: 'lifecycle', location },
+  ];
+  const data = tasks.filter(task => filter === 'all' || task.kind === filter);
+  return route.fulfill({ json: { data, asOf: '2026-12-08T10:00:00Z', meta: { current_page: 1, last_page: 1, total: data.length, per_page: 20 } } });
+ });
+ await page.route('**/api/v1/culture/overview?*', route => route.fulfill({ json: { data: {
+  generatedAt: '2026-12-08T10:00:00Z', days: 7,
+  plants: { total: 2, active: 2, planned: 0, archived: 0, due: 1, lifecycleDue: 1, wateringDue: 1, harvested: 0, harvestWeightGrams: '0', byPhase: { growth: 2 } },
+  strains: [], locations: [], activity: [], upcoming: [],
+ } } }));
+ await openModule(page, 'overview');
+ await page.getByRole('tab', { name: 'Planning', exact: true }).click();
+ await expect(page).toHaveURL(/\/culture\/planning/);
+ const planning = page.getByTestId('culture-planning');
+ await expect(planning.getByRole('heading', { name: 'En retard' })).toBeVisible();
+ await expect(planning.getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+ await expect(planning.getByRole('heading', { name: /Work zone/ })).toHaveCount(3);
+ await expect(planning.getByRole('button', { name: 'Upcoming fixture' })).toBeVisible();
+ await expect(planning.getByRole('heading', { name: /13 décembre 2026/ })).toBeVisible();
+ await expect(planning.locator('time[datetime="2026-12-12T19:00:00Z"]')).toHaveText('13/12/2026 00:45');
+ await planning.locator('#planning-kind').selectOption('watering');
+ await expect(page).toHaveURL(/plan.kind=watering/);
+ await expect(planning.getByText('Arrosage attendu', { exact: true }).last()).toBeVisible();
+ await expect(planning.getByRole('heading', { name: 'En retard' })).toHaveCount(0);
+ await page.reload();
+ await expect(planning.getByRole('button', { name: 'Overdue fixture' })).toHaveCount(1);
+ await expect(planning.getByRole('button', { name: 'Upcoming fixture' })).toHaveCount(0);
+ await page.setViewportSize({ width: 390, height: 844 });
+ await expect(planning.getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+ await expect(planning.getByRole('button', { name: 'Overdue fixture' })).toBeVisible();
+ expect(await planning.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(390);
+ expect(failures).toEqual([]);
+});
+
+test('operational calendar distinguishes due and recorded actions, shows hover details and opens batch actions from the week', async ({ page }) => {
+ await page.clock.setFixedTime(new Date('2026-12-08T12:00:00Z'));
+ const { failures } = await syntheticSession(page, 'admin', []);
+ const site = { id: 'planning-site', name: 'Fictional site' };
+ const location = { type: 'room', id: 'planning-room', site, room: { id: 'planning-room', name: 'Grown room' }, zone: null };
+ const writes: unknown[] = [];
+ const tasks = [
+  { id: 'plant-due', name: 'Scheduled plant', phase: 'growth', dueAt: '2026-12-08T12:00:00Z', kind: 'watering', location, canManage: true, withProducts: false },
+  { id: 'plant-recorded', name: 'Recorded plant', phase: 'growth', dueAt: '2026-12-08T09:00:00Z', kind: 'watering', location, eventId: 'done-watering', canManage: false, withProducts: true },
+  { id: 'plant-recorded', name: 'Recorded plant', phase: 'growth', dueAt: '2026-12-08T09:00:00Z', kind: 'maintenance', location, eventId: 'done-entry', eventStage: { id: 'germination', name: 'Étape historique' }, canManage: false },
+  ...Array.from({ length: 5 }, (_, index) => ({ id: 'plant-recorded', name: `Recorded maintenance ${index + 2}`, phase: 'growth', dueAt: '2026-12-08T09:00:00Z', kind: 'maintenance', location, eventId: `done-entry-${index + 2}`, canManage: false })),
+  { id: 'plant-due', name: 'Scheduled plant', phase: 'growth', dueAt: '2026-12-08T13:00:00Z', kind: 'lifecycle', location, canManage: true },
+  { id: 'plant-next', name: 'Later plant', phase: 'growth', dueAt: '2026-12-20T13:00:00Z', kind: 'lifecycle', location, canManage: true },
+ ];
+ const cells = [
+  { day: '2026-12-08', kind: 'watering', completed: false, count: 1 },
+  { day: '2026-12-08', kind: 'watering', completed: true, count: 1 },
+  { day: '2026-12-08', kind: 'maintenance', completed: true, count: 6 },
+  { day: '2026-12-08', kind: 'lifecycle', completed: false, count: 1 },
+ ];
+ await page.route('**/api/v1/culture/planning?*', route => {
+  const criteria = new URL(route.request().url()).searchParams;
+  const first = new Date(`${criteria.get('from')}T00:00:00Z`);
+  const end = +first + Number(criteria.get('range_days')) * 86_400_000;
+  const data = tasks.filter(task => (criteria.get('kind') === 'all' || criteria.get('kind') === task.kind)
+   && (!criteria.has('from') || (+new Date(task.dueAt) >= +first && +new Date(task.dueAt) < end))
+   && (!criteria.has('completed') || !!task.eventId === (criteria.get('completed') === '1')));
+  const page = Number(criteria.get('page') ?? 1);
+  const size = Number(criteria.get('per_page') ?? 20);
+  return route.fulfill({ json: { calendar: criteria.has('include_calendar') ? cells : undefined, data: data.slice((page - 1) * size, page * size), asOf: '2026-12-08T12:00:00Z', meta: { current_page: page, last_page: Math.max(1, Math.ceil(data.length / size)), total: data.length, per_page: size } } });
+ });
+ await page.route('**/api/v1/plants/plant-due', route => route.fulfill({ json: { data: { id: 'plant-due', name: 'Scheduled plant', phase: 'growth', version: 1, canManage: true, watering: { status: 'unavailable' } } } }));
+ await page.route('**/api/v1/plants/maintenance-types', route => route.fulfill({ json: { data: [] } }));
+ await page.route('**/api/v1/plants/plant-due/maintenance', route => {
+  writes.push(route.request().postDataJSON());
+  return route.fulfill({ json: { data: { id: 'plant-due', version: 2 } } });
+ });
+ await page.goto('/culture/planning?plan.view=calendar&plan.date=2026-12-08');
+ const calendar = page.getByTestId('planning-calendar');
+ const past = calendar.getByRole('button', { name: 'Entretien · Enregistrée · 6' });
+ const future = calendar.getByRole('button', { name: 'Cycle · Prévue · 1' });
+ await expect(past).toBeVisible();
+ const all = page.locator('.insight-actions').getByRole('button', { name: 'Tout sélectionner sur cette vue' });
+ await expect(all).toBeVisible();
+ expect(await all.evaluate(button => !!button.parentElement?.nextElementSibling?.matches('[data-action-icon="refresh"]'))).toBe(true);
+ const calendarSizes = await calendar.locator('button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
+ expect(new Set(calendarSizes).size).toBe(1);
+ const toolbarSizes = await page.locator('.planning-toolbar button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
+ expect(new Set(toolbarSizes).size).toBe(1);
+ await calendar.getByRole('button', { name: 'Arrosage · Prévue · 1' }).hover();
+ await expect(page.getByRole('tooltip').getByText(/Scheduled plant.*Sans fertilisant/)).toBeVisible();
+ await calendar.getByRole('button', { name: 'Arrosage · Enregistrée · 1' }).hover();
+ await expect(page.getByRole('tooltip').getByText(/Recorded plant.*Avec fertilisant/)).toBeVisible();
+ await past.hover();
+ await expect(page.getByRole('tooltip').getByText(/Recorded plant/)).toBeVisible();
+ await future.focus();
+ await page.mouse.move(1, 1);
+ await expect(page.getByRole('tooltip').getByText(/Scheduled plant/)).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('tooltip')).toHaveCount(0);
+ await past.click();
+ const preview = page.getByRole('dialog', { name: 'Entretien · Enregistrée · 6' });
+ await expect(past).toHaveAttribute('aria-expanded', 'true');
+ await page.mouse.move(1, 1);
+ await expect(preview.getByRole('listitem')).toHaveCount(5);
+ await expect(preview.getByText('Étape historique')).toBeVisible();
+ const name = preview.getByText('Recorded plant', { exact: true });
+ await expect(name).toHaveCSS('user-select', 'text');
+ await name.dblclick({ position: { x: 12, y: 8 } });
+ await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toMatch(/Recorded|plant/);
+ await expect(preview).toBeVisible();
+ const more = preview.getByRole('button', { name: '+ 1 autre action' });
+ await more.click();
+ await expect(preview.getByText('Recorded maintenance 6')).toBeVisible();
+ await expect(preview.getByRole('listitem')).toHaveCount(6);
+ await preview.getByRole('button', { name: 'Réduire' }).click();
+ await expect(preview.getByRole('listitem')).toHaveCount(5);
+ await expect(preview.getByText('Étape historique')).toBeVisible();
+ await past.click();
+ await expect(preview).toHaveCount(0);
+ await past.click();
+ await expect(preview).toBeVisible();
+ await page.getByRole('heading', { name: 'Actions du calendrier' }).click();
+ await expect(preview).toHaveCount(0);
+ await past.focus();
+ await page.keyboard.press('Enter');
+ await expect(preview).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(past).toBeFocused();
+ await expect(preview).toHaveCount(0);
+ const day = calendar.getByRole('button', { name: 'mardi 8 décembre 2026', exact: true });
+ const later = page.getByRole('button', { name: 'Later plant', exact: true });
+ await expect(day).toHaveAttribute('aria-pressed', 'false');
+ await expect(later).toBeVisible();
+ await day.click();
+ await expect(day).toHaveAttribute('aria-pressed', 'true');
+ await expect(later).toHaveCount(0);
+ await day.click();
+ await expect(day).toHaveAttribute('aria-pressed', 'false');
+ await expect(later).toBeVisible();
+ await page.getByRole('button', { name: 'Semaine', exact: true }).click();
+ const week = page.getByTestId('planning-week');
+ const weekSummary = week.getByRole('list', { name: 'Actions par jour de la semaine' });
+ await expect(week.getByText('Entretien · Étape historique')).toBeVisible();
+ await expect(weekSummary.getByRole('listitem')).toHaveCount(7);
+ const today = weekSummary.getByRole('listitem').filter({ has: page.locator('time[aria-current="date"]') });
+ await expect(today.locator('[aria-label="2 actions prévues"]')).toBeVisible();
+ await expect(today.locator('[aria-label="7 actions enregistrées"]')).toBeVisible();
+ await expect(week.getByRole('heading', { name: 'mar. 8 déc.' })).toBeVisible();
+ await expect(week.getByRole('heading', { name: 'mer. 9 déc.' })).toHaveCount(0);
+ await page.setViewportSize({ width: 390, height: 844 });
+ await expect.poll(() => week.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+ await page.setViewportSize({ width: 1280, height: 720 });
+ const room = page.getByRole('heading', { name: /Grown room/ });
+ await expect(room.locator('svg[data-icon="lucide:house"]')).toBeVisible();
+ const roomSelection = page.getByRole('button', { name: /Sélectionner les plantes de.*Grown room/ });
+ await expect(week.locator('.week-location-heading').filter({ has: page.getByRole('heading', { name: /Grown room/ }) }).getByRole('button', { name: /Sélectionner les plantes de.*Grown room/ })).toBeVisible();
+ await roomSelection.click();
+ for (const selection of await page.getByRole('checkbox', { name: 'Sélectionner Scheduled plant' }).all()) {
+  await expect(selection).toBeChecked();
+ }
+ await expect(page.getByRole('checkbox', { name: 'Sélectionner Recorded plant' })).toHaveCount(0);
+ await page.getByRole('button', { name: 'Entretien', exact: true }).click();
+ const batch = page.getByRole('dialog', { name: 'Entretien groupé' });
+ const maintenance = batch.locator('select').filter({ has: page.locator('option[value="pruning"]') });
+ await maintenance.selectOption('pruning');
+ await batch.getByRole('button', { name: 'Appliquer à 1 plante' }).click();
+ await expect(batch.locator('.batch-results > li[data-state=done]')).toHaveCount(1);
+ await expect(page.getByRole('status').filter({ hasText: 'Enregistrées : 1 · Échecs : 0' })).toBeVisible();
+ expect(writes).toEqual([expect.objectContaining({ type: 'pruning', version: 1 })]);
+ expect(failures).toEqual([]);
+});
+
+test('operational week keeps all daily totals while paging through the details', async ({ page }) => {
+ await page.clock.setFixedTime(new Date('2026-12-08T12:00:00Z'));
+ const { failures } = await syntheticSession(page, 'admin', []);
+ let summaries = 0;
+ await page.route('**/api/v1/culture/planning?*', route => {
+  const criteria = new URL(route.request().url()).searchParams;
+  const current = Number(criteria.get('page'));
+  const size = Number(criteria.get('per_page'));
+  const calendar = criteria.has('include_calendar') ? [
+   { day: '2026-12-08', kind: 'maintenance', completed: true, count: size },
+   { day: '2026-12-09', kind: 'lifecycle', completed: false, count: 1 },
+  ] : undefined;
+  if (calendar) summaries++;
+  const data = current === 1
+   ? Array.from({ length: size }, (_, i) => ({ id: 'plant', name: 'First day', kind: 'maintenance', eventId: String(i), dueAt: '2026-12-08T08:00:00Z' }))
+   : [{ id: 'plant', name: 'Second day', kind: 'lifecycle', dueAt: '2026-12-09T08:00:00Z' }];
+  return route.fulfill({ json: { data, calendar, asOf: '2026-12-08T12:00:00Z', meta: { current_page: current, last_page: 2, total: size + 1, per_page: size } } });
+ });
+ await page.goto('/culture/planning?plan.view=week&plan.date=2026-12-08');
+ const week = page.getByTestId('planning-week');
+ const totals = week.getByRole('list', { name: 'Actions par jour de la semaine' });
+ await expect(totals.locator('[aria-label="1 action prévue"]')).toBeVisible();
+ await expect(week.getByText('Second day')).toHaveCount(0);
+ await page.getByTestId('culture-planning').getByRole('button', { name: 'Page suivante' }).click();
+ await expect(week.getByText('Second day')).toBeVisible();
+ await expect(totals.locator('[aria-label="20 actions enregistrées"]')).toBeVisible();
+ expect(summaries).toBe(1);
+ expect(failures).toEqual([]);
+});
+
+test('operational schedules show recorded outcomes and open the existing equipment dialog', async ({ page }) => {
+ const { failures } = await hardwareEditorSession(page);
+ await page.route('**/api/v1/assets/schedules?*', route => route.fulfill({ json: {
+  data: [{ id: 'draft-device', name: 'Fictional probe', category: 'light', status: 'active', locations: [],
+   provider: 'home_assistant', onAt: '08:00', offAt: '20:00', timezone: 'Europe/Paris',
+   next: { at: '2026-12-08T19:00:00Z', isOn: false },
+   last: { id: 'past-command', isOn: true, status: 'uncertain', createdAt: '2026-12-08T07:00:00Z', confirmedAt: null },
+  }], meta: { current_page: 1, last_page: 1, total: 1, per_page: 20 },
+ } }));
+ await openModule(page, 'assets');
+ await page.getByRole('tab', { name: 'Programmations' }).click();
+ await expect(page).toHaveURL(/\/hardware\/schedules/);
+ const view = page.getByTestId('hardware-schedules');
+ await expect(view.getByText(/20:00.*Europe\/Paris/)).toBeVisible();
+ await expect(view.getByText(/Non confirmée/)).toBeVisible();
+ await view.getByRole('button', { name: 'Ouvrir Fictional probe' }).click();
+ await expect(page.getByRole('dialog', { name: 'Fictional probe' })).toBeVisible();
+ expect(failures).toEqual([]);
+});
+
+test('operational inventory analysis separates units and links to the low-stock filter', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', []);
+ await page.route('**/api/v1/inventory/analysis?*', route => route.fulfill({ json: { data: {
+  days: 30, asOf: '2026-12-08T10:00:00Z', restricted: false, lowStockTotal: 1,
+  consumption: [{ id: 'supply-one', name: 'Fictional supply', unit: 'kg', quantity: '2.500', dailyAverage: '0.083333', remainingDays: 12 }, { id: 'supply-two', name: 'Fictional parts', unit: 'piece', quantity: '4.000' }],
+  lowStock: [{ id: 'supply-one', name: 'Fictional supply', unit: 'kg', quantity: '1.000', threshold: '2.000' }],
+ } } }));
+ await openModule(page, 'inventory');
+ await page.getByRole('tab', { name: 'Analyse des stocks' }).click();
+ await expect(page).toHaveURL(/\/inventory\/analysis/);
+ const view = page.getByTestId('inventory-analysis');
+ await expect(view.getByRole('link', { name: 'Fictional supply' })).toHaveCount(2);
+ await expect(view.getByRole('link', { name: 'Fictional parts' })).toBeVisible();
+ await expect(view.getByText(/Environ 12 jours restants/)).toBeVisible();
+ await view.getByRole('link', { name: 'Voir tous les stocks bas' }).click();
+ await expect(page).toHaveURL(/\/inventory\?low=true/);
+ expect(failures).toEqual([]);
+});
+
+test('default watering mode autosaves and persists across reload', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
+ let defaultMode = 'alternate';
+ let version = 1;
+ await page.route('**/api/v1/lifecycle-settings', async route => {
+  if (route.request().method() === 'PATCH') {
+   const input = route.request().postDataJSON();
+   expect(input.version).toBe(version);
+   defaultMode = input.watering_default_mode;
+   version++;
+  }
+  await route.fulfill({ json: { data: {
+   stages: lifecycleStages, icons: lifecycleIcons,
+   durations: { sowing: 3, germination: 7, growth: 21, flowering: 56, hanging_drying: 7, rack_drying: 7, curing: 14, flush: 14 },
+   wateringDefaults: { alertDays: 3, moistureThreshold: 35, defaultMode }, version, canManage: true,
+  } } });
+ });
+ await openModule(page, 'cycleSettings');
+ const select = page.locator('#cycle-watering-mode');
+ await expect(select).toHaveValue('alternate');
+ await openSelect(select);
+ await page.getByRole('option', { name: 'Avec fertilisant', exact: true }).click();
+ await expect.poll(() => defaultMode).toBe('fertilizer');
+ await page.reload();
+ await openModule(page, 'cycleSettings');
+ await expect(select).toHaveValue('fertilizer');
+ expect(failures).toEqual([]);
+});
+
 test('lifecycle relocation uses an optional inline destination, persists the switch and retains unavailable references', async ({ page }) => {
  const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
  let missing = false;
@@ -647,18 +1107,19 @@ test('lifecycle editor adds stages and care actions, keeps day storage and persi
   return route.fulfill({ json: { data: configuration } });
  });
  await openModule(page, 'cycleSettings');
- const stageRows = page.locator('.cycle-stage'); await expect(stageRows).toHaveCount(10);
+ const stageRows = page.locator('.cycle-stage'); await expect(stageRows).toHaveCount(lifecycleStages.length);
  // Canceling creation discards the newly inserted stage without changing existing targets.
  await page.getByRole('button', { name: 'Ajouter une étape', exact: true }).click();
  const dialog = page.getByRole('dialog'); await expect(dialog).toBeVisible();
- await dialog.getByRole('button', { name: 'Annuler', exact: true }).click(); await expect(stageRows).toHaveCount(10);
+ await dialog.getByRole('button', { name: 'Annuler', exact: true }).click(); await expect(stageRows).toHaveCount(lifecycleStages.length);
  await page.getByRole('button', { name: 'Ajouter une étape', exact: true }).click();
  await (await revealTabbedControl(dialog.locator('#stage-name'))).fill('Fictional preparation');
  await (await revealTabbedControl(dialog.locator('#stage-duration-unit'))).selectOption('weeks'); await (await revealTabbedControl(dialog.locator('#stage-duration'))).fill('2');
  await (await revealTabbedControl(dialog.locator('#stage-icon'))).selectOption('box');
 
  await dialog.getByRole('tab', { name: /^Actions/ }).click();
- await expect(dialog.locator('#action-preset option')).toHaveCount(12);
+ await expect(dialog.locator('#action-preset option')).toHaveCount(13);
+ await expect(dialog.locator('#action-preset option[value="start_growth"]')).toHaveText('Passer en croissance');
  await (await revealTabbedControl(dialog.locator('#action-preset'))).selectOption('start_maturation');
  await dialog.getByRole('button', { name: 'Ajouter une action', exact: true }).click();
  await expect(dialog.locator('#action-target-1')).toHaveValue('archived');
@@ -669,7 +1130,7 @@ test('lifecycle editor adds stages and care actions, keeps day storage and persi
  await dialog.getByRole('button', { name: 'Ajouter une action', exact: true }).click();
  await expect(dialog.locator('#action-name-1')).toHaveValue('Étêtage');
  await expect(dialog.locator('#action-icon-1')).toHaveValue('scissors');
- await expect(dialog.locator('#action-target-1 option')).toHaveCount(11);
+ await expect(dialog.locator('#action-target-1 option')).toHaveCount(lifecycleStages.length + 1);
  await expect(dialog.locator('#action-target-1 option:checked')).toHaveText('Rester à cette étape (entretien)');
  await (await revealTabbedControl(dialog.locator('#action-name-1'))).fill('Fictional inspection');
  await (await revealTabbedControl(dialog.locator('#action-icon-1'))).selectOption('camera');
@@ -678,7 +1139,7 @@ test('lifecycle editor adds stages and care actions, keeps day storage and persi
  await (await revealTabbedControl(dialog.locator('#action-name-2'))).fill('Fictional return');
  await (await revealTabbedControl(dialog.locator('#action-target-2'))).selectOption('growth');
  await dialog.getByRole('button', { name: 'Valider l’étape', exact: true }).click(); await expect(dialog).toHaveCount(0);
- await expect(stageRows).toHaveCount(11); await expect(page.locator('.cycle-stages')).toContainText('Fictional inspection');
+ await expect(stageRows).toHaveCount(lifecycleStages.length + 1); await expect(page.locator('.cycle-stages')).toContainText('Fictional inspection');
  await expect.poll(() => writes.length).toBe(1);
  const added = page.locator('.cycle-stage').filter({ has: page.getByRole('heading', { name: 'Fictional preparation', exact: true }) });
  await added.getByRole('button', { name: 'Monter l’étape', exact: true }).click();
@@ -686,7 +1147,9 @@ test('lifecycle editor adds stages and care actions, keeps day storage and persi
  await expect(page.getByRole('status').filter({ hasText: 'Cycle enregistré.' }).first()).toBeVisible();
  expect(writes).toHaveLength(2); const saved = writes[1]; const custom = saved.stages.find(stage => stage.name === 'Fictional preparation')!;
  expect(saved.durations[custom.id]).toBe(14); expect(custom.icon).toBe('box'); expect(custom.actions[1]).toMatchObject({ name: 'Fictional inspection', target: custom.id });
- expect(saved.stages[7].actions[0].target).toBe('maturation'); expect(custom.actions[0].target).toBe('archived');
+ const curingIndex = lifecycleStages.findIndex(stage => stage.id === 'curing');
+ expect(saved.stages[curingIndex]).toMatchObject({ id: 'curing', actions: [{ target: 'maturation' }] });
+ expect(custom.actions[0].target).toBe('archived');
  expect(custom.actions[2]).toMatchObject({ name: 'Fictional return', target: 'growth' });
  await page.getByRole('button', { name: 'Recharger les paramètres du cycle', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Fictional preparation', exact: true })).toBeVisible();
  await page.setViewportSize({ width: 1440, height: 1000 });
@@ -694,7 +1157,7 @@ test('lifecycle editor adds stages and care actions, keeps day storage and persi
  const controlBoxes = await page.locator('#cycle-flush, #cycle-watering-days, #cycle-moisture, #cycle-flush-unit').evaluateAll(elements => elements.map(el => ({ top: el.getBoundingClientRect().top, height: el.getBoundingClientRect().height })));
  expect(Math.max(...controlBoxes.map(box => box.top)) - Math.min(...controlBoxes.map(box => box.top))).toBeLessThan(1);
  expect(Math.max(...controlBoxes.map(box => box.height)) - Math.min(...controlBoxes.map(box => box.height))).toBeLessThan(1);
- await added.getByRole('button', { name: 'Supprimer l’étape', exact: true }).click(); await expect(stageRows).toHaveCount(10);
+ await added.getByRole('button', { name: 'Supprimer l’étape', exact: true }).click(); await expect(stageRows).toHaveCount(lifecycleStages.length);
  expect(failures).toEqual([]);
 });
 
@@ -716,6 +1179,7 @@ test('menu bell shows personal unread notifications, marks a snapshot read and r
  await expect(bell).toHaveAccessibleName('Ouvrir les notifications (2 non lues)');
  await bell.click(); const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
  await expect(inbox.getByText('Fictional notification 1', { exact: true })).toBeVisible();
+ await expect(inbox.getByRole('button', { name: 'Actualiser les notifications', exact: true })).toHaveCount(0);
  await inbox.getByRole('button', { name: 'Suivant', exact: true }).click();
  await expect(inbox.getByText('Fictional notification 2', { exact: true })).toBeVisible();
  await inbox.getByRole('button', { name: 'Tout marquer comme lu', exact: true }).click();
@@ -731,8 +1195,10 @@ test('menu bell shows personal unread notifications, marks a snapshot read and r
  await page.keyboard.press('Escape'); await expectControlFocused(page.getByRole('button', { name: 'Ouvrir le menu', exact: true }));
  await page.setViewportSize({ width: 1280, height: 900 }); fail = true; await bell.click();
  await expect(page.getByRole('alert').first()).toBeVisible(); fail = false;
- await inbox.getByRole('button', { name: 'Actualiser les notifications', exact: true }).click();
+ const retry = inbox.getByRole('button', { name: 'Réessayer', exact: true });
+ await retry.click();
  await expect(inbox.getByText('Fictional notification 1', { exact: true })).toBeVisible();
+ await expect(retry).toHaveCount(0);
  await inbox.getByRole('button', { name: 'Réglages des notifications', exact: true }).click();
  await expect(inbox).toHaveCount(0); await openNotificationSection(page, 'preferences');
  await expect(page.locator('#notification-locale')).toBeAttached();
@@ -744,7 +1210,7 @@ test('inline channel and hardware selects preserve drafts, page through choices 
  const { failures } = await syntheticSession(page, 'admin', ['administration.view', 'assets.manage', 'sensors.manage']);
  const site = { id: 'fictional-site', name: 'Fictional Site' }; const zone = { id: 'fictional-zone', name: 'Fictional Zone' };
  const location = { type: 'zone', id: zone.id, site, room: null, zone };
- const makeAsset = (id: string, name: string, status = 'active') => ({ id, name, category: 'sensor', status, location: null, assetTag: null, manufacturer: null, model: null, serialNumber: null, description: null });
+ const makeAsset = (id: string, name: string, status = 'active') => ({ id, name, category: 'sensor', status, locations: [], plants: [], plantsCount: 0, assetTag: null, manufacturer: null, model: null, serialNumber: null, description: null });
  const first = makeAsset('fictional-first', 'Fictional first'); const second = makeAsset('fictional-second', 'Fictional second'); const retired = makeAsset('fictional-retired', 'Fictional retired', 'retired');
  const type = { id: 'fictional-type', name: 'Fictional temperature', code: 'temperature', unit: '°C', decimalPlaces: 2, description: null, sensorsCount: 0 };
  const channel = { id: 'fictional-channel', name: 'Fictional channel', channelKey: 'temp', isEnabled: true, expectedIntervalSeconds: null, description: null, device: second, measurementType: type };
@@ -834,6 +1300,7 @@ test('Homebridge imports selected accessory readings, collects, pauses and opens
  await selector.getByRole('button', { name: 'Importer les appareils sélectionnés', exact: true }).click();
  await expect.poll(() => imports).toEqual([ids]);
  await expect(selector.getByRole('checkbox')).toBeDisabled();
+ await expect(selector.getByRole('button', { name: 'Fermer le formulaire', exact: true })).toBeEnabled();
  await page.keyboard.press('Escape'); await expect(selector).toHaveCount(0);
  await page.locator('.link-list').getByRole('button', { name: 'Lire Fictional Homebridge temperature maintenant', exact: true }).click();
  await expect(page.getByText('Collecte planifiée. Rechargez la liste après traitement.', { exact: true })).toBeVisible();
@@ -946,7 +1413,9 @@ test('unified hardware views create a contextual channel and refresh device coun
  await page.getByRole('tab', { name: 'Canaux de mesure', exact: true }).click(); await expect(page).toHaveURL(/\/hardware\/channels(?:\?|$)/);
  await expect(page.locator('.sensor-grid')).toContainText('Fictional air reading');
  await page.getByRole('button', { name: 'Ajouter un canal', exact: true }).click(); await expect(page.locator('.form-dialog #sensor-device')).toBeEnabled(); await page.locator('.form-dialog').getByRole('button', { name: 'Annuler', exact: true }).click();
- await page.setViewportSize({ width: 390, height: 844 }); await page.getByRole('tab', { name: 'Matériels', exact: true }).click();
+ await page.setViewportSize({ width: 390, height: 844 });
+ await page.getByRole('button', { name: /Toutes les rubriques/ }).click();
+ await page.getByRole('menuitem', { name: 'Matériels', exact: true }).click();
  await expect(page.locator('#assets-search')).toHaveValue('Fictional'); await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
  expect(failures).toEqual([]);
 });
@@ -986,7 +1455,7 @@ test('inventory precision defaults seeds to whole numbers and changes display wi
 test('long hardware names have their own readable row and preserve detail actions on desktop and mobile', async ({ page }) => {
  const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
  const name = 'Prise connectée du déshumidificateur de la zone de floraison';
- const asset = { id: 'long-name-device', name, category: 'socket', status: 'maintenance', location: null, assetTag: 'PROBE-1', manufacturer: 'Fictional', model: 'Humidity control', serialNumber: null, description: null, channelsCount: 0, enabledChannelsCount: 0 };
+ const asset = { id: 'long-name-device', name, category: 'socket', status: 'maintenance', locations: [], plants: [], plantsCount: 0, assetTag: 'PROBE-1', manufacturer: 'Fictional', model: 'Humidity control', serialNumber: null, description: null, channelsCount: 0, enabledChannelsCount: 0 };
  await page.route('**/api/v1/assets?*', route => route.fulfill({ json: { data: [asset], meta: { current_page: 1, last_page: 1, total: 1, per_page: 20 } } }));
  await page.route('**/api/v1/assets/long-name-device', route => route.fulfill({ json: { data: asset } }));
  await openModule(page, 'assets');
@@ -1018,6 +1487,11 @@ test('maintenance settings create rename and remove reusable types through dialo
  await page.getByRole('button', { name: 'Ajouter un type', exact: true }).click();
  const dialog = page.locator('.form-dialog'); await (await revealTabbedControl(dialog.getByLabel('Type d’entretien personnalisé', { exact: true }))).fill('Weekly inspection');
  await dialog.getByRole('button', { name: /^(?:Enregistrer le type|Enregistrer|Créer)$/, exact: true }).click(); await expect(dialog).toHaveCount(0);
+ await expect(page.locator('.resource-card')).toHaveCount(2);
+ await page.getByLabel('Rechercher un type', { exact: true }).fill('Weekly');
+ await expect(page).toHaveURL(/maintenance-types\?.*maintenance\.q=Weekly/);
+ await expect(page.locator('.resource-card')).toHaveCount(1);
+ await page.goBack();
  await expect(page.locator('.resource-card')).toHaveCount(2);
  await page.getByRole('button', { name: 'Renommer Leaf inspection', exact: true }).click();
  await (await revealTabbedControl(dialog.getByLabel('Type d’entretien personnalisé', { exact: true }))).fill('Monthly inspection');
@@ -1074,18 +1548,19 @@ test('lifecycle drafts guard stage cancellation, reload and navigation, then sav
  await warning.getByRole('button', { name: 'Abandonner les modifications', exact: true }).click(); await expect(page.locator('#cycle-watering-days')).toHaveValue('3');
  await page.getByRole('button', { name: 'Ajouter une étape', exact: true }).click(); await (await revealTabbedControl(stage.locator('#stage-name'))).fill('Discarded new stage');
  await stage.getByRole('button', { name: 'Annuler', exact: true }).click(); await warning.getByRole('button', { name: 'Abandonner les modifications', exact: true }).click();
- await expect(page.locator('.cycle-stage')).toHaveCount(10); await expect(page.getByRole('button', { name: 'Enregistrer le cycle', exact: true })).toHaveCount(0);
+ await expect(page.locator('.cycle-stage')).toHaveCount(lifecycleStages.length); await expect(page.getByRole('button', { name: 'Enregistrer le cycle', exact: true })).toHaveCount(0);
  expect(writes).toBe(1); expect(failures).toEqual([]);
 });
 
 test('cycle field feedback validates defaults, reopens rejected stages and retains graph drafts for correction', async ({ page }) => {
  const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
  let configuration = { stages: structuredClone(lifecycleStages), icons: lifecycleIcons, durations: { sowing: 3, germination: 7, growth: 21, flowering: 56, hanging_drying: 7, rack_drying: 7, curing: 14, flush: 14 }, wateringDefaults: { alertDays: 3, moistureThreshold: 35 }, canManage: true, version: 1 };
+ const floweringIndex = lifecycleStages.findIndex(stage => stage.id === 'flowering');
  let rejection: 'nested' | 'graph' | null = 'nested'; const writes: Record<string, unknown>[] = [];
  await page.route('**/api/v1/lifecycle-settings', async route => {
   if (route.request().method() === 'PATCH') {
    const input = route.request().postDataJSON(); writes.push(input);
-   if (rejection) return route.fulfill({ status: 422, json: { error: { code: 'auth.errors.validationFailed' }, errors: rejection === 'nested' ? { 'stages.4.actions.0.target': ['Private graph text'] } : { stages: ['catalog.validation.stageInUse'] } } });
+   if (rejection) return route.fulfill({ status: 422, json: { error: { code: 'auth.errors.validationFailed' }, errors: rejection === 'nested' ? { [`stages.${floweringIndex}.actions.0.target`]: ['Private graph text'] } : { stages: ['catalog.validation.stageInUse'] } } });
    configuration = { ...configuration, ...input, version: configuration.version + 1 };
   }
   return route.fulfill({ json: { data: configuration } });
@@ -1171,7 +1646,7 @@ test('inventory movements validate exact quantities and locations, retain reject
  await page.getByRole('button', { name: 'Stocks et historique de Fictional stock', exact: true }).click();
  const detail = page.getByRole('dialog', { name: 'Fictional stock', exact: true }); await detail.getByRole('button', { name: 'Enregistrer un mouvement', exact: true }).click();
  const editor = page.getByRole('dialog', { name: 'Enregistrer un mouvement', exact: true }); const submit = editor.getByRole('button', { name: 'Valider le mouvement', exact: true });
- await submit.click(); await expectControlFocused(editor.locator('#movement-quantity')); await expect(await revealTabbedControl(editor.locator('#inventory-destination-error'))).toBeVisible(); await expect(await revealTabbedControl(editor.locator('#movement-reason-error'))).toBeVisible();
+ await submit.click(); await expectControlFocused(editor.locator('#movement-quantity')); await expect(await revealTabbedControl(editor.locator('#inventory-destination-error'))).toBeVisible(); await expect(editor.locator('#movement-reason-error')).toHaveCount(0);
  await (await revealTabbedControl(editor.locator('#movement-quantity'))).fill('0'); await submit.click(); await expect(editor.locator('#movement-quantity-error')).toContainText('supérieure');
  await (await revealTabbedControl(editor.locator('#movement-quantity'))).fill('0.5'); await submit.click(); await expect(editor.locator('#movement-quantity-error')).toContainText('entiers');
  await (await revealTabbedControl(editor.locator('#movement-kind'))).selectOption('transfer'); await (await revealTabbedControl(editor.locator('#movement-quantity'))).fill('2'); await (await revealTabbedControl(editor.locator('#movement-reason'))).fill('Retained reason');
@@ -1185,8 +1660,8 @@ test('inventory movements validate exact quantities and locations, retain reject
  await submit.click(); await expectControlFocused(editor.locator('#inventory-destination')); await expect(editor).not.toContainText('Private'); await expect(editor.locator('#movement-reason')).toHaveValue('Retained reason'); await expect(editor.locator('#movement-quantity')).toBeEnabled();
  await (await revealTabbedControl(editor.locator('#inventory-destination'))).selectOption('one'); await expect(editor.locator('#inventory-destination-error')).toHaveCount(0); await (await revealTabbedControl(editor.locator('#inventory-destination'))).selectOption('two');
  reject = false; await submit.click(); await expect(editor).toHaveCount(0); expect(attempts).toHaveLength(2); expect(attempts[0].request_id).not.toBe(attempts[1].request_id); expect(writes).toHaveLength(1);
- await detail.getByRole('button', { name: 'Enregistrer un mouvement', exact: true }).click(); await (await revealTabbedControl(editor.locator('#movement-kind'))).selectOption('count'); await (await revealTabbedControl(editor.locator('#movement-quantity'))).fill('0'); await (await revealTabbedControl(editor.locator('#movement-reason'))).fill('Physical count'); await (await revealTabbedControl(editor.locator('#inventory-destination'))).selectOption('one'); await submit.click(); await expect(editor).toHaveCount(0);
- expect(writes).toHaveLength(2); expect(writes[1].input).toMatchObject({ kind: 'count', quantity: '0', destination: { id: 'one' } }); expect(failures).toEqual([]);
+ await detail.getByRole('button', { name: 'Enregistrer un mouvement', exact: true }).click(); await (await revealTabbedControl(editor.locator('#movement-kind'))).selectOption('count'); await (await revealTabbedControl(editor.locator('#movement-quantity'))).fill('0'); await (await revealTabbedControl(editor.locator('#inventory-destination'))).selectOption('one'); await submit.click(); await expect(editor).toHaveCount(0);
+ expect(writes).toHaveLength(2); expect(writes[1].input).toMatchObject({ kind: 'count', quantity: '0', destination: { id: 'one' } }); expect(writes[1].input).not.toHaveProperty('reason'); expect(failures).toEqual([]);
 });
 
 test('inventory uncertain writes guard departure and retry exactly the same immutable stock request', async ({ page }) => {
@@ -1230,7 +1705,7 @@ test('inventory conflict reload confirms discarded item and movement drafts befo
 
 async function hardwareEditorSession(page: Page) {
  const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
- const device = { id: 'draft-device', name: 'Fictional probe', category: 'sensor', status: 'active', location: null, assetTag: 'PROBE', manufacturer: null, model: null, serialNumber: null, description: 'Original notes', channelsCount: 1, enabledChannelsCount: 1 };
+ const device = { id: 'draft-device', name: 'Fictional probe', category: 'sensor', status: 'active', locations: [], plants: [], plantsCount: 0, assetTag: 'PROBE', manufacturer: null, model: null, serialNumber: null, description: 'Original notes', channelsCount: 1, enabledChannelsCount: 1 };
  const type = { id: 'draft-type', name: 'Fictional temperature', code: 'temperature', nature: 'temperature', unit: '°C', decimalPlaces: 2, description: 'Original type notes', sensorsCount: 1 };
  const sensor = { id: 'draft-channel', name: 'Fictional channel', channelKey: 'temperature', isEnabled: true, expectedIntervalSeconds: 300, description: 'Original channel notes', device, measurementType: type };
  const writes: { path: string; input: Record<string, unknown> }[] = []; const meta = { current_page: 1, last_page: 1, total: 1, per_page: 20 };
@@ -1285,7 +1760,12 @@ test('contextual channel drafts protect their parent closure and in-flight saves
  await editor.getByRole('button', { name: /^(?:Enregistrer le canal|Créer)$/, exact: true }).click();
  try { await expect.poll(() => writing).toBe(true); await page.keyboard.press('Escape'); await expect(editor).toBeVisible(); await page.goBack(); await expect(page).toHaveURL(/\/hardware(?:\?asset=draft-device)?$/); let warned = false; page.once('dialog', async prompt => { warned = prompt.type() === 'beforeunload'; await prompt.dismiss(); }); await page.reload({ timeout: 1500 }).catch(() => null); expect(warned).toBe(true); }
  finally { release(); }
- await expect(editor).toHaveCount(0); await detail.getByRole('button', { name: 'Fermer la fiche matériel', exact: true }).click(); await expect(detail).toHaveCount(0); await openModule(page, 'home'); expect(writes).toHaveLength(1); expect(failures).toEqual([]);
+ await expect(editor).toHaveCount(0);
+ const success = page.getByRole('status').filter({ hasText: 'Canal créé.' });
+ await expect(success).toBeVisible();
+ await detail.getByRole('button', { name: 'Fermer la fiche matériel', exact: true }).click({ timeout: 3000 });
+ await expect(detail).toHaveCount(0); await expect(success).toBeVisible();
+ await openModule(page, 'home'); expect(writes).toHaveLength(1); expect(failures).toEqual([]);
 });
 
 test('measurement-type drafts preserve validation failures, prevent tab loss and keep in-use semantics locked', async ({ page }) => {
@@ -1664,7 +2144,7 @@ async function journalFileEditorSession(page: Page, module: 'events' | 'document
  await page.route('**/api/v1/events**', handler); await page.route('**/api/v1/documents**', handler); await page.route('**/api/v1/document-folders**', handler);
  await page.route('**/api/v1/locations/options?*', route => route.fulfill({ json: locationOptionPage([{ kind: 'site', id: 'site-one', name: 'Fictional site', canSelect: true, children: [] }], new URL(route.request().url())) }));
  await openModule(page, module);
- await expect(page.getByRole('button', { name: module === 'events' ? 'Corriger Fictional observation' : 'Modifier Fictional manual', exact: true })).toBeVisible();
+ await expect(page.getByRole('button', { name: module === 'events' ? 'Corriger Fictional observation' : 'Visionner manual.txt', exact: true })).toBeVisible();
  return { state, failures };
 }
 const draftWarning = (page: Page) => page.getByRole('dialog', { name: 'Modifications non enregistrées', exact: true });
@@ -1744,7 +2224,10 @@ test('folder edits protect hierarchy drafts and recover current versions after n
 for (const parent of ['', 'manuals']) test(`file moves create a destination inside the same dialog (${parent || 'root'})`, async ({ page }) => {
  if (parent) await page.setViewportSize({ width: 390, height: 844 });
  const { state, failures } = await journalFileEditorSession(page, 'documents');
- await page.getByRole('button', { name: 'Déplacer Fictional manual', exact: true }).click();
+ if (parent) {
+  await page.getByRole('button', { name: 'Actions pour Fictional manual', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Déplacer', exact: true }).click();
+ } else await page.getByRole('button', { name: 'Déplacer Fictional manual', exact: true }).click();
  const editor = page.getByRole('dialog', { name: 'Déplacer Fictional manual', exact: true });
  await (await revealTabbedControl(editor.locator('#file-destination'))).selectOption(parent);
  await editor.getByRole('button', { name: 'Nouveau dossier', exact: true }).click();
@@ -2175,6 +2658,8 @@ test('mobile reference catalog searches and loads additional pages inside the st
 test('breadcrumb neighbor menus navigate workspaces, sibling pages and grouped sections on mobile', async ({ page }) => {
  const { failures } = await syntheticSession(page, 'admin', []);
  const breadcrumb = page.getByRole('navigation', { name: 'Fil d’Ariane', exact: true });
+ const headerBreadcrumb = page.locator('.app-header .header-brand + .app-breadcrumb');
+ await expect(headerBreadcrumb).toBeVisible();
  await breadcrumb.getByRole('button', { name: 'Choisir une page depuis Tableau de bord', exact: true }).click();
  await page.getByRole('menuitem', { name: 'Culture', exact: true }).click();
  await expect(page).toHaveURL(/\/plants(?:\?|$)/);
@@ -2188,6 +2673,7 @@ test('breadcrumb neighbor menus navigate workspaces, sibling pages and grouped s
  await page.keyboard.press('Enter');
  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
  await expect(page).toHaveURL(/\/strains(?:\?|$)/);
+ await expect(headerBreadcrumb).toBeVisible();
  await expect(breadcrumb.locator('[aria-current=page]')).toHaveText('Variétés');
  await openModule(page, 'mqtt');
  await breadcrumb.getByRole('button', { name: 'Choisir une page depuis MQTT', exact: true }).click();
@@ -2231,6 +2717,53 @@ test('breadcrumb menus expose only the workspaces and sections allowed for the u
  await breadcrumb.getByRole('button', { name: 'Choisir une page depuis Réglages', exact: true }).click();
  await expect(page.getByRole('menuitem')).toHaveText(['Réglages', 'Inventaire', 'Fichiers']);
  await page.keyboard.press('Escape');
+ expect(failures).toEqual([]);
+});
+
+test('location-scoped integration managers cannot open Bluetooth or administrative settings', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'member', ['integrations.manage']);
+ await page.route('**/api/v1/auth/user', route => route.fulfill({ json: { data: {
+  id: 'fictional-user', name: 'Fictional User', email: 'fictional@example.test', isActive: true, oidcLinked: false,
+  permissionRoles: [], permissions: ['integrations.manage'], locationAccess: [{ id: 'site-one', type: 'site', name: 'Fictional Site' }],
+ } } }));
+ const protectedReads: string[] = [];
+ await page.route(/\/api\/v1\/(integrations\/bluetooth|connection-settings)(?:\/|\?|$)/, route => {
+  protectedReads.push(route.request().url());
+  return route.fulfill({ status: 403, json: { error: { code: 'auth.errors.forbidden' } } });
+ });
+ await page.goto('/integrations/bluetooth');
+ await expect(page).toHaveURL(/\/$/);
+ await page.getByTestId('nav-integration').click();
+ await expect(page.getByTestId('nav-item-ha')).toBeVisible();
+ await expect(page.getByTestId('nav-item-bluetooth')).toHaveCount(0);
+ await page.getByRole('navigation', { name: 'Fil d’Ariane', exact: true })
+  .getByRole('button', { name: 'Choisir une page depuis Tableau de bord', exact: true }).click();
+ await page.getByRole('menuitem', { name: 'Intégrations', exact: true }).click();
+ await expect(page).toHaveURL(/\/integrations\/home-assistant$/);
+ await page.goto('/settings/connections');
+ await expect(page).toHaveURL(/\/$/);
+ await openModule(page, 'instanceSettings');
+ await expect(page.getByRole('tab', { name: 'Connexions', exact: true })).toHaveCount(0);
+ expect(protectedReads).toEqual([]);
+ expect(failures).toEqual([]);
+});
+
+test('a persistent 403 leaves the rejected view without restarting the session', async ({ page }) => {
+ const { failures, requests } = await syntheticSession(page, 'member', ['integrations.manage']);
+ const previousStartupRequests = requests.filter(path => path.endsWith('/setup')).length;
+ let deniedReads = 0;
+ await page.route('**/api/v1/integrations/home-assistant', route => {
+  deniedReads++;
+  return route.fulfill({ status: 403, json: { error: { code: 'auth.errors.forbidden' } } });
+ });
+ await openModule(page, 'ha');
+ await expect(page).toHaveURL(/\/$/);
+ await expect(page.getByTestId('plant-home')).toBeVisible();
+ await expect(page.getByText('Votre compte ne dispose pas de cette autorisation.', { exact: true })).toHaveCount(1);
+ await openModule(page, 'plants');
+ await expect(page).toHaveURL(/\/plants$/);
+ expect(deniedReads).toBe(1);
+ expect(requests.filter(path => path.endsWith('/setup'))).toHaveLength(previousStartupRequests);
  expect(failures).toEqual([]);
 });
 
@@ -2399,6 +2932,37 @@ test('user profile tags retain native close controls and save the selected acces
  expect(failures).toEqual([]);
 });
 
+test('Home Assistant pump allows stopping and starting hardware without any linked plant', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'admin', ['administration.view', 'assets.manage']);
+ const meta = { current_page: 1, last_page: 1, total: 1, per_page: 20 };
+ const sensor = { id: 'valve', name: 'Valve', device: { id: 'pump', name: 'Irrigation', category: 'pump' }, switchControl: { kind: 'pump', canControl: true } };
+ const link = { id: 'valve-link', entityId: 'valve.irrigation', isEnabled: true, lastSuccessAt: null, sensor };
+ const commands: string[] = [];
+ await page.route('**/api/v1/integrations/home-assistant**', route =>
+  route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/links') ? { data: [link], meta } : { data: { configured: true } } }));
+ await page.route('**/api/v1/assets/pump/**', route => {
+  const path = new URL(route.request().url()).pathname;
+  if (path.endsWith('/pump-context')) return route.fulfill({ json: { data: {
+   mode: 'auto', canRunWithoutPlant: true, canStopDirectly: true, plants: [], plantsMeta: { ...meta, total: 0 },
+  } } });
+  if (route.request().method() !== 'POST') throw new Error(path);
+  if (path.endsWith('/activate')) expect(route.request().postDataJSON().plant_id).toBeNull();
+  commands.push(path);
+  return route.fulfill({ json: { data: {} } });
+ });
+ await openModule(page, 'ha');
+ await page.getByRole('button', { name: 'Commander Irrigation', exact: true }).click();
+ const controls = page.getByRole('dialog', { name: 'Irrigation', exact: true });
+ await expect(controls.getByRole('button', { name: 'Démarrer', exact: true })).toBeVisible();
+ expect(commands).toEqual([]);
+ await controls.getByRole('button', { name: 'Arrêter', exact: true }).click();
+ await expect.poll(() => commands.length).toBe(1);
+ await controls.getByRole('button', { name: 'Démarrer', exact: true }).click();
+ await expect.poll(() => commands).toEqual(['/api/v1/assets/pump/pump-stop', '/api/v1/assets/pump/activate']);
+ await expect(controls.getByRole('button', { name: 'Déclarer l’arrosage', exact: true })).toHaveCount(0);
+ expect(failures).toEqual([]);
+});
+
 for (const provider of ['home-assistant', 'homebridge'] as const) test(`${provider} entity picker preserves import limits and usable padded content`, async ({ page }) => {
  const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
  const rows = Array.from({ length: 12 }, (_, index) => ({ id: `device:${provider}_${index}`, name: `Entity ${index}`, category: 'sensor', entityCount: 3, importedCount: index === 0 ? 3 : 0, entities: ['Temperature', 'Humidity', 'Battery'].map((name, channel) => ({ id: `${provider}-${index}-${channel}`, name, unit: channel ? '%' : '°C' })), available: index !== 1, imported: index === 0 }));
@@ -2534,5 +3098,137 @@ test('empty seed stock disables plant creation on strain cards and details and i
  await expect(editor.locator('#plant-strain-select option[value="seed-strain-1"]')).toBeEnabled();
  await (await revealTabbedControl(editor.locator('#plant-strain-select'))).selectOption('seed-strain-1');
  await expect(editor.getByRole('button', { name: 'Créer', exact: true })).toBeEnabled();
+ expect(failures).toEqual([]);
+});
+
+test('compact navigation reaches settings and keeps the selected section on desktop', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const { failures } = await syntheticSession(page, 'admin', ['administration.view']);
+ await openModule(page, 'cycleSettings');
+ await expect(page).toHaveURL(/\/settings\/lifecycle$/);
+ await expect(page.locator('.settings-tabs .section-trigger')).toContainText('Cycle');
+ await page.setViewportSize({ width: 1280, height: 850 });
+ await expect(page.getByRole('tab', { name: 'Cycle', exact: true })).toHaveAttribute('aria-selected', 'true');
+ await expect(page.getByRole('tab', { name: 'À propos', exact: true })).toBeInViewport();
+ expect(failures).toEqual([]);
+});
+
+test('compact filters can be removed without clearing the search or re-opening the panel', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const { failures } = await inventorySession(page);
+ const toggle = page.getByRole('button', { name: /^Filtres/ });
+ await page.locator('#inventory-search').fill('stock');
+ await toggle.click();
+ await page.locator('#inventory-type-filter').selectOption('seeds');
+ await expect(page).toHaveURL(/type=seeds/);
+ await toggle.click();
+ await page.getByRole('button', { name: /Retirer le filtre .*graine/i }).click();
+ await expect(page).not.toHaveURL(/type=seeds/);
+ await expect(page.locator('#inventory-search')).toHaveValue('stock');
+ await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+ expect(failures).toEqual([]);
+});
+
+test('compact files keep the preview separate from the menu for the selected file', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const { failures } = await journalFileEditorSession(page, 'documents');
+ await expect(page.getByRole('button', { name: 'Visionner manual.txt' })).toBeVisible();
+ await page.getByRole('button', { name: 'Actions pour Fictional manual' }).click();
+ await page.getByRole('menuitem', { name: 'Modifier', exact: true }).click();
+ await expect(page.getByRole('dialog').locator('#document-title')).toHaveValue('Fictional manual');
+ expect(failures).toEqual([]);
+});
+
+test('quick access respects permissions, opens records and ignores an earlier search', async ({ page }) => {
+ const { failures } = await syntheticSession(page, 'member', []);
+ await page.keyboard.press('Control+k');
+ const dialog = page.getByRole('dialog', { name: 'Rechercher' });
+ const field = dialog.getByRole('searchbox');
+ await expect(field).toBeFocused();
+ await expect(dialog.getByText('Utilisateurs', { exact: true })).toHaveCount(0);
+ await expect(dialog.getByText('Home Assistant')).toHaveCount(0);
+ const id = 'a4d5aa86-f829-4e31-bf19-d25505709f90';
+ await page.route('**/api/v1/plants?search=*', async route => {
+  const name = new URL(route.request().url()).searchParams.get('search');
+  if (name === 'earlier') await new Promise(resolve => setTimeout(resolve, 600));
+  await route.fulfill({ json: { data: [{ id, name }] } });
+ });
+ await field.fill('earlier');
+ await page.waitForRequest('**/api/v1/plants?search=earlier*');
+ await field.fill('Fictional Blue');
+ await expect(dialog.getByText('Fictional Blue')).toBeVisible();
+ await field.press('ArrowDown');
+ await page.keyboard.press('Enter');
+ await expect(page).toHaveURL(new RegExp('/plants\\?plant=' + id));
+ await expect(dialog).toHaveCount(0);
+ expect(failures).toEqual([]);
+});
+
+test('quick access keeps mobile shortcuts after a reload and handles partial results', async ({ page }) => {
+ await page.setViewportSize({ width: 360, height: 740 });
+ await syntheticSession(page, 'member', []);
+ const bar = page.getByRole('navigation', { name: 'Raccourcis' });
+ await bar.getByRole('button', { name: 'Rechercher' }).click();
+ const dialog = page.getByRole('dialog', { name: 'Rechercher' });
+ await dialog.getByRole('button', { name: 'Raccourci pour Mesures' }).click();
+ await Promise.all([
+  page.waitForResponse(response => response.url().endsWith('/account/ui-preferences') && response.request().method() === 'PATCH'
+   && response.request().postDataJSON().entries.some((entry: { key: string; value: unknown }) =>
+    entry.key === 'layout:quick-access' && Array.isArray(entry.value) && entry.value.includes('catalog'))),
+  dialog.getByRole('button', { name: 'Raccourci pour Variétés' }).click(),
+ ]);
+ await page.keyboard.press('Escape');
+ await page.reload();
+ await expect(bar.getByRole('button', { name: 'Variétés' })).toBeVisible();
+ await expect(bar.getByRole('button', { name: 'Mesures' })).toHaveCount(0);
+ await bar.getByRole('button', { name: 'Rechercher' }).click();
+ await page.route('**/api/v1/assets?search=*', route => route.fulfill({ status: 503, json: {} }));
+ await dialog.getByRole('searchbox').fill('varietes');
+ await expect(dialog.getByText('Certaines fiches sont indisponibles.')).toBeVisible();
+ await dialog.getByRole('button', { name: 'Variétés Culture' }).click();
+ await expect(page).toHaveURL(/\/strains$/);
+});
+
+test('admin status opens the recovery guide without changing settings or starting a restore', async ({ page }) => {
+ const { requests, failures } = await syntheticSession(page, 'admin', []);
+ await page.route('**/api/v1/measurement-retention', route => route.fulfill({ json: { data: { policy: { days: null, version: 1 }, runs: [] } } }));
+ await openModule(page, 'instanceSettings');
+ expect(requests).not.toContain('/api/v1/instance-settings/status');
+ await page.getByRole('tab', { name: 'Données', exact: true }).click();
+ const health = page.getByRole('region', { name: 'État de l’application' });
+ await expect(health.getByText('2 Gio libres')).toBeVisible();
+ await health.getByText('Derniers changements de réglages').click();
+ await expect(health.getByText('Fictional Admin')).toBeVisible();
+ await page.setViewportSize({ width: 360, height: 740 });
+ await health.getByRole('button', { name: 'Guide de restauration' }).click();
+ const guide = page.getByRole('dialog', { name: 'Restaurer une sauvegarde Docker' });
+ await expect(guide.getByRole('link')).toHaveAttribute('href', /wiki\/deployment#back-up-and-restore$/);
+ await page.keyboard.press('Escape');
+ await expect(guide).toHaveCount(0);
+ expect(failures).toEqual([]);
+});
+
+test('visual journal paginates private activity, follows the selected day and links to the channel', async ({page}) => {
+ const { failures } = await syntheticSession(page,'admin',[]);
+ const days: string[] = [];
+ await page.route('**/journal/visual?*', route => {
+  const params = new URL(route.request().url()).searchParams;
+  const day = params.get('day')!;
+  days.push(day);
+  const number = Number(params.get('page'));
+  const empty = day === '2026-04-04';
+  const event = {id:'reading',kind:'reading',title:'Channel 45',target:'channel',detail:'21 °C',at:'2026-04-03T08:15:00Z'};
+  return route.fulfill({ json: { current_page:number, last_page:empty ? 1 : 2, total:empty ? 0 : 25,
+   data: empty ? [] : [number === 1 ? event : {...event,id:'next',title:'Next reading'}] } });
+ });
+ await openModule(page,'events');
+ await page.getByRole('button',{name:'Journal visuel'}).click();
+ const dialog=page.getByRole('dialog',{name:'Journal visuel'});
+ await expect(dialog.getByRole('link',{name:'Channel 45'})).toHaveAttribute('href','/measurements?sensor=channel');
+ await dialog.getByRole('button',{name:'Page suivante',exact:true}).click();
+ await expect(dialog.getByText('Next reading')).toBeVisible();
+ await dialog.locator('input[type=date]').fill('2026-04-04');
+ await expect(dialog.getByText(/Aucun événement, aucune photo/)).toBeVisible();
+ expect(days.at(-1)).toBe('2026-04-04');
  expect(failures).toEqual([]);
 });

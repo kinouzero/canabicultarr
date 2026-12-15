@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AssetCategory;
 use App\Enums\AssetStatus;
 use App\Enums\MeasurementNature;
 use App\Exceptions\MeasurementException;
@@ -134,7 +135,15 @@ class RemoteSensorImport
         }
         $devices = $inventory['devices'] ?? $this->client->devices($entities);
         $instance = $this->client->instanceKey();
-        $result = DB::transaction(function () use ($actor, $entities, $states, $devices, $instance, $inventory) {
+        $valves = [];
+        if ($this->client instanceof HomeAssistantClient) {
+            foreach ($states as $entity => $state) {
+                if (str_starts_with($entity, 'valve.') && $this->client->controlEntity($state) === $entity) {
+                    $valves[$this->sourceKey($devices[$entity], $entity)][] = $entity;
+                }
+            }
+        }
+        $result = DB::transaction(function () use ($actor, $entities, $states, $devices, $instance, $inventory, $valves) {
             // Serialize imports globally so distinct administrators reuse the same registry devices/types.
             DB::table('application_setup')->where('id', 1)->lockForUpdate()->firstOrFail();
             $current = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
@@ -186,6 +195,10 @@ class RemoteSensorImport
                 $asset = Asset::whereKey($device->asset_id)->lockForUpdate()->firstOrFail();
                 if ($asset->status === AssetStatus::Retired) {
                     throw new MeasurementException('measurements.errors.deviceRetired', 409);
+                }
+                // Bind a single new water valve, never pick between outputs or replace an explicit control.
+                if (($valves[$sourceKey] ?? []) === [$entity] && $asset->category === AssetCategory::Pump && ! $asset->pump_control) {
+                    $asset->update(['pump_control' => PumpControl::defaultHomeAssistantControl($instance, $entity)]);
                 }
                 $unit = $state['attributes']['unit_of_measurement'] ?? null;
                 $class = $state['attributes']['device_class'] ?? 'numeric';

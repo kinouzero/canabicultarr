@@ -8,6 +8,9 @@ export interface EntityOption {
  entities: { id: string; name: string; unit: string | null }[];
 }
 export interface RemoteSyncStatus { eventsEnabled: boolean; enabled: boolean; configurationValid: boolean; intervalSeconds: number | null; linksCount: number; lastAttemptAt: string | null; lastSuccessAt: string | null; nextEligibleAt: string | null }
+export interface HomeAssistantDeviceIssue {
+ assetId: string; name: string; status: 'missing' | 'unavailable'; channels: number; plants: number; revision: string | null;
+}
 export interface RemoteSensorLink { nextSyncAt?: string | null; id: string; entityId: string; sensor: Sensor; isEnabled: boolean; version: number; lastAttemptAt: string | null; lastSuccessAt: string | null; lastError: string | null }
 export interface MeasurementProvenance { status: 'recorded' | 'unknown' | 'legacy'; revisionId: number | null; assetId?: string; sensorId?: string; source?: { kind: 'home_assistant' | 'homebridge' | 'http' | 'mqtt' | 'bluetooth'; id: string; instanceKey: string | null }; assignments: (DeviceAssignment & { asset: { id: string; name: string } }) | null }
 export type MeasurementQuality = 'unknown' | 'good' | 'suspect' | 'invalid';
@@ -30,5 +33,7 @@ export function remoteIntegrationApi(provider: 'home-assistant' | 'homebridge') 
 export const homebridgeApi = remoteIntegrationApi('homebridge');
 export const measurementsApi = {
  ...remoteIntegrationApi('home-assistant'),
+ checkDevices: (assetIds: string[], signal: AbortSignal) => apiRequest<HomeAssistantDeviceIssue[]>('integrations/home-assistant/devices/check', { asset_ids: assetIds }, { signal }),
+ removeDevice: (assetId: string, revision: string) => apiRequest<void>(`integrations/home-assistant/devices/${encodeURIComponent(assetId)}`, { revision }, { method: 'DELETE' }),
  readings: (id: string, filters: Record<string, string>, page = 1) => apiRequest<MeasurementPage>(`sensors/${encodeURIComponent(id)}/measurements?${new URLSearchParams({ ...filters, page: String(page) })}`, undefined, { raw: true }),
 };

@@ -14,6 +14,7 @@ export interface MeasurementTypeInput { nature: MeasurementNature; name: string;
 export type MeasurementTypeSummary = Pick<MeasurementType, 'id' | 'name' | 'code' | 'unit' | 'nature' | 'decimalPlaces'>;
 export interface SensorDevice extends DeviceAssignment { id: string; name: string; category: AssetCategory; status: AssetStatus }
 export interface Sensor {
+  canDelete?: boolean;
   switchControl?: { kind: 'switch' | 'pump'; canControl: boolean } | null;
   id: string; name: string; channelKey: string; isEnabled: boolean;
   expectedIntervalSeconds: number | null; description: string | null;

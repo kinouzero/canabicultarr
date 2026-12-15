@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\ReportException;
 use App\Models\AlertEpisode;
+use App\Models\AlertRule;
 use App\Models\Measurement;
 use App\Models\Sensor;
 use App\Models\User;
@@ -133,6 +134,19 @@ class SensorReporting
         return $row ? ['id' => $row->id, 'quality' => $row->quality, 'value' => $row->value, 'unit' => $row->unit, 'observedAt' => $row->observed_at->toISOString(), 'receivedAt' => $row->received_at->toISOString()] : null;
     }
 
+    /** Current limits are reference lines, independent of historical alert episodes. */
+    private function thresholds(Sensor $sensor): array
+    {
+        $limits = AlertRule::where('sensor_id', $sensor->id)->where('kind', 'threshold')->where('is_enabled', true)
+            ->selectRaw('MAX(CAST(minimum AS DECIMAL(32,9))) AS minimum, MIN(CAST(maximum AS DECIMAL(32,9))) AS maximum')
+            ->toBase()->first();
+
+        return [
+            'minimum' => $limits->minimum === null ? null : (string) $limits->minimum,
+            'maximum' => $limits->maximum === null ? null : (string) $limits->maximum,
+        ];
+    }
+
     private function alertSummary(Sensor $sensor, CarbonImmutable $from, CarbonImmutable $to): array
     {
         $query = AlertEpisode::whereHas('rule', fn ($q) => $q->where('sensor_id', $sensor->id));
@@ -198,7 +212,7 @@ class SensorReporting
                 $gap($previous, $to);
             }
 
-            return ['sensor' => $sensor, 'window' => ['from' => $from->toISOString(), 'to' => $to->toISOString(), 'asOf' => $asOf->toISOString(), 'groupBy' => $group], 'statistics' => [...$this->finish($stats), 'first' => $this->observation($first), 'last' => $this->observation($last), 'largestGapSeconds' => $largest, 'gapCount' => $gapCount, 'gapThresholdSeconds' => $threshold === null ? null : (int) ($threshold / 1000000)], 'buckets' => array_values(array_map(fn ($b) => $this->finish($b), $buckets)), 'alerts' => $this->alertSummary($sensor, $from, $to), 'exportLimit' => self::MAX_EXPORT_ROWS];
+            return ['sensor' => $sensor, 'window' => ['from' => $from->toISOString(), 'to' => $to->toISOString(), 'asOf' => $asOf->toISOString(), 'groupBy' => $group], 'statistics' => [...$this->finish($stats), 'first' => $this->observation($first), 'last' => $this->observation($last), 'largestGapSeconds' => $largest, 'gapCount' => $gapCount, 'gapThresholdSeconds' => $threshold === null ? null : (int) ($threshold / 1000000)], 'buckets' => array_values(array_map(fn ($b) => $this->finish($b), $buckets)), 'thresholds' => $this->thresholds($sensor), 'alerts' => $this->alertSummary($sensor, $from, $to), 'exportLimit' => self::MAX_EXPORT_ROWS];
         });
         $this->authorize($actor, $sensor);
 

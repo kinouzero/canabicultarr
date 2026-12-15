@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Storage;
 
 class InstanceBackup
 {
-    private const ARCHIVE = '/^canabicultarr-\d{8}T\d{6}Z-[a-f0-9]{12}\.tar\.age$/D';
+    public const ARCHIVE = '/^canabicultarr-\d{8}T\d{6}Z-[a-f0-9]{12}\.tar\.age$/D';
 
     public static function scheduleIsValid(): bool
     {
@@ -27,12 +27,45 @@ class InstanceBackup
             && in_array(config('backup.timezone'), DateTimeZone::listIdentifiers(), true);
     }
 
+    public static function recipientConfigured(): bool
+    {
+        return (bool) preg_match('/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/D', (string) config('backup.recipient'));
+    }
+
+    public static function archiveSummary(): ?array
+    {
+        $path = (string) config('backup.path');
+        if (! str_starts_with($path, '/') || ! is_dir($path) || ! is_readable($path)) {
+            return null;
+        }
+
+        $names = [];
+        $visited = 0;
+        $latest = null;
+        foreach (new \FilesystemIterator($path) as $file) {
+            // A misconfigured directory must not turn a status request into an unbounded scan.
+            if (++$visited > 1000) {
+                return null;
+            }
+            if (! preg_match(self::ARCHIVE, $file->getFilename()) || $file->isLink() || ! $file->isFile() || ! $file->getSize()) {
+                continue;
+            }
+
+            $names[] = $file->getFilename();
+            $latest = max($latest, $file->getMTime());
+        }
+
+        $checked = DB::table('backup_checks')->whereIn('archive', $names)->whereNotNull('checked_at')->count();
+
+        return ['count' => count($names), 'unchecked' => count($names) - $checked, 'latestAt' => $latest === null ? null : gmdate(DATE_ATOM, $latest)];
+    }
+
     public function create(): string
     {
         $path = rtrim((string) config('backup.path'), '/');
         $keep = filter_var(config('backup.keep'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $recipient = (string) config('backup.recipient');
-        if (! preg_match('/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/D', $recipient)) {
+        if (! self::recipientConfigured()) {
             throw new BackupException('Set BACKUP_RECIPIENT to a native age public key.');
         }
         if ($keep === false || ! str_starts_with($path, '/')) {
@@ -42,6 +75,9 @@ class InstanceBackup
         $mode = umask(0077);
         try {
             File::ensureDirectoryExists($path, 0700);
+            if (is_link($path.'/.backup.lock')) {
+                throw new BackupException('Invalid backup directory lock.');
+            }
             $lock = fopen($path.'/.backup.lock', 'c');
             if ($lock === false) {
                 throw new BackupException('The backup directory lock could not be opened.');
@@ -50,6 +86,12 @@ class InstanceBackup
                 if (! flock($lock, LOCK_EX | LOCK_NB)) {
                     throw new BackupException('Another backup is already running in this directory.');
                 }
+
+                $path = realpath($path);
+                if ($path === false) {
+                    throw new BackupException('The backup directory could not be resolved.');
+                }
+                $this->cleanInterruptedBackups($path);
 
                 return $this->writeArchive($path, $recipient, $keep);
             } finally {
@@ -60,19 +102,63 @@ class InstanceBackup
         }
     }
 
+    private function stagingPath(string $path, string $name): string
+    {
+        return sys_get_temp_dir().'/'.hash('sha256', $path).'-'.$name.'.work';
+    }
+
+    private function removeStage(string $stage): void
+    {
+        if (is_link($stage)) {
+            throw new BackupException('Refusing to clean a linked backup work directory.');
+        }
+        if (is_dir($stage)) {
+            File::deleteDirectory($stage);
+            if (is_dir($stage)) {
+                throw new BackupException('The backup work directory could not be removed.');
+            }
+        }
+    }
+
+    private function cleanInterruptedBackups(string $path): void
+    {
+        foreach (File::files($path) as $file) {
+            if ($file->isLink() || ! str_ends_with($file->getFilename(), '.part')) {
+                continue;
+            }
+            $name = substr($file->getFilename(), 0, -5);
+            if (preg_match(self::ARCHIVE, $name)) {
+                $this->removeStage($this->stagingPath($path, $name));
+                unlink($file->getPathname());
+            }
+        }
+    }
+
     private function writeArchive(string $path, string $recipient, int $keep): string
     {
         $name = 'canabicultarr-'.gmdate('Ymd\THis\Z').'-'.bin2hex(random_bytes(6)).'.tar.age';
-        $stage = sys_get_temp_dir().'/'.$name.'.work';
+        $stage = $this->stagingPath($path, $name);
         $partial = $path.'/'.$name.'.part';
-        File::ensureDirectoryExists($stage, 0700);
+        // The partial file identifies interrupted work even if PHP dies before encryption.
+        $marker = fopen($partial, 'xb');
+        if ($marker === false) {
+            throw new BackupException('The backup destination could not be reserved.');
+        }
+        fclose($marker);
         try {
-            $this->writeConfiguration($stage);
-            $this->snapshot($stage);
-            $this->run([
-                'bash', '-o', 'pipefail', '-c', 'tar -C "$1" -cf - . | age --encrypt -r "$2" -o "$3"',
-                'backup', $stage, $recipient, $partial,
-            ], 'Archive encryption failed. Check age and available disk space.');
+            if (! mkdir($stage, 0700)) {
+                throw new BackupException('The backup work directory could not be created.');
+            }
+            try {
+                $this->writeConfiguration($stage);
+                $this->snapshot($stage);
+                $this->run([
+                    'bash', '-o', 'pipefail', '-c', 'tar -C "$1" -cf - . | age --encrypt -r "$2" > "$3"',
+                    'backup', $stage, $recipient, $partial,
+                ], 'Archive encryption failed. Check age and available disk space.');
+            } finally {
+                $this->removeStage($stage);
+            }
             $archive = fopen($partial, 'r+b');
             if ($archive === false) {
                 throw new BackupException('The encrypted backup could not be opened.');
@@ -87,15 +173,13 @@ class InstanceBackup
             if (! rename($partial, $path.'/'.$name)) {
                 throw new BackupException('The completed backup could not be published.');
             }
+            BackupIntegrity::remember($name, $path.'/'.$name);
             $this->prune($path, $keep, $name);
 
             return $name;
         } finally {
-            if (is_file($partial)) {
+            if (! is_dir($stage) && is_file($partial)) {
                 unlink($partial);
-            }
-            if (! File::deleteDirectory($stage)) {
-                Log::warning('backup.staging_cleanup_failed');
             }
         }
     }
@@ -226,6 +310,8 @@ class InstanceBackup
         foreach ($files as $file) {
             if (! File::delete($file->getPathname())) {
                 Log::warning('backup.retention_failed', ['archive' => $file->getFilename()]);
+            } else {
+                DB::table('backup_checks')->where('archive', $file->getFilename())->delete();
             }
         }
     }

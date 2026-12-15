@@ -66,6 +66,23 @@ class PlantMaintenanceTest extends TestCase
         return app(DocumentLibrary::class)->upload($this->admin, ['title' => 'Fictional Note', 'subject' => ['type' => 'site', 'id' => $this->site->id]], UploadedFile::fake()->createWithContent('note.txt', 'Fictional maintenance observation.'));
     }
 
+    public function test_maintenance_correction_keeps_the_performed_date_and_initial_type(): void
+    {
+        $this->actingAs($this->admin)->postJson($this->url(), $this->input())->assertOk();
+        $event = $this->plant->events()->where('kind', 'maintained')->sole();
+        $endpoint = $this->url('events/'.$event->id.'/revisions');
+        $this->travel(2)->days();
+        $change = ['version' => $this->plant->fresh()->version, 'type' => 'pruning', 'reason' => 'Mistyped', 'comment' => 'Updated'];
+        $this->postJson($endpoint, $change)->assertNoContent();
+        $this->getJson($this->url('events'))->assertOk()->assertJsonPath('data.0.maintenance.type', 'pruning')
+            ->assertJsonPath('data.0.occurredAt', $event->occurred_at->toISOString());
+        $this->getJson($endpoint)->assertJsonPath('data.0.previous.maintenance.type', 'topping');
+        $this->postJson($endpoint, [...$change, 'version' => $this->plant->fresh()->version])->assertUnprocessable();
+        $this->assertDatabaseCount('plant_event_revisions', 1);
+        $this->postJson($endpoint, [...$change, 'version' => $this->plant->fresh()->version, 'type' => ' Custom   type '])->assertNoContent();
+        $this->getJson('/api/v1/plants/maintenance-types')->assertOk()->assertJsonFragment(['Custom type']);
+    }
+
     public function test_maintenance_requires_current_administrator_and_valid_explicit_type(): void
     {
         $this->postJson($this->url(), $this->input())->assertUnauthorized();
@@ -259,5 +276,19 @@ class PlantMaintenanceTest extends TestCase
         $this->plant->forceFill(['version' => 2])->save();
         $this->actingAs($this->admin)->postJson($this->url('waterings'), ['version' => 1, 'request_id' => $key, 'with_products' => false, 'document_ids' => []])->assertOk()->assertJsonPath('data.version', 2);
         $this->assertDatabaseCount('plant_events', 2);
+    }
+
+    public function test_recycle_type_requires_catalog_permissions_and_increments_version(): void
+    {
+        $this->actingAs($this->admin);
+        $path = '/api/v1/maintenance-types';
+        $this->postJson($path, ['name' => 'Inspect leaves'])->assertSuccessful();
+        $row = $this->getJson($path)->json('data.0');
+        $this->deleteJson($path.'/'.$row['id'], ['version' => 1])->assertSuccessful();
+        $url = '/api/v1/recycle-bin';
+        $restore = $url.'/'.$this->getJson($url)->json('data.0.id').'/restore';
+        $this->actingAs(User::factory()->create())->postJson($restore)->assertNotFound();
+        $this->actingAs($this->admin)->postJson($restore)->assertNoContent();
+        $this->getJson($path)->assertJsonPath('data.0.id', $row['id'])->assertJsonPath('data.0.version', 2);
     }
 }

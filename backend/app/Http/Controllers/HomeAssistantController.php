@@ -4,15 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\HomeAssistantRequest;
 use App\Http\Resources\RemoteSensorLinkResource;
+use App\Models\Asset;
 use App\Models\HomeAssistantLink;
 use App\Services\CollectionPagination;
 use App\Services\HomeAssistantClient;
+use App\Services\HomeAssistantDevices;
 use App\Services\IntegrationChannelFilters;
 use App\Services\LocationAccess;
 use App\Services\RemoteSensorCollection;
 use App\Services\RemoteSensorImport;
 use App\Services\RemoteSyncSchedule;
 use App\Services\SensorAdministration;
+use App\Services\SensorSwitchControl;
 
 class HomeAssistantController extends Controller
 {
@@ -49,7 +52,26 @@ class HomeAssistantController extends Controller
         $criteria = $request->validated();
         $query = HomeAssistantLink::with(SensorAdministration::relations('sensor.'));
 
-        return RemoteSensorLinkResource::collection(IntegrationChannelFilters::apply($query, $criteria, 'entity_id')->orderBy('entity_id')->paginate(CollectionPagination::size($criteria)));
+        $page = IntegrationChannelFilters::apply($query, $criteria, 'entity_id')->orderBy('entity_id')->paginate(CollectionPagination::size($criteria));
+        $sensors = $page->getCollection()->pluck('sensor');
+        $controls = app(SensorSwitchControl::class)->describe($sensors);
+        foreach ($sensors as $sensor) {
+            $sensor->setRelation('switchControl', $controls[$sensor->id] ?? null);
+        }
+
+        return RemoteSensorLinkResource::collection($page);
+    }
+
+    public function checkDevices(HomeAssistantRequest $request, HomeAssistantDevices $devices)
+    {
+        return ['data' => $devices->issues($request->user(), $request->validated('asset_ids'))];
+    }
+
+    public function removeDevice(HomeAssistantRequest $request, Asset $asset, HomeAssistantDevices $devices)
+    {
+        $devices->remove($request->user(), $asset, $request->validated('revision'));
+
+        return response()->noContent();
     }
 
     public function update(HomeAssistantRequest $request, HomeAssistantLink $link, RemoteSensorImport $import)

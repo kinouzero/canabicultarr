@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { instanceDate } from '../lib/date-time.ts';
 import { useFeedback } from '../lib/feedback';
 import PlantActionTabs from './PlantActionTabs.vue';
 import PlantInventoryFields from './PlantInventoryFields.vue';
@@ -6,7 +7,7 @@ import { emptyInventoryDraft, stockCommentContext, fertilizerPayload } from '../
 import AppIcon from './AppIcon.vue';
 import DiscardChangesDialog from './DiscardChangesDialog.vue';
 import { useUnsavedChanges } from '../lib/unsaved-changes';
-import { hasCareDraft, plantActionTab, usePlantCareValidation } from '../lib/plant-care-form';
+import { defaultWateringChoice, hasCareDraft, plantActionTab, usePlantCareValidation } from '../lib/plant-care-form';
 import { useId, computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NButton as Button } from 'naive-ui';
@@ -25,9 +26,10 @@ const attachmentBusy = ref(false); const attachmentPending = ref(false); const a
 const busy = computed(() => saving.value || attachmentBusy.value);
 const error = ref(''); const form = reactive({ choice: '', comment: '', occurredAt: '' });
 const completed = ref(false);
+const initialChoice = ref('');
 const fertilizerDraft = ref(emptyInventoryDraft());
 const fertilizerFields = ref<InstanceType<typeof PlantInventoryFields> | null>(null);
-const dirty = computed(() => !completed.value && (hasCareDraft(form, attachments.value) || busy.value || attachmentPending.value));
+const dirty = computed(() => !completed.value && (hasCareDraft({ ...form, choice: form.choice === initialChoice.value ? '' : form.choice }, attachments.value) || busy.value || attachmentPending.value));
 const unsaved = useUnsavedChanges(dirty, busy);
 const actionTab = ref('action');
 const validation = usePlantCareValidation(() => ({ ...form, documentIds: attachments.value.map(row => row.id) }), () => ({ occurred_at: 'plant-watering-date', with_products: 'plant-watering-choice', comment: 'plant-watering-comment', document_ids: 'plant-care-attachments' }), undefined, field => { actionTab.value = plantActionTab(field); });
@@ -41,18 +43,25 @@ function failure(cause: unknown) {
 }
 async function read() {
  loading.value = true; error.value = ''; validation.clear();
- try { const result = await plantsApi.get(props.plantId); if (active) plant.value = result; }
+ try {
+  const result = await plantsApi.get(props.plantId);
+  if (!active) return;
+  const choice = defaultWateringChoice(result);
+  if (form.choice === initialChoice.value) form.choice = choice;
+  initialChoice.value = choice;
+  plant.value = result;
+ }
  catch (cause) { if (active) failure(cause); }
  finally { if (active) loading.value = false; }
 }
 async function save() {
- if (attachmentPending.value) return;
+ if (attachmentPending.value || fertilizerFields.value?.loading) return;
  if (!plant.value?.canManage || plant.value.watering.status === 'unavailable' || busy.value || loading.value) return;
  if (!fertilizerFields.value?.validate()) { actionTab.value = 'action'; return; }
  if (!validation.validate()) { error.value = 'plants.validation.invalid'; return; }
  saving.value = true; error.value = '';
  try {
-  const occurredAt = form.occurredAt ? new Date(form.occurredAt).toISOString() : props.pump?.occurredAt ?? null;
+  const occurredAt = form.occurredAt ? instanceDate(form.occurredAt).toISOString() : props.pump?.occurredAt ?? null;
   await plantsApi.water(plant.value, form.choice === 'with', requestId, form.comment || null, occurredAt, attachments.value.map(row => row.id), fertilizerPayload(fertilizerDraft.value, form.choice === 'with'));
   if (active) { completed.value = true; saving.value = false; feedback.success(t('plants.watering.saved')); emit('saved'); }
  } catch (cause) { if (active) failure(cause); }
@@ -84,7 +93,7 @@ const dialogId = useId();
      </template>
     </PlantActionTabs>
    </form>
- <template #footer><div class="dialog-actions"><Button :aria-label="t('plants.watering.cancel')" type="default" :disabled="busy" @click="close"><template #icon><AppIcon name="close" /></template><span>{{ t('actions.cancel') }}</span></Button><Button :form="`${dialogId}-0`" attr-type="submit" :aria-label="t('plants.watering.confirm')" :loading="busy" :disabled="!form.choice || busy || loading || attachmentPending" type="primary"><template #icon><AppIcon name="water" /></template><span>{{ t('actions.record') }}</span></Button></div></template></FormDialog></template>
+ <template #footer><div class="dialog-actions"><Button :aria-label="t('plants.watering.cancel')" type="default" :disabled="busy" @click="close"><template #icon><AppIcon name="close" /></template><span>{{ t('actions.cancel') }}</span></Button><Button :form="`${dialogId}-0`" attr-type="submit" :aria-label="t('plants.watering.confirm')" :loading="busy" :disabled="!form.choice || busy || loading || attachmentPending || fertilizerFields?.loading" type="primary"><template #icon><AppIcon name="water" /></template><span>{{ t('actions.record') }}</span></Button></div></template></FormDialog></template>
 <style scoped>
 .field { display: grid; gap: var(--space-1-5); min-width: 0; }.field input, textarea { width: 100%; padding: var(--space-3); font: inherit; border: 1px solid var(--theme-border, #aebfb5); border-radius: .5rem; }
 fieldset { margin: var(--ui-content-gap) 0; padding: var(--space-4); border: 1px solid var(--theme-border, #c1d3c8); border-radius: .5rem; }.plant-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-grid-gap); }small { color: var(--theme-muted, #63745e); }

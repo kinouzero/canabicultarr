@@ -1,4 +1,13 @@
 {
+  "labels": "Étiquettes",
+  "sheetTitle": "Planche d’étiquettes QR",
+  "sheetFormat": "Format de la planche",
+  "sheetSize": "{paper} · {count} étiquettes ({columns} × {rows})",
+  "sheetCount": "{count} étiquette à imprimer | {count} étiquettes à imprimer",
+  "sheetHelp": "Vérifiez le format du papier et imprimez à 100 % sans en-tête ni pied de page. Toutes les pages seront imprimées.",
+  "previousSheet": "Planche précédente",
+  "nextSheet": "Planche suivante",
+  "sheetError": "Impossible de préparer toutes les étiquettes. Vérifiez la sélection et réessayez.",
   "open": "QR code",
   "title": "Étiquette QR",
   "close": "Fermer l’étiquette QR",

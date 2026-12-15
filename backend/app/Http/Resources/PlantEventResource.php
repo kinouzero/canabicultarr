@@ -10,6 +10,45 @@ class PlantEventResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        return ['container' => $this->snapshot['container'] ?? null, 'substrates' => $this->snapshot['substrates'] ?? [], 'harvestWeightGrams' => $this->snapshot['harvest_weight_grams'] ?? null, 'attachments' => $this->documents->filter(fn ($document) => Gate::forUser($request->user())->allows('view', $document))->map(fn ($document) => ['id' => $document->id, 'title' => $document->title, 'originalName' => $document->original_name, 'mediaType' => $document->media_type, 'sizeBytes' => $document->size_bytes])->values(), 'maintenance' => $this->snapshot['maintenance'] ?? null, 'id' => $this->id, 'kind' => $this->kind, 'fromPhase' => $this->from_phase, 'toPhase' => $this->to_phase, 'comment' => $this->comment, 'watering' => $this->kind === 'watered' ? ['pump' => $this->snapshot['watering']['pump'] ?? null, 'withProducts' => $this->snapshot['watering']['with_products'], 'duringFlush' => $this->snapshot['watering']['during_flush'], 'waterLiters' => $this->snapshot['watering']['water_liters'] ?? null, 'fertilizers' => $this->snapshot['watering']['fertilizers'] ?? []] : null, 'actorId' => $this->actor_uuid, 'occurredAt' => $this->occurred_at->toISOString(), 'recordedAt' => $this->recorded_at->toISOString(), 'snapshot' => $this->snapshot, 'fields' => $this->fields];
+        $values = $this->resource->currentValues();
+        $watering = $values['watering'];
+
+        $restorable = [];
+        if ($watering && ! $watering['with_products']) {
+            $restorable = $watering['fertilizers'] ?? [];
+            $values['watering']['fertilizers'] = [];
+        }
+
+        return [
+            'id' => $this->id,
+            'kind' => $this->kind,
+            'revision' => $this->resource->latestRevision?->plant_version,
+            'fromPhase' => $this->from_phase,
+            'toPhase' => $this->to_phase,
+            'comment' => $values['comment'],
+            'container' => $this->snapshot['container'] ?? null,
+            'substrates' => $values['substrates'],
+            'harvestWeightGrams' => $this->snapshot['harvest_weight_grams'] ?? null,
+            'attachments' => $this->documents
+                ->filter(fn ($document) => Gate::forUser($request->user())->allows('view', $document))
+                ->map(fn ($document) => [
+                    'id' => $document->id, 'title' => $document->title, 'originalName' => $document->original_name,
+                    'mediaType' => $document->media_type, 'sizeBytes' => $document->size_bytes,
+                ])->values(),
+            'maintenance' => $values['maintenance'],
+            'watering' => $this->kind === 'watered' ? [
+                'pump' => $watering['pump'] ?? null,
+                'withProducts' => $watering['with_products'],
+                'duringFlush' => $watering['during_flush'] ?? null,
+                'waterLiters' => $watering['water_liters'] ?? null,
+                'fertilizers' => $values['watering']['fertilizers'] ?? [],
+                ...($restorable ? ['restorableFertilizers' => $restorable] : []),
+            ] : null,
+            'actorId' => $this->actor_uuid,
+            'occurredAt' => $this->occurred_at->toISOString(),
+            'recordedAt' => $this->recorded_at->toISOString(),
+            'snapshot' => array_replace($this->snapshot, array_intersect_key($values, $this->snapshot)),
+            'fields' => $this->fields,
+        ];
     }
 }

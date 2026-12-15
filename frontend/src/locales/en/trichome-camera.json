@@ -1,0 +1,11 @@
+{
+  "preview": "Live camera preview",
+  "starting": "Waiting for camera access…",
+  "start": "Start camera",
+  "stop": "Stop camera",
+  "freeze": "Freeze frame",
+  "take": "Take photo",
+  "import": "Import photo",
+  "cameraError": "Live video is unavailable. Check your HTTPS connection and camera permissions, or use a photo.",
+  "fileError": "Couldn’t open this photo. Choose a JPEG, PNG or WebP image up to 10 MiB and 50 megapixels."
+}

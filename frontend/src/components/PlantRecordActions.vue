@@ -20,13 +20,13 @@ registerModuleMessages(mergeLocaleMessage, { en: { plantHome: en }, fr: { plantH
   <RecordCardActions v-if="plant.canManage || plant.canDelete" class="card-actions plant-card-actions">
 
    <div v-if="plant.canManage" class="plant-card-care">
-   <ListActionButton v-if="plant.watering.status !== 'unavailable'" icon="water" :label="t('plantHome.waterPlant', { name: plant.name, reference: plant.id.slice(0, 8) })" :disabled="loading" @click.stop="emit('water')" />
-   <ListActionButton v-if="canRecordMaintenance(plant.phase)" class="plant-maintenance" icon="scissors" :label="t('plants.maintenance.forPlant', { name: plant.name })" :disabled="loading" @click.stop="emit('maintenance')" />
-   <ListActionButton v-if="plant.nextAction" class="plant-lifecycle" :icon="plantActionIcon(plant.nextAction)" :label="t('plants.actionFor', { action: actionLabel(plant.nextAction, t), name: plant.name })" :disabled="loading" @click.stop="emit('lifecycle')" />
+   <ListActionButton v-if="plant.watering.status !== 'unavailable'" icon="water" :short-label="t('recordDetails.water')" :label="t('plantHome.waterPlant', { name: plant.name, reference: plant.id.slice(0, 8) })" :disabled="loading" @click.stop="emit('water')" />
+   <ListActionButton v-if="canRecordMaintenance(plant.phase)" class="plant-maintenance" icon="scissors" :short-label="t('recordDetails.maintenance')" :label="t('plants.maintenance.forPlant', { name: plant.name })" :disabled="loading" @click.stop="emit('maintenance')" />
+   <ListActionButton v-if="plant.nextAction" class="plant-lifecycle" :icon="plantActionIcon(plant.nextAction)" :short-label="actionLabel(plant.nextAction, t)" :label="t('plants.actionFor', { action: actionLabel(plant.nextAction, t), name: plant.name })" :disabled="loading" @click.stop="emit('lifecycle')" />
    </div>
    <div class="plant-card-utilities">
    <PlantCardFileActions :show-photos="showPhotos" :plant-id="plant.id" :name="plant.name" :can-manage="plant.canManage" :can-delete="!!plant.canDelete" :disabled="loading" @changed="emit('changed')" @access-lost="emit('accessLost', $event)">
-   <ListActionButton v-if="plant.canManage" class="plant-edit" icon="edit" :label="t('plants.edit', { name: plant.name })" :disabled="loading" @click.stop="emit('edit')" />
+   <ListActionButton v-if="plant.canManage" class="plant-edit" icon="edit" :short-label="t('recordDetails.edit')" :label="t('plants.edit', { name: plant.name })" :disabled="loading" @click.stop="emit('edit')" />
    </PlantCardFileActions>
    </div>
   </RecordCardActions>

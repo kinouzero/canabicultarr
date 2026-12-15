@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Asset;
 use App\Models\AssetContext;
+use App\Models\DeviceCommand;
 use App\Models\Measurement;
 use App\Models\MeasurementType;
 use App\Models\Room;
@@ -13,18 +14,23 @@ use App\Models\Strain;
 use App\Models\User;
 use App\Models\Zone;
 use App\Services\AssetAdministration;
+use App\Services\DocumentLibrary;
 use App\Services\EventContext;
+use App\Services\EventJournal;
 use App\Services\HttpMeasurementIngestion;
 use App\Services\HttpSourceAdministration;
 use App\Services\LocationAccess;
 use App\Services\PlantTracking;
+use App\Services\SensorAdministration;
 use App\Services\SourceDiagnostics;
 use Database\Seeders\AccessProfileSeeder;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -70,6 +76,178 @@ class AssetMultipleAssignmentsTest extends TestCase
         $sensor->save();
 
         return $sensor;
+    }
+
+    public function test_location_changes_only_touch_its_direct_assignments_and_require_both_permissions(): void
+    {
+        $asset = $this->hardware([$this->placement()]);
+        $path = '/api/v1/sites/'.$this->site->id;
+        $changes = fn ($attach) => ['device_changes' => [['id' => $asset->id, 'attached' => $attach]]];
+        $filter = '/api/v1/assets?location_type=site&location_id='.$this->site->id;
+        $this->actingAs($this->admin)->getJson($filter)->assertOk()->assertJsonCount(0, 'data');
+        $this->patchJson($path, $changes(true))->assertOk();
+        $this->getJson($filter)->assertOk()->assertJsonPath('data.0.id', $asset->id);
+        $this->patchJson($path, $changes(false))->assertOk();
+        $this->assertSame($this->zone->id, $asset->fresh()->locationDetails()['id']);
+        $this->patchJson($path, ['name' => 'Rollback', 'device_changes' => [['id' => (string) Str::uuid(), 'attached' => true]]])->assertUnprocessable();
+        $this->assertSame('First site', $this->site->fresh()->name);
+        $locationManager = User::factory()->create(['permission_grants' => ['locations.manage']]);
+        $this->actingAs($locationManager)->patchJson($path, $changes(true))->assertForbidden();
+        $newRoom = $this->actingAs($this->admin)->postJson($path.'/rooms', ['name' => 'Lab', ...$changes(true)])->assertCreated()->json('data.id');
+        $this->assertDatabaseHas('asset_locations', ['asset_id' => $asset->id, 'room_id' => $newRoom]);
+        $this->assertDatabaseHas('asset_locations', ['asset_id' => $asset->id, 'zone_id' => $this->zone->id]);
+    }
+
+    public function test_permanent_removal_is_explicit_scoped_and_removes_measurements_and_sources(): void
+    {
+        $asset = $this->hardware([$this->placement()]);
+        $channel = $this->sensor($asset);
+        $other = app(SensorAdministration::class)->save($this->admin, ['name' => 'Second', 'channel_key' => 'other', 'device_id' => $asset->id, 'measurement_type_id' => $channel->measurement_type_id]);
+        foreach ([$channel, $other] as $sensor) {
+            [$source, $token] = app(HttpSourceAdministration::class)->apply($this->admin, ['sensor_id' => $sensor->id, 'expires_days' => 90]);
+            $this->assertSame('stored', app(HttpMeasurementIngestion::class)->ingest($source, $token, ['observed_at' => now()->toISOString(), 'value' => '21', 'unit' => '°C']));
+        }
+        $plant = app(PlantTracking::class)->create($this->admin, [
+            'name' => 'Linked plant', 'strain_id' => Strain::create(['name' => 'Example'])->id, 'request_id' => (string) Str::uuid(),
+            'location' => ['type' => 'site', 'id' => $this->site->id], 'planned' => true,
+            'device_ids' => [$asset->id], 'summary_sensor_ids' => [$channel->id, $other->id],
+        ]);
+        $path = '/api/v1/assets/'.$asset->id;
+        $confirm = ['confirm_id' => $asset->id];
+        $this->actingAs(User::factory()->create())->deleteJson($path, $confirm)->assertForbidden();
+        $manager = User::factory()->create(['permission_grants' => ['assets.manage', 'sensors.manage', 'plants.manage']]);
+        $this->actingAs($manager)->deleteJson($path, $confirm)->assertForbidden();
+        $this->actingAs($this->admin)->deleteJson($path)->assertUnprocessable();
+        $url = '/api/v1/sensors/'.$channel->id;
+        $this->deleteJson($url, $confirm)->assertUnprocessable();
+        $this->assertDatabaseCount('measurements', 2);
+        $this->deleteJson($url, ['confirm_id' => $channel->id])->assertNoContent();
+        $this->assertSame([$other->id], $plant->fresh()->summary_sensor_ids);
+        $this->assertDatabaseCount('measurements', 1);
+        $this->assertDatabaseHas('measurements', ['sensor_id' => $other->id]);
+        $this->assertDatabaseMissing('sensors', ['id' => $channel->id]);
+        $this->deleteJson($path, $confirm)->assertNoContent();
+        $this->assertSame([], $plant->fresh()->summary_sensor_ids);
+        $this->assertSame(3, $plant->fresh()->version);
+        foreach (['plant_device', 'assets', 'sensors', 'measurements', 'http_measurement_sources', 'asset_assignments', 'asset_locations', 'asset_contexts'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+    }
+
+    public function test_batch_removal_requires_an_explicit_authorized_list_and_only_deletes_confirmed_hardware(): void
+    {
+        $devices = collect(['First', 'Second', 'Keep'])->map(fn ($name) => app(AssetAdministration::class)
+            ->save($this->admin, ['name' => $name, 'locations' => [$this->placement()]]));
+        $channels = $devices->map(fn ($device) => $this->sensor($device));
+        foreach ($channels as $sensor) {
+            [$source, $token] = app(HttpSourceAdministration::class)->apply($this->admin, ['sensor_id' => $sensor->id, 'expires_days' => 90]);
+            app(HttpMeasurementIngestion::class)->ingest($source, $token, ['observed_at' => now()->toISOString(), 'value' => '21', 'unit' => '°C']);
+        }
+        $url = '/api/v1/assets';
+        $ids = [$devices[0]->id, $devices[1]->id];
+        $scoped = User::factory()->create(['permission_grants' => ['sensors.manage', 'assets.manage'], 'location_access' => [$this->placement()]]);
+        $this->actingAs($scoped)->deleteJson($url, ['confirm_ids' => $ids])->assertForbidden();
+        $this->actingAs($this->admin)->deleteJson($url)->assertUnprocessable();
+        $this->deleteJson($url, ['confirm_ids' => []])->assertUnprocessable();
+        $this->deleteJson($url, ['confirm_ids' => [$ids[0], strtoupper($ids[0])]])->assertUnprocessable();
+        $this->deleteJson($url, ['confirm_ids' => [...$ids, (string) Str::uuid()]])->assertNotFound();
+        $limited = User::factory()->create(['permission_grants' => ['assets.manage', 'sensors.manage']]);
+        $this->actingAs($limited)->deleteJson($url, ['confirm_ids' => $ids])->assertForbidden();
+        $this->assertDatabaseCount('assets', 3);
+        $this->assertDatabaseCount('measurements', 3);
+        $plant = app(PlantTracking::class)->create($this->admin, [
+            'name' => 'Linked plant', 'strain_id' => Strain::create(['name' => 'Example'])->id, 'request_id' => (string) Str::uuid(),
+            'location' => ['type' => 'site', 'id' => $this->site->id], 'planned' => true,
+            'device_ids' => $devices->pluck('id')->all(), 'summary_sensor_ids' => $channels->pluck('id')->all(),
+        ]);
+        $this->actingAs($this->admin)->deleteJson($url, ['confirm_ids' => $ids])->assertNoContent();
+        $this->assertSame([$channels[2]->id], $plant->fresh()->summary_sensor_ids);
+        $this->assertSame($plant->version + 1, $plant->fresh()->version);
+        $this->assertDatabaseCount('plant_device', 1);
+        foreach (['assets', 'sensors', 'measurements', 'http_measurement_sources'] as $table) {
+            $this->assertDatabaseCount($table, 1);
+        }
+        $this->assertDatabaseHas('assets', ['id' => $devices[2]->id]);
+        $this->assertDatabaseHas('measurements', ['sensor_id' => $channels[2]->id]);
+    }
+
+    public function test_batch_removal_accepts_one_full_page_and_rejects_larger_requests(): void
+    {
+        $ids = array_map(fn ($number) => Asset::create(['name' => "Device $number"])->id, range(1, 101));
+        $this->actingAs($this->admin)->deleteJson('/api/v1/assets', ['confirm_ids' => $ids])->assertUnprocessable();
+        $this->assertDatabaseCount('assets', 101);
+        $this->deleteJson('/api/v1/assets', ['confirm_ids' => array_slice($ids, 0, 100)])->assertNoContent();
+        $this->assertDatabaseCount('assets', 1);
+        $this->assertDatabaseHas('assets', ['id' => $ids[100]]);
+    }
+
+    public function test_a_protected_device_rolls_back_the_batch_and_identifies_the_original_position(): void
+    {
+        $devices = collect(['A', 'B'])->map(fn ($name) => app(AssetAdministration::class)
+            ->save($this->admin, ['name' => $name, 'locations' => [$this->placement()]]))->sortBy('id')->values();
+        $first = $this->sensor($devices[0]);
+        $blocked = $this->sensor($devices[1]);
+        $this->actingAs($this->admin)->postJson('/api/v1/alert-rules', [
+            'name' => 'Range', 'kind' => 'threshold', 'sensor_id' => $blocked->id,
+            'severity' => 'warning', 'minimum' => '10', 'maximum' => '20', 'max_age_seconds' => 300,
+        ])->assertCreated();
+        $this->deleteJson('/api/v1/assets', ['confirm_ids' => [$devices[1]->id, $devices[0]->id]])
+            ->assertUnprocessable()->assertJsonPath('errors', ['confirm_ids.0' => ['assets.errors.alertRule']]);
+        $this->assertDatabaseCount('assets', 2);
+        $this->assertDatabaseHas('sensors', ['id' => $first->id]);
+        $this->assertDatabaseHas('sensors', ['id' => $blocked->id]);
+    }
+
+    public function test_alert_rules_and_restricted_access_prevent_channel_deletion(): void
+    {
+        $asset = $this->hardware([$this->placement()]);
+        $channel = $this->sensor($asset);
+        $url = '/api/v1/sensors/'.$channel->id;
+        $input = ['confirm_id' => $channel->id];
+        $scoped = User::factory()->create(['permission_grants' => ['sensors.manage'], 'location_access' => [$this->placement()]]);
+        $this->actingAs($scoped)->deleteJson($url, $input)->assertForbidden();
+        $this->actingAs($this->admin)->postJson('/api/v1/alert-rules', [
+            'name' => 'Range', 'kind' => 'threshold', 'sensor_id' => $channel->id,
+            'severity' => 'warning', 'minimum' => '10', 'maximum' => '20', 'max_age_seconds' => 300,
+        ])->assertCreated();
+        $this->deleteJson($url, $input)->assertConflict()->assertJsonPath('error.code', 'assets.errors.alertRule');
+        $this->assertDatabaseHas('alert_rules', ['sensor_id' => $channel->id]);
+    }
+
+    public function test_deletion_preserves_attached_documents_and_pending_commands(): void
+    {
+        Storage::fake('documents');
+        config(['documents.disk' => 'documents']);
+        $asset = $this->hardware([$this->placement()]);
+        $path = '/api/v1/assets/'.$asset->id;
+        $input = ['confirm_id' => $asset->id];
+        $command = DeviceCommand::create([
+            'id' => (string) Str::uuid(), 'asset_id' => $asset->id, 'actor_uuid' => $this->admin->uuid,
+            'is_on' => false, 'status' => 'pending', 'control' => [], 'created_at' => now(),
+        ]);
+        $this->actingAs($this->admin)->deleteJson($path, $input)->assertConflict()->assertJsonPath('error.code', 'assets.power.busy');
+        $this->assertDatabaseHas('device_commands', ['id' => $command->id]);
+        $command->update(['status' => 'confirmed']);
+        $document = app(DocumentLibrary::class)->upload($this->admin, [
+            'title' => 'Device manual', 'subject' => ['type' => 'asset', 'id' => $asset->id],
+        ], UploadedFile::fake()->createWithContent('manual.txt', 'Fictional device specifications'));
+        $this->deleteJson($path, $input)->assertConflict()->assertJsonPath('error.code', 'assets.errors.protected');
+        $this->assertDatabaseHas('documents', ['id' => $document->id, 'asset_id' => $asset->id]);
+        $this->assertDatabaseHas('assets', ['id' => $asset->id]);
+    }
+
+    public function test_a_journal_reference_protects_the_entire_device_from_partial_deletion(): void
+    {
+        $asset = $this->hardware([$this->placement()]);
+        $channel = $this->sensor($asset);
+        app(EventJournal::class)->save($this->admin, [
+            'title' => 'Reading', 'body' => 'Observation', 'category' => 'observation', 'severity' => 'info',
+            'occurred_at' => now()->toISOString(), 'subject' => ['type' => 'sensor', 'id' => $channel->id],
+        ]);
+        $this->actingAs($this->admin)->deleteJson('/api/v1/assets/'.$asset->id, ['confirm_id' => $asset->id])->assertConflict();
+        $this->assertDatabaseHas('event_entries', ['sensor_id' => $channel->id]);
+        $this->assertDatabaseHas('sensors', ['id' => $channel->id]);
+        $this->assertDatabaseHas('assets', ['id' => $asset->id]);
     }
 
     public function test_prepared_hardware_decisions_are_batched_and_invalidated_after_reassignment(): void

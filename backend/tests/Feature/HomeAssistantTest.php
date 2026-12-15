@@ -8,11 +8,15 @@ use App\Models\HttpMeasurementSource;
 use App\Models\Measurement;
 use App\Models\MeasurementType;
 use App\Models\Site;
+use App\Models\Strain;
 use App\Models\User;
 use App\Services\HomeAssistantClient;
+use App\Services\LocationDashboardMeasurements;
 use App\Services\MeasurementValue;
+use App\Services\PlantTracking;
 use App\Services\RemoteSensorCollector;
 use App\Services\RemoteSensorImport;
+use App\Services\SensorSwitchControl;
 use Database\Seeders\AccessProfileSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -22,6 +26,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class HomeAssistantTest extends TestCase
@@ -468,6 +473,111 @@ class HomeAssistantTest extends TestCase
 
     }
 
+    public function test_converting_an_imported_switch_to_a_pump_binds_it_once_without_starting_it(): void
+    {
+        $this->fake([$this->state('switch.irrigation', 'off')]);
+        $this->actingAs($this->admin())->postJson('/api/v1/integrations/home-assistant/import', ['device_ids' => ['device:physical-device-1']])->assertCreated();
+        $link = HomeAssistantLink::sole();
+        $url = '/api/v1/assets/'.$link->sensor->asset_id;
+        $this->patchJson($url, ['category' => 'pump', 'pump_control' => null])->assertOk()
+            ->assertJsonPath('data.pumpControl.entity', 'switch.irrigation')->assertJsonPath('data.pumpControl.mode', 'auto')
+            ->assertJsonPath('data.canActivate', true);
+        $this->assertDatabaseCount('pump_activations', 0);
+        $this->patchJson($url, ['pump_control' => null])->assertOk();
+        $this->patchJson($url, ['category' => 'pump', 'name' => 'Renamed pump'])->assertOk()->assertJsonPath('data.pumpControl', null);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/services/'));
+    }
+
+    public function test_converting_a_switch_does_not_guess_between_outputs_even_with_a_partial_import(): void
+    {
+        $this->fake([$this->state('switch.first', 'off')]);
+        $admin = $this->admin();
+        app(RemoteSensorImport::class)->import($admin, ['switch.first']);
+        $this->fake([$this->state('switch.first', 'off'), $this->state('switch.second', 'off')]);
+        $url = '/api/v1/assets/'.HomeAssistantLink::sole()->sensor->asset_id;
+        $this->actingAs($admin)->patchJson($url, ['category' => 'pump'])->assertOk()
+            ->assertJsonPath('data.pumpControl', null)->assertJsonPath('data.canActivate', false);
+    }
+
+    public function test_water_valve_discovery_import_and_readings_use_the_pump_control_only(): void
+    {
+        $state = $this->state('valve.irrigation', 'closed', ['attributes' => ['friendly_name' => 'Irrigation', 'device_class' => 'water', 'supported_features' => 3]]);
+        $this->fake([$state]);
+        $this->actingAs($this->admin())->getJson('/api/v1/integrations/home-assistant/entities?search=irrigation')
+            ->assertOk()->assertJsonPath('data.0.category', 'pump')->assertJsonPath('data.0.available', true);
+        $this->postJson('/api/v1/integrations/home-assistant/import', ['device_ids' => ['device:physical-device-1']])
+            ->assertCreated()->assertJsonPath('data.sensorsCreated', 1);
+        $link = HomeAssistantLink::sole();
+        $this->assertSame('valve.irrigation', $link->control_entity);
+        $this->assertSame('binary', $link->sensor->measurementType->nature);
+        $this->assertSame('stored', app(RemoteSensorCollector::class)->collect($link)['outcome']);
+        $this->assertDatabaseHas('measurements', ['sensor_id' => $link->sensor_id, 'value' => '0.000000000']);
+        $event = [...$state, 'state' => 'open', 'last_reported' => now()->subSecond()->toISOString()];
+        $this->assertSame('stored', app(RemoteSensorCollector::class)->collect($link, null, $event)['outcome']);
+        $this->assertDatabaseHas('measurements', ['sensor_id' => $link->sensor_id, 'value' => '1.000000000']);
+        $controls = app(SensorSwitchControl::class);
+        $sensors = $link->sensor->newCollection([$link->sensor]);
+        $this->assertTrue($controls->describe($sensors)[$link->sensor_id]['canControl']);
+        $this->getJson('/api/v1/integrations/home-assistant/links')->assertOk()
+            ->assertJsonPath('data.0.sensor.switchControl.kind', 'pump')
+            ->assertJsonPath('data.0.sensor.switchControl.canControl', true);
+        $this->patchJson('/api/v1/assets/'.$link->sensor->asset_id, ['pump_control' => [
+            'provider' => 'home_assistant', 'entity' => $state['entity_id'], 'mode' => 'timer', 'seconds' => 20,
+        ]])->assertOk()->assertJsonPath('data.canActivate', true);
+        $link->sensor->refresh();
+        $this->assertSame(['kind' => 'pump', 'canControl' => true], $controls->describe($sensors)[$link->sensor_id]);
+        $this->getJson('/api/v1/power-targets?provider=home_assistant')->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson('/api/v1/integrations/home-assistant/import', ['device_ids' => ['device:physical-device-1']])->assertCreated();
+        $this->assertSame('timer', $link->sensor->device->fresh()->pump_control['mode']);
+        $this->patchJson('/api/v1/assets/'.$link->sensor->asset_id, ['pump_control' => null])->assertOk();
+        $this->postJson('/api/v1/integrations/home-assistant/import', ['device_ids' => ['device:physical-device-1']])->assertCreated();
+        $this->assertNull($link->sensor->device->fresh()->pump_control);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/services/'));
+    }
+
+    public function test_first_valid_valve_poll_restores_control_on_an_already_attached_pump_without_starting_it(): void
+    {
+        $state = $this->state('valve.irrigation', 'closed', ['attributes' => ['device_class' => 'water', 'supported_features' => 3]]);
+        $this->fake([$state]);
+        $admin = $this->admin();
+        $this->actingAs($admin)->postJson('/api/v1/integrations/home-assistant/import', ['device_ids' => ['device:physical-device-1']])->assertCreated();
+        $link = HomeAssistantLink::sole();
+        $asset = $link->sensor->device;
+        // The previous collector rejected "closed" as an invalid numeric reading.
+        $link->update(['control_entity' => null, 'last_error' => 'measurements.errors.invalidValue']);
+        $asset->update(['pump_control' => null]);
+        $plant = app(PlantTracking::class)->create($admin, ['request_id' => (string) Str::uuid(), 'strain_id' => Strain::create(['name' => 'Test'])->id,
+            'location' => ['type' => 'site', 'id' => Site::create(['name' => 'Site'])->id]]);
+        $url = '/api/v1/plants/'.$plant->id;
+        $this->patchJson($url, ['version' => $plant->version, 'device_ids' => [$asset->id]])->assertOk()->assertJsonPath('data.devices.0.canActivate', false);
+
+        $collector = app(RemoteSensorCollector::class);
+        $this->assertSame('stored', $collector->collect($link)['outcome']);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.devices.0.id', $asset->id)
+            ->assertJsonPath('data.devices.0.canActivate', true)->assertJsonPath('data.measurements.0.switchControl.canControl', true);
+        $this->assertSame('valve.irrigation', $asset->fresh()->pump_control['entity']);
+        $this->patchJson('/api/v1/assets/'.$asset->id, ['pump_control' => null])->assertOk();
+        $collector->collect($link->fresh());
+        $this->assertNull($asset->fresh()->pump_control);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/services/'));
+    }
+
+    public function test_import_does_not_guess_which_valve_to_use_on_a_multiple_output_pump(): void
+    {
+        $valve = $this->state('valve.first', 'closed', ['attributes' => ['device_class' => 'water', 'supported_features' => 3]]);
+        $this->fake([$valve, [...$valve, 'entity_id' => 'valve.second']]);
+        $this->actingAs($this->admin())->postJson('/api/v1/integrations/home-assistant/import', ['device_ids' => ['device:physical-device-1']])
+            ->assertCreated()->assertJsonPath('data.sensorsCreated', 2);
+        $link = HomeAssistantLink::firstOrFail();
+        $this->assertNull($link->sensor->device->pump_control);
+        $link->update(['control_entity' => null, 'last_error' => 'measurements.errors.invalidValue']);
+        $this->assertSame('stored', app(RemoteSensorCollector::class)->collect($link)['outcome']);
+        $this->assertNull($link->sensor->device->fresh()->pump_control);
+        $this->getJson('/api/v1/integrations/home-assistant/links')->assertOk()
+            ->assertJsonPath('data.0.sensor.switchControl.canControl', false)
+            ->assertJsonPath('data.1.sensor.switchControl.canControl', false);
+    }
+
     public function test_whole_device_import_accepts_long_orphan_entity_ids_without_overflowing_device_keys(): void
     {
         $entity = 'sensor.'.str_repeat('a', 248);
@@ -478,5 +588,181 @@ class HomeAssistantTest extends TestCase
         $this->postJson('/api/v1/integrations/home-assistant/import', ['device_ids' => [$key]])->assertCreated()->assertJsonPath('data.alreadyImported', 1);
         $this->assertDatabaseHas('home_assistant_devices', ['source_key' => $key]);
         $this->assertDatabaseCount('assets', 1);
+    }
+
+    public function test_location_tiles_skip_detached_channels_until_reimport_or_source_replacement(): void
+    {
+        $admin = $this->admin();
+        $link = $this->imported($admin);
+        $site = Site::create(['name' => 'Location']);
+        $this->placeAsset($link->sensor->device, ['site_id' => $site->id]);
+        $dashboard = app(LocationDashboardMeasurements::class);
+        $count = fn () => $dashboard->readings($site, [['type' => 'site', 'id' => $site->id]])['meta'][0]['total'];
+        $this->assertSame(1, $count());
+        $import = app(RemoteSensorImport::class);
+        $import->remove($admin, $link, 1);
+        $this->assertSame(0, $count());
+        $this->assertFalse($dashboard->locations($site)->exists());
+        $import->import($admin, ['sensor.temperature']);
+        $this->assertSame(1, $count());
+        $import->remove($admin, $link, 3);
+        HttpMeasurementSource::create(['sensor_id' => $link->sensor_id, 'issuer_id' => $admin->id, 'issuer_version' => 0, 'token_hash' => hash('sha256', 'fictional-secret'), 'expires_at' => now()->addDay(), 'is_enabled' => true]);
+        $this->assertSame(1, $count());
+        $this->registry([['physical-device-1', null, 0, 0]]);
+        $this->actingAs($admin)->postJson('/api/v1/integrations/home-assistant/devices/check', ['asset_ids' => [$link->sensor->asset_id]])
+            ->assertOk()->assertJsonPath('data.0.status', 'missing')->assertJsonPath('data.0.revision', null);
+    }
+
+    private function registry(array $rows, int $status = 200): void
+    {
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake(['https://ha.example.test/api/template' => fn () => Http::response($rows, $status)]);
+    }
+
+    public function test_registry_absence_is_distinct_from_an_offline_device_and_failed_checks(): void
+    {
+        $admin = $this->admin();
+        $link = $this->imported($admin);
+        $id = $link->sensor->asset_id;
+        $url = '/api/v1/integrations/home-assistant/devices/check';
+        $data = ['asset_ids' => [$id]];
+        $this->actingAs(User::factory()->create())->postJson($url, $data)->assertForbidden();
+        $restricted = User::factory()->create(['permission_grants' => ['integrations.manage'], 'location_access' => []]);
+        $this->actingAs($restricted)->postJson($url, $data)->assertForbidden();
+        $this->actingAs($admin);
+        $this->registry([['physical-device-1', 'physical-device-1', 1, 0]]);
+        $this->postJson($url, $data)->assertOk()->assertJsonPath('data.0.status', 'unavailable')->assertJsonPath('data.0.revision', null);
+        $this->registry([['physical-device-1', 'physical-device-1', 0, 0]]);
+        $this->postJson($url, $data)->assertOk()->assertJsonPath('data.0.status', 'unavailable');
+        $this->registry([['physical-device-1', 'physical-device-1', 2, 1]]);
+        $this->postJson($url, $data)->assertOk()->assertJsonCount(0, 'data');
+        $this->registry([['other', null, 0, 0]]);
+        $this->postJson($url, $data)->assertStatus(503);
+        $this->registry([], 503);
+        $this->postJson($url, $data)->assertStatus(503);
+        $this->assertDatabaseCount('home_assistant_links', 1);
+    }
+
+    public function test_absent_device_removal_includes_all_pages_and_paused_channels_and_preserves_history(): void
+    {
+        $admin = $this->admin();
+        $this->fake([$this->state(), $this->state('sensor.second')]);
+        $import = app(RemoteSensorImport::class);
+        $import->import($admin, ['sensor.temperature', 'sensor.second']);
+        $link = HomeAssistantLink::firstOrFail();
+        $other = HomeAssistantLink::where('id', '!=', $link->id)->sole();
+        $asset = $link->sensor->device;
+        $site = Site::create(['name' => 'Location']);
+        $this->placeAsset($asset, ['site_id' => $site->id]);
+        $plant = app(PlantTracking::class)->create($admin, ['request_id' => (string) Str::uuid(), 'strain_id' => Strain::create(['name' => 'Test'])->id, 'location' => ['type' => 'site', 'id' => $site->id], 'device_ids' => [$asset->id], 'planned' => true]);
+        $this->travel(20)->seconds();
+        $this->fake([$this->state($link->entity_id)]);
+        $this->assertSame('stored', app(RemoteSensorCollector::class)->collect($link)['outcome']);
+        $import->toggle($admin, $other, ['version' => 1, 'is_enabled' => false]);
+        $this->actingAs($admin)->getJson('/api/v1/integrations/home-assistant/links?per_page=1')->assertJsonCount(1, 'data');
+        $this->registry([['physical-device-1', null, 0, 0]]);
+        $url = '/api/v1/integrations/home-assistant/devices/';
+        $revision = $this->postJson($url.'check', ['asset_ids' => [$asset->id]])->assertOk()
+            ->assertJsonPath('data.0.status', 'missing')->assertJsonPath('data.0.channels', 2)->assertJsonPath('data.0.plants', 1)->json('data.0.revision');
+        $this->deleteJson($url.$asset->id, ['revision' => $revision])->assertNoContent();
+        $this->assertSame(2, HomeAssistantLink::onlyTrashed()->where('is_enabled', false)->count());
+        $this->assertSame(0, $asset->sensors()->where('is_enabled', true)->count());
+        $this->assertSame('retired', $asset->fresh()->status->value);
+        $this->assertSame(0, $asset->locations()->count());
+        $this->assertSame(0, $plant->devices()->count());
+        $this->assertSame($site->id, Measurement::sole()->location_snapshot['site']['id']);
+        $this->assertSame('skipped', app(RemoteSensorCollector::class)->collect($link)['outcome']);
+    }
+
+    public function test_removal_rechecks_the_registry_and_rejects_stale_or_unauthorized_requests(): void
+    {
+        $admin = $this->admin();
+        $link = $this->imported($admin);
+        $id = $link->sensor->asset_id;
+        $this->registry([['physical-device-1', null, 0, 0]]);
+        $url = '/api/v1/integrations/home-assistant/devices/';
+        $revision = $this->actingAs($admin)->postJson($url.'check', ['asset_ids' => [$id]])->assertOk()->json('data.0.revision');
+        $this->actingAs(User::factory()->create())->deleteJson($url.$id, ['revision' => $revision])->assertForbidden();
+        $this->actingAs($admin)->deleteJson($url.$id, [])->assertUnprocessable();
+        $this->registry([['physical-device-1', 'physical-device-1', 1, 0]]);
+        $this->deleteJson($url.$id, ['revision' => $revision])->assertConflict();
+        $this->registry([], 503);
+        $this->deleteJson($url.$id, ['revision' => $revision])->assertStatus(503);
+        $this->registry([['physical-device-1', null, 0, 0]]);
+        app(RemoteSensorImport::class)->toggle($admin, $link, ['version' => 1, 'is_enabled' => false]);
+        $this->deleteJson($url.$id, ['revision' => $revision])->assertConflict();
+        $this->assertSame('active', $link->sensor->device->status->value);
+        $this->assertSame(1, HomeAssistantLink::count());
+    }
+
+    public function test_after_assignment_an_unchanged_state_uses_a_real_new_report_once(): void
+    {
+        $link = $this->imported($this->admin());
+        $old = $this->state();
+        $this->fake([$old]);
+        $collector = app(RemoteSensorCollector::class);
+        $collector->collect($link);
+        $site = Site::create(['name' => 'New location']);
+        $this->placeAsset($link->sensor->device, ['site_id' => $site->id]);
+        $this->travel(20)->seconds();
+        $report = $this->state(extra: ['device_id' => 'physical-device-1']);
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/api/states/sensor.temperature' => fn () => Http::response($old),
+            '*/api/template' => Http::sequence()->push([...$old, 'device_id' => 'physical-device-1'])->push($report),
+            '*/api/services/homeassistant/update_entity' => Http::response([]),
+        ]);
+        $this->assertSame('stored', $collector->collect($link)['outcome']);
+        $this->assertSame('duplicate', $collector->collect($link)['outcome']);
+        $this->assertDatabaseCount('measurements', 2);
+        $latest = Measurement::orderByDesc('observed_at')->firstOrFail();
+        $this->assertSame($report['last_reported'], $latest->observed_at->toISOString());
+        $this->assertSame($site->id, $latest->location_snapshot['site']['id']);
+        $this->assertNull(Measurement::orderBy('observed_at')->firstOrFail()->location_snapshot);
+        Http::assertSentCount(5);
+    }
+
+    public function test_a_refresh_with_no_new_report_preserves_the_original_time_and_limits_retries(): void
+    {
+        $admin = $this->admin();
+        $old = $this->state('switch.pump', 'off', ['attributes' => ['friendly_name' => 'Pump']]);
+        $this->fake([$old]);
+        app(RemoteSensorImport::class)->import($admin, ['switch.pump']);
+        $link = HomeAssistantLink::sole();
+        $this->placeAsset($link->sensor->device, ['site_id' => Site::create(['name' => 'Location'])->id]);
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/api/states/switch.pump' => fn () => Http::response($old),
+            '*/api/template' => fn () => Http::response([...$old, 'device_id' => 'physical-device-1']),
+            '*/api/services/homeassistant/update_entity' => fn () => Http::response([]),
+        ]);
+        $collector = app(RemoteSensorCollector::class);
+        $this->assertSame('stored', $collector->collect($link)['outcome']);
+        $this->assertSame('duplicate', $collector->collect($link)['outcome']);
+        $reading = Measurement::sole();
+        $this->assertSame($old['last_reported'], $reading->observed_at->toISOString());
+        $this->assertNull($reading->location_snapshot);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/homeassistant/update_entity')
+            && $request->data() === ['entity_id' => ['switch.pump']]);
+        Http::assertSentCount(5);
+    }
+
+    public function test_a_stale_or_reassigned_entity_never_fabricates_a_new_measurement(): void
+    {
+        $link = $this->imported($this->admin());
+        $old = $this->state();
+        $this->placeAsset($link->sensor->device, ['site_id' => Site::create(['name' => 'New site'])->id]);
+        $this->travel(20)->seconds();
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake(['*/api/states/*' => Http::response($old), '*/api/template' => Http::response($this->state(extra: ['device_id' => 'other']))]);
+        $collector = app(RemoteSensorCollector::class);
+        $collector->collect($link);
+        $collector->collect($link, null, $old);
+        $this->assertNull(Measurement::sole()->location_snapshot);
+        Http::assertSentCount(2);
     }
 }

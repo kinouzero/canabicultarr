@@ -24,6 +24,12 @@ class SensorPolicy
         return $user->hasOperationalPermission(DelegatedPermission::Sensors);
     }
 
+    public function delete(User $user, Sensor $sensor): bool
+    {
+        return $this->create($user)
+            && ! app(LocationAccess::class)->restricted($user);
+    }
+
     public function update(User $user, Sensor $record): bool
     {
         return $this->create($user) && app(LocationAccess::class)->record($user, $record);

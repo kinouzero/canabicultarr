@@ -77,3 +77,44 @@ test('mobile dashboard searches and loads sites inside the styled selector', asy
  await expect(select).toHaveValue('site-1999');
  await expect(popup).toHaveCount(0); expect(errors).toEqual([]);
 });
+
+test('dashboard planning replaces the cards and follows the selected site', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ await page.clock.setFixedTime(new Date('2026-12-08T12:00:00Z'));
+ const { apiRequests, errors } = await catalog(page);
+ const scopes: URLSearchParams[] = [];
+ await page.route(/\/api\/v1\/culture\/planning(?:\/calendar)?\?/, route => {
+  const url = new URL(route.request().url());
+  scopes.push(url.searchParams);
+  const calendar = url.searchParams.get('include_calendar') === '1'
+   ? [{ day: '2026-12-08', kind: 'watering', completed: false, count: 1 }]
+   : undefined;
+  return route.fulfill({ json: { data: [], calendar, asOf: '2026-12-08T12:00:00Z', meta: { current_page: 1, last_page: 1, total: 0, per_page: 20 } } });
+ });
+ const results = page.locator('.dashboard-results');
+ await expect(results).toBeVisible();
+ const cardReads = apiRequests.filter(url => url.pathname.endsWith('/plant-dashboard')).length;
+ const toggle = page.getByRole('button', { name: 'Mode planning' });
+ await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+ await expect(page.getByTestId('planning-calendar').getByRole('button', { name: 'Arrosage · Prévue · 1' })).toBeVisible();
+ await expect(results).toHaveCount(0);
+ await expect(page.locator('#planning-location')).toHaveCount(0);
+ expect(scopes).toHaveLength(1);
+ expect(scopes[0].get('location_kind')).toBe('site');
+ expect(scopes[0].get('location_id')).toBe('site-0');
+ const select = page.locator('#dashboard-site');
+ await openSelect(select);
+ await page.getByRole('option', { name: 'Fictional site 1', exact: true }).click();
+ await expect.poll(() => scopes.at(-1)?.get('location_id')).toBe('site-1');
+ await expect(page).toHaveURL(/mode=planning/);
+ await page.reload();
+ await expect(page.getByTestId('planning-calendar')).toBeVisible();
+ await expect(select).toHaveValue('site-1');
+ expect(apiRequests.filter(url => url.pathname.endsWith('/plant-dashboard'))).toHaveLength(cardReads);
+ await toggle.click();
+ await expect(page.getByTestId('planning-calendar')).toHaveCount(0);
+ await expect(results).toBeVisible();
+ await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+ expect(errors).toEqual([]);
+});

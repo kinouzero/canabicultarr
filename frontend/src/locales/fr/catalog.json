@@ -14,6 +14,18 @@
   "open": "Ouvrir {name}",
   "closeDetail": "Fermer la fiche variété",
   "edit": "Modifier {name}",
+  "batch": {
+    "edit": "Modifier les caractéristiques",
+    "title": "Modifier une variété | Modifier {count} variétés",
+    "help": "Seuls les champs renseignés seront appliqués à la sélection.",
+    "keep": "Ne pas modifier",
+    "clear": "Effacer la valeur",
+    "yes": "Oui",
+    "no": "Non",
+    "summary": "1 variété · {fields} | {count} variétés · {fields}",
+    "success": "Modifications appliquées à une variété. | Modifications appliquées à {count} variétés.",
+    "conflict": "Une variété a changé ou a été supprimée. Aucune modification appliquée. Fermez cette fenêtre et rechargez le catalogue."
+  },
   "createTitle": "Nouvelle variété",
   "editTitle": "Modifier la variété",
   "save": "Enregistrer la variété",
@@ -22,10 +34,11 @@
   "sourceUrl": "Lien de référence",
   "unspecified": "Non renseigné",
   "genetics": "Génétique",
-  "lineage": "Parents / lignée",
+  "triploid": "Triploïde",
+  "lineage": "Parents",
   "thc": "THC",
   "cbd": "CBD",
-  "aroma": "Odeur et parfum",
+  "aroma": "Odeur et saveur",
   "reportedEffects": "Effets décrits",
   "notes": "Notes",
   "classificationValues": {
@@ -41,7 +54,7 @@
   "overrideHelp": "Choisissez les jours ou les semaines pour chaque durée. Laissez vide pour utiliser la valeur globale ; mettez le flush à 0 pour le désactiver.",
   "days": "jours",
   "dayCount": "{count} jours",
-  "inherited": "Valeur globale",
+  "inherited": "Par défaut",
   "customized": "Personnalisée",
   "indefinite": "La maturation a une durée indéfinie.",
   "stages": {
@@ -54,7 +67,6 @@
     "curing": "Curage",
     "flush": "Nettoyage"
   },
-  "durationInput": "{stage} — durée personnalisée",
   "defaultInput": "{stage} — durée globale",
   "globalTitle": "Cycle de culture",
   "globalHelp": "Ces durées s’appliquent aux variétés sans valeur personnalisée. Choisissez les jours ou les semaines ; changer d’unité conserve la durée. Ces réglages ne font pas avancer les plantes et ne commandent pas le matériel.",
@@ -110,6 +122,13 @@
   "chooseNamed": "Choisir {name}",
   "wateringTitle": "Alertes d’arrosage",
   "wateringHelp": "Une mesure récente d’humidité du sol prime sur le délai. Sans mesure utilisable, le rappel suit le délai défini pour le lieu.",
+  "wateringMode": {
+    "label": "Arrosage par défaut",
+    "water": "Eau seule",
+    "fertilizer": "Avec fertilisant",
+    "alternate": "Alterné",
+    "help": "L’indication avec ou sans fertilisant s’affiche uniquement en mode Alterné."
+  },
   "wateringDays": "Délai d’alerte par défaut (jours)",
   "wateringMoisture": "Seuil d’humidité du sol (%)",
   "weekCount": "{count} semaines",
@@ -128,7 +147,8 @@
   "yieldValue": "{count} g/m²",
   "workflow": {
     "help": "Étapes, durées et actions disponibles.",
-    "scheduleHelp": "Les nouvelles durées s’appliquent aux nouvelles plantes et aux étapes ajoutées. Les échéances existantes sont conservées. Une étape utilisée ne peut pas être supprimée. À semer et Archivées restent le début et la fin. Les semaines avancent seules ; les actions valident les changements d’étape.",
+    "schedule": "Fonctionnement du cycle",
+    "scheduleHelp": "Les durées changent pour les nouvelles plantes et les étapes ajoutées. Les échéances en cours restent fixes. Le cycle va toujours de « À semer » à « Archivées ». Une étape utilisée ne peut être supprimée. Les semaines avancent seules. Une action valide chaque changement d’étape.",
     "addStage": "Ajouter une étape",
     "newStage": "Nouvelle étape",
     "advance": "Étape suivante",
@@ -184,7 +204,7 @@
       "arrow": "Flèche"
     },
     "automaticRelocation": "Déplacer les plantes automatiquement",
-    "automaticRelocationHelp": "Déplace les plantes vers la destination prévue à leur entrée dans une étape, y compris vers un autre site. Sans destination, le lieu actuel est conservé.",
+    "automaticRelocationHelp": "À chaque étape, la plante rejoint sa destination, même sur un autre site. Sans destination, elle reste sur place.",
     "targetLocation": "Destination de l’étape",
     "loadingDestination": "Chargement de la destination…",
     "unavailableDestination": "Destination indisponible",

@@ -1,10 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import type { AppPanel } from './navigation';
-import { alertTabs, catalogTabs, connectionTabs, hardwareTabs, inventoryTabs, isTab, journalTabs, settingsTabs } from './tab-paths';
+import { alertTabs, catalogTabs, connectionTabs, cultureTabs, hardwareTabs, inventoryTabs, isTab, journalTabs, settingsTabs } from './tab-paths';
 
 // Workspace rendering remains in App; the router owns URLs and browser history.
 export const panelPaths: Record<Exclude<AppPanel, 'sensors'>, string> = {
- home: '/', plants: '/plants', catalog: '/strains', locations: '/sites', overview: '/culture',
+ home: '/', plants: '/plants', catalog: '/strains', locations: '/sites', overview: '/culture', trichomes: '/trichomes',
  assets: '/hardware', measurements: '/measurements', alerts: '/alerts', events: '/journal',
  inventory: '/inventory', documents: '/files', ha: '/integrations/home-assistant', homebridge: '/integrations/homebridge',
  bluetooth: '/integrations/bluetooth', mqtt: '/integrations/mqtt', http: '/integrations/http', sources: '/diagnostics',
@@ -14,6 +14,7 @@ export const panelPaths: Record<Exclude<AppPanel, 'sensors'>, string> = {
 const tabRoutes = [
  { panel: 'instanceSettings', paths: [...Object.values(settingsTabs), ...Object.values(connectionTabs)] },
  { panel: 'catalogs', paths: Object.values(catalogTabs) },
+ { panel: 'overview', paths: Object.values(cultureTabs) },
  { panel: 'assets', paths: Object.values(hardwareTabs) },
  { panel: 'events', paths: Object.values(journalTabs) },
  { panel: 'alerts', paths: Object.values(alertTabs) },

@@ -49,6 +49,28 @@ class LifecycleDefinitionTest extends TestCase
         return app(PlantTracking::class)->create($this->admin, ['name' => 'Fictional Workflow Plant', 'planned' => $planned, 'request_id' => (string) Str::uuid(), 'strain_id' => $strain->id, 'location' => ['type' => 'site', 'id' => $site->id]]);
     }
 
+    public function test_cutting_upgrade_preserves_existing_stages_and_skips_custom_cycles_without_growth(): void
+    {
+        $migration = require database_path('migrations/2026_12_16_210000_add_cutting_stage_to_lifecycle.php');
+        $settings = LifecycleSetting::findOrFail(1);
+        $stages = collect($settings->stages)->where('id', '!=', 'cutting')->values()->all();
+        $stages[1]['name'] = 'Custom sowing';
+        $settings->update(['stages' => $stages]);
+
+        $migration->up();
+        $migration->up();
+        $settings->refresh();
+        $this->assertSame(2, $settings->version);
+        $ids = array_column($settings->stages, 'id');
+        $this->assertSame('cutting', $ids[array_search('growth', $ids, true) - 1]);
+        $this->assertSame($stages, collect($settings->stages)->where('id', '!=', 'cutting')->values()->all());
+
+        $custom = $this->definition()['stages'];
+        $settings->update(['stages' => $custom]);
+        $migration->up();
+        $this->assertSame($custom, $settings->fresh()->stages);
+    }
+
     public function test_custom_definition_replaces_defaults_and_respects_versions_and_permissions(): void
     {
         $data = $this->definition();

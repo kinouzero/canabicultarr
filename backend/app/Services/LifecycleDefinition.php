@@ -10,6 +10,15 @@ class LifecycleDefinition
 {
     public const ICONS = ['seed', 'sprout', 'leaf', 'flower', 'pot', 'scissors', 'harvest', 'hanger', 'rack', 'jar', 'hourglass', 'archive', 'clock', 'water', 'humidity', 'light', 'fan', 'pump', 'sensor', 'box', 'camera', 'journal', 'message', 'bell', 'refresh', 'arrow'];
 
+    public const CUTTING_STAGE = [
+        'id' => 'cutting', 'name' => null, 'icon' => 'sprout',
+        'watering' => false, 'maintenance' => false, 'flush' => false,
+        'actions' => [[
+            'id' => 'start_growth', 'name' => null, 'icon' => 'leaf',
+            'target' => 'growth', 'requires_harvest_weight' => false,
+        ]],
+    ];
+
     public static function defaults(): array
     {
         $phases = ['planned', 'sowing', 'germination', 'growth', 'flowering', 'hanging_drying', 'rack_drying', 'curing', 'maturation', 'archived'];
@@ -17,7 +26,7 @@ class LifecycleDefinition
         $actions = ['sow', 'plant', 'repot_growth', 'repot_flowering', 'harvest', 'transfer_to_rack', 'transfer_to_containers', 'start_maturation', 'archive'];
         $actionIcons = ['seed', 'sprout', 'pot', 'pot', 'harvest', 'rack', 'jar', 'hourglass', 'archive'];
 
-        return array_map(fn ($id, $i) => [
+        $stages = array_map(fn ($id, $i) => [
             'id' => $id, 'name' => null, 'icon' => $icons[$i],
             'watering' => $i >= 2 && $i <= 4, 'maintenance' => $i >= 2 && $i <= 4,
             'flush' => $id === 'flowering',
@@ -26,16 +35,26 @@ class LifecycleDefinition
                 'target' => $phases[$i + 1], 'requires_harvest_weight' => $id === 'curing',
             ]],
         ], $phases, array_keys($phases));
+
+        // Cuttings enter on a separate branch. Germination still leads directly to growth.
+        array_splice($stages, array_search('growth', $phases, true), 0, [self::CUTTING_STAGE]);
+
+        return $stages;
     }
 
     public static function stages(): array
     {
+        return self::settings()->stages;
+    }
+
+    public static function settings(): LifecycleSetting
+    {
         $request = request();
-        if (! $request->attributes->has('lifecycle.stages')) {
-            $request->attributes->set('lifecycle.stages', LifecycleSetting::findOrFail(1)->stages);
+        if (! $request->attributes->has('lifecycle.settings')) {
+            $request->attributes->set('lifecycle.settings', LifecycleSetting::findOrFail(1));
         }
 
-        return $request->attributes->get('lifecycle.stages');
+        return $request->attributes->get('lifecycle.settings');
     }
 
     public static function ids(): array
@@ -43,14 +62,29 @@ class LifecycleDefinition
         return array_column(self::stages(), 'id');
     }
 
-    public static function stage(string $id): ?array
+    public static function stage(string $id, ?LifecycleSetting $settings = null): ?array
     {
-        return collect(self::stages())->firstWhere('id', $id);
+        return collect(($settings ?? self::settings())->stages)->firstWhere('id', $id);
+    }
+
+    public static function stageForPlant(Plant $plant, ?LifecycleSetting $settings = null): ?array
+    {
+        $stage = self::stage($plant->phase, $settings);
+        if ($stage && $plant->is_mother) {
+            $stage['actions'] = array_values(array_filter($stage['actions'], fn ($action) => $action['target'] === $plant->phase));
+        }
+
+        return $stage;
     }
 
     public static function actions(string $phase): array
     {
         return self::stage($phase)['actions'] ?? [];
+    }
+
+    public static function nextAction(string $phase): ?array
+    {
+        return collect(self::actions($phase))->first(fn ($action) => $action['target'] !== $phase);
     }
 
     public static function action(string $id): ?array

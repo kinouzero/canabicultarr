@@ -55,7 +55,7 @@ class PlantInventory
 
     public function options(User $actor, Plant $plant, ?string $actionId = null, ?CarbonImmutable $at = null): array
     {
-        $action = $actionId ? collect(LifecycleDefinition::actions($plant->phase))->firstWhere('id', $actionId) : null;
+        $action = $actionId ? collect(LifecycleDefinition::stageForPlant($plant)['actions'] ?? [])->firstWhere('id', $actionId) : null;
         if ($actionId && ! $action) {
             throw ValidationException::withMessages(['action' => 'plants.errors.actionUnavailable']);
         }
@@ -138,6 +138,16 @@ class PlantInventory
         return ['current' => $current, 'previous' => $previous, 'previousDisposition' => $previous ? $selection['previous'] : null, 'issueMovementId' => $issue->id, 'returnMovementId' => $return?->id];
     }
 
+    public static function dosedUnits(string $dose, string $liters): int
+    {
+        $amount = intdiv(StockQuantity::toUnits($dose) * StockQuantity::toUnits($liters) + 500, 1000);
+        if ($amount < 1 || $amount > StockQuantity::MAX_UNITS) {
+            throw ValidationException::withMessages(['fertilizers' => 'plants.stock.invalidQuantity']);
+        }
+
+        return $amount;
+    }
+
     public function consume(User $actor, Plant $plant, array $data, bool $watering = true): array
     {
         $rows = $data[$watering ? 'fertilizers' : 'substrates'] ?? [];
@@ -160,7 +170,7 @@ class PlantInventory
             if (! $balance) {
                 throw ValidationException::withMessages(['fertilizers' => 'plants.stock.invalidSource']);
             }
-            $amount = $watering ? intdiv(StockQuantity::toUnits($row['dose_per_liter']) * StockQuantity::toUnits($data['water_liters']) + 500, 1000) : StockQuantity::toUnits($row['quantity']);
+            $amount = $watering ? self::dosedUnits($row['dose_per_liter'], $data['water_liters']) : StockQuantity::toUnits($row['quantity']);
             if ($amount < 1 || $amount > StockQuantity::MAX_UNITS) {
                 throw ValidationException::withMessages(['fertilizers' => 'plants.stock.invalidQuantity']);
             }

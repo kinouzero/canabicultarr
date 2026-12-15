@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { instanceDate } from '../lib/date-time.ts';
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NButton as Button } from 'naive-ui';
@@ -32,7 +33,8 @@ onUnmounted(() => { active = false; sequence++; });
 async function load() {
  const current = ++sequence; loading.value = true; loadError.value = false;
  try {
-  const result = await plantsApi.consumables(props.plant.id, props.action, props.at && !Number.isNaN(new Date(props.at).getTime()) ? new Date(props.at).toISOString() : undefined);
+  const at = props.at ? instanceDate(props.at) : null;
+  const result = await plantsApi.consumables(props.plant.id, props.action, at && Number.isFinite(+at) ? at.toISOString() : undefined);
   if (!active || current !== sequence) return;
   canConsume.value = result.canConsume; schedule.value = result.schedule ?? null; outdated.value = false;
   if (!model.value.waterLiters) model.value.waterLiters = result.waterLiters ?? '';
@@ -94,7 +96,7 @@ function validate() {
  if (error.value) { void nextTick(() => document.getElementById(`${id}-section`)?.focus()); return false; }
  return true;
 }
-defineExpose({ validate });
+defineExpose({ validate, loading });
 </script>
 <template>
  <DiscardChangesDialog v-if="suggestionGuard.pending.value" @decision="suggestionGuard.finish" />

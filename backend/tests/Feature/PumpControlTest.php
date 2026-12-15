@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Asset;
+use App\Models\HomeAssistantDevice;
+use App\Models\HomeAssistantLink;
+use App\Models\MeasurementType;
 use App\Models\Plant;
 use App\Models\PumpActivation;
 use App\Models\Site;
@@ -128,15 +131,78 @@ class PumpControlTest extends TestCase
         Http::assertSentCount(4);
     }
 
+    public function test_home_assistant_pump_can_start_without_an_assigned_plant_and_replay_without_watering(): void
+    {
+        $this->plant->devices()->detach();
+        $url = '/api/v1/assets/'.$this->pump->id;
+        $this->getJson($url.'/pump-context')->assertOk()->assertJsonCount(0, 'data.plants')
+            ->assertJsonPath('data.canRunWithoutPlant', true)->assertJsonPath('data.canStopDirectly', true);
+        $id = (string) Str::uuid();
+        $this->postJson($url.'/activate', ['request_id' => $id])->assertOk()
+            ->assertJsonPath('data.id', $id)->assertJsonPath('data.plantId', null);
+        $this->postJson($url.'/activate', ['request_id' => $id, 'plant_id' => null])->assertOk()->assertJsonPath('data.id', $id);
+        $this->assertCount(1, Http::recorded(fn ($request) => str_ends_with($request->url(), '/switch/turn_on')));
+        $this->assertDatabaseHas('pump_activations', ['id' => $id, 'plant_id' => null, 'status' => 'confirmed']);
+        $this->assertDatabaseCount('plant_events', 1);
+        $this->assertDatabaseCount('inventory_movements', 0);
+    }
+
+    public function test_direct_stop_closes_a_home_assistant_valve_opened_outside_the_app_only_once(): void
+    {
+        $this->pump->update(['pump_control' => [...$this->pump->pump_control, 'entity' => 'valve.water_pump']]);
+        $valve = ['entity_id' => 'valve.water_pump', 'state' => 'open', 'attributes' => ['device_class' => 'water', 'supported_features' => 3]];
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/api/states/valve.water_pump' => function () use (&$valve) {
+                return Http::response($valve);
+            },
+            '*/api/services/valve/close_valve' => function () use (&$valve) {
+                $valve['state'] = 'closed';
+
+                return Http::response([]);
+            },
+        ]);
+
+        $url = '/api/v1/assets/'.$this->pump->id;
+        $this->getJson($url.'/pump-context')->assertOk()->assertJsonPath('data.stoppable', null)
+            ->assertJsonPath('data.canRunWithoutPlant', true)->assertJsonPath('data.canStopDirectly', true);
+        $this->postJson($url.'/pump-stop')->assertOk();
+        $this->postJson($url.'/pump-stop')->assertOk();
+        $this->getJson($url.'/commands')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonFragment(['diagnostic' => 'verified', 'observedOn' => false, 'origin' => 'stop'])
+            ->assertJsonFragment(['diagnostic' => 'unchanged']);
+        $this->assertCount(1, Http::recorded(fn ($request) => $request->method() === 'POST' && $request['entity_id'] === $valve['entity_id']));
+        $this->assertDatabaseCount('plant_events', 1);
+    }
+
+    public function test_direct_commands_require_management_rights_and_an_invalid_plant_id_never_becomes_a_plantless_start(): void
+    {
+        $url = '/api/v1/assets/'.$this->pump->id;
+        $input = ['request_id' => (string) Str::uuid()];
+        $this->postJson($url.'/activate', [...$input, 'plant_id' => 'invalid'])->assertUnprocessable();
+        $this->postJson($url.'/activate', [...$input, 'plant_id' => (string) Str::uuid()])->assertNotFound();
+        $this->actingAs(User::factory()->create(['permission_role_ids' => [AccessProfileSeeder::defaultProfile('observer')->id]]));
+        $this->postJson($url.'/activate', $input)->assertForbidden();
+        $this->postJson($url.'/pump-stop')->assertForbidden();
+        $this->assertDatabaseCount('pump_activations', 0);
+        Http::assertNothingSent();
+    }
+
     public function test_auto_pump_can_be_stopped_manually_without_watering_or_changing_mode(): void
     {
         $id = (string) Str::uuid();
         $this->activate($id)->assertOk();
         $this->getJson('/api/v1/assets/'.$this->pump->id.'/pump-context')->assertOk()
             ->assertJsonPath('data.running', null)->assertJsonPath('data.stoppable.id', $id);
+        $history = '/api/v1/assets/'.$this->pump->id.'/commands';
+        $this->getJson($history)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.status', 'submitted')->assertJsonPath('data.0.observedOn', null);
         $url = '/api/v1/assets/'.$this->pump->id.'/pump-activations/'.$id.'/stop';
         $this->postJson($url)->assertOk()->assertJsonPath('data.stopStatus', 'confirmed');
         $this->postJson($url)->assertOk();
+        $this->getJson($history)->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonFragment(['origin' => 'stop', 'requestedOn' => false, 'observedOn' => false]);
         Http::assertSentCount(5);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/turn_off'));
         $this->getJson('/api/v1/assets/'.$this->pump->id.'/pump-context')->assertJsonPath('data.stoppable', null);
@@ -197,6 +263,9 @@ class PumpControlTest extends TestCase
         app(PumpControl::class)->stopDue();
         Http::assertSent(fn ($r) => $r->url() === 'https://ha.example.test/api/services/switch/turn_off' && $r['entity_id'] === 'switch.pump');
         $this->assertNotNull(PumpActivation::findOrFail($id)->stopped_at);
+        $this->getJson('/api/v1/assets/'.$this->pump->id.'/commands')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.origin', 'timer')->assertJsonPath('data.0.observedOn', false)
+            ->assertJsonPath('data.1.origin', 'pump')->assertJsonPath('data.1.observedOn', true);
         app(PumpControl::class)->stopDue();
         Http::assertSentCount(6);
     }
@@ -246,6 +315,66 @@ class PumpControlTest extends TestCase
         $this->activate()->assertForbidden();
         $this->getJson('/api/v1/pump-targets?provider=home_assistant')->assertForbidden();
         Http::assertNothingSent();
+    }
+
+    public function test_imported_manual_pump_selects_its_own_water_valve_and_verifies_each_command(): void
+    {
+        HomeAssistantDevice::create(['asset_id' => $this->pump->id, 'source_key' => 'device:pump', 'instance_key' => app(HomeAssistantClient::class)->instanceKey()]);
+        $valve = ['entity_id' => 'valve.water_pump', 'state' => 'closed', 'attributes' => ['device_class' => 'water', 'supported_features' => 3]];
+        $sensor = $this->pump->sensors()->make(['name' => 'Valve', 'channel_key' => 'valve']);
+        $sensor->measurement_type_id = MeasurementType::create(['name' => 'Valve', 'code' => 'valve', 'nature' => 'binary'])->id;
+        $sensor->save();
+        $link = HomeAssistantLink::create(['sensor_id' => $sensor->id, 'entity_id' => $valve['entity_id'], 'instance_key' => app(HomeAssistantClient::class)->instanceKey()]);
+        $reads = [];
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/api/states' => Http::response([$valve, [...$valve, 'entity_id' => 'valve.other']]),
+            '*/api/template' => Http::response([
+                ['entity_id' => 'valve.water_pump', 'device_id' => 'pump'],
+                ['entity_id' => 'valve.other', 'device_id' => 'other'],
+            ]),
+            '*/api/states/valve.water_pump' => function () use (&$valve, &$reads) {
+                $reads[] = $valve['state'];
+
+                return Http::response($valve);
+            },
+            '*/api/services/valve/*' => function ($request) use (&$valve) {
+                $valve['state'] = str_ends_with($request->url(), '/open_valve') ? 'open' : 'closed';
+
+                return Http::response([]);
+            },
+        ]);
+
+        $this->getJson('/api/v1/pump-targets?provider=home_assistant&asset_id='.$this->pump->id)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $valve['entity_id'])->assertJsonPath('data.0.disabled', false);
+        $url = '/api/v1/assets/'.$this->pump->id;
+        $this->patchJson($url, ['pump_control' => ['provider' => 'home_assistant', 'entity' => 'valve.other', 'mode' => 'manual']])->assertUnprocessable();
+        $this->patchJson($url, ['pump_control' => ['provider' => 'home_assistant', 'entity' => $valve['entity_id'], 'mode' => 'manual']])->assertOk();
+        $activation = $this->activate()->assertOk()->json('data.id');
+        $this->assertSame('open', end($reads));
+        $link->update(['is_enabled' => false]);
+        $this->postJson($url.'/pump-activations/'.$activation.'/stop')->assertOk()->assertJsonPath('data.stopStatus', 'confirmed');
+        $this->assertSame('closed', end($reads));
+        $this->activate()->assertUnprocessable();
+
+        $commands = Http::recorded(fn ($request) => str_contains($request->url(), '/services/'));
+        $this->assertSame([
+            ['POST', 'https://ha.example.test/api/services/valve/open_valve', 'valve.water_pump'],
+            ['POST', 'https://ha.example.test/api/services/valve/close_valve', 'valve.water_pump'],
+        ], $commands->map(fn ($pair) => [$pair[0]->method(), $pair[0]->url(), $pair[0]['entity_id']])->values()->all());
+    }
+
+    public function test_pump_targets_exclude_gas_and_open_only_valves(): void
+    {
+        Http::swap(new Factory);
+        Http::preventStrayRequests();
+        Http::fake(['*/api/states' => Http::response([
+            ['entity_id' => 'valve.gas', 'state' => 'closed', 'attributes' => ['device_class' => 'gas', 'supported_features' => 3]],
+            ['entity_id' => 'valve.open_only', 'state' => 'closed', 'attributes' => ['device_class' => 'water', 'supported_features' => 1]],
+        ])]);
+
+        $this->getJson('/api/v1/pump-targets?provider=home_assistant')->assertOk()->assertJsonCount(0, 'data');
     }
 
     public function test_homebridge_uses_writable_characteristics_and_put_for_start_and_stop(): void

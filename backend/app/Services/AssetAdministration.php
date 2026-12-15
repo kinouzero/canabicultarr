@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\AssetCategory;
+use App\Enums\AssetStatus;
 use App\Enums\DelegatedPermission;
 use App\Exceptions\AssetException;
 use App\Models\Asset;
@@ -29,6 +30,9 @@ class AssetAdministration
     public function search(array $criteria): LengthAwarePaginator
     {
         $query = Asset::with(Asset::assignmentRelations())->withExists(Asset::INTEGRATION_RELATIONS)->withCount(['plants', 'sensors', 'sensors as enabled_channels_count' => fn ($q) => $q->where('is_enabled', true)]);
+        if (isset($criteria['location_id'])) {
+            $query->whereHas('locations', fn ($location) => $location->where($criteria['location_type'].'_id', $criteria['location_id']));
+        }
         foreach (['category', 'status'] as $filter) {
             if (! empty($criteria[$filter])) {
                 $query->where($filter, $criteria[$filter]);
@@ -57,8 +61,14 @@ class AssetAdministration
     public function save(User $actor, array $data, ?Asset $target = null): Asset
     {
         $creating = $target === null;
+        // Discover the output before taking row locks, only when converting a device into a pump.
+        $suggested = null;
+        if ($target && $target->category !== AssetCategory::Pump && ($data['category'] ?? null) === AssetCategory::Pump->value
+            && empty($data['pump_control']) && $actor->can('update', $target)) {
+            $suggested = app(PumpControl::class)->singleImportedSwitch($target);
+        }
         try {
-            [$asset, $fields, $moved] = DB::transaction(function () use ($actor, $data, $target, $creating) {
+            [$asset, $fields, $moved] = DB::transaction(function () use ($actor, $data, $target, $creating, $suggested) {
                 $current = User::whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
                 if (! $current->is_active || $current->session_version !== $actor->session_version) {
                     throw new AuthenticationException;
@@ -107,8 +117,12 @@ class AssetAdministration
                     throw new AssetException('assets.power.busy');
                 }
 
+                if ($suggested && $asset->isDirty('category') && $asset->status === AssetStatus::Active && ! $asset->pump_control
+                    && $asset->getOriginal('updated_at') == $target->updated_at) {
+                    $asset->pump_control = $suggested;
+                }
                 if (array_key_exists('pump_control', $data) && $asset->pump_control) {
-                    if (! $creating && ! app(DeviceControlClient::class)->matchesConnection($asset, $asset->pump_control['provider'])) {
+                    if (! $creating && ! app(DeviceControlClient::class)->matchesPump($asset)) {
                         throw new AssetException('assets.power.connectionMismatch', 422);
                     }
                     $client = $asset->pump_control['provider'] === 'home_assistant' ? app(HomeAssistantClient::class) : app(HomebridgeClient::class);

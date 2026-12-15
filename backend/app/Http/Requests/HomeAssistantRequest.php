@@ -15,6 +15,12 @@ class HomeAssistantRequest extends FormRequest
 
     public function rules(): array
     {
+        if ($this->routeIs('home-assistant.devices.check')) {
+            return ['asset_ids' => ['required', 'array', 'min:1', 'max:100'], 'asset_ids.*' => ['required', 'uuid', 'distinct']];
+        }
+        if ($this->routeIs('home-assistant.devices.remove')) {
+            return ['revision' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D']];
+        }
         if ($this->isMethod('DELETE')) {
             return ['version' => ['required', 'integer', 'min:1']];
         }

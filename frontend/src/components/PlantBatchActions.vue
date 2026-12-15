@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { instanceDate } from '../lib/date-time.ts';
 import PlantBatchAssignments from './PlantBatchAssignments.vue';
 import PlantActionTabs from './PlantActionTabs.vue';
 import { useFeedback } from '../lib/feedback';
@@ -9,13 +10,13 @@ import { useI18n } from 'vue-i18n';
 import { NButton as Button } from 'naive-ui';
 import Message from './AppMessage.vue';
 import AppIcon from './AppIcon.vue';
-import ListActionButton from './ListActionButton.vue';
-import CollectionSelectAllButton from './CollectionSelectAllButton.vue';
+import CollectionBatchToolbar from './CollectionBatchToolbar.vue';
+import QrSheetButton from './QrSheetButton.vue';
 import FormDialog from './FormDialog.vue';
 import DiscardChangesDialog from './DiscardChangesDialog.vue';
 import { useUnsavedChanges } from '../lib/unsaved-changes';
-import { plantActionTab, usePlantCareValidation } from '../lib/plant-care-form';
-import { actionLabel, phaseLabel, phaseDefinition, type LifecycleAction } from '../lib/lifecycle';
+import { defaultWateringChoice, plantActionTab, usePlantCareValidation } from '../lib/plant-care-form';
+import { actionLabel, phaseLabel, availablePlantActions, type LifecycleAction } from '../lib/lifecycle';
 import { builtInMaintenanceTypes, canRecordMaintenance, maintenanceLabel } from '../lib/plant-maintenance';
 import { validHarvestWeight } from '../lib/harvest-weight';
 import { plantsApi, type Plant } from '../api/plants';
@@ -24,7 +25,7 @@ import { ApiError } from '../api/auth';
 type Kind = 'water' | 'maintenance' | 'lifecycle';
 type Result = 'ready' | 'saving' | 'done' | 'failed';
 interface Row { id: string; name: string; plant: Plant | null; error: string; requestId: string; state: Result; weight: string | number }
-const props = defineProps<{ plants: { id: string; name: string; canManage: boolean; canDelete?: boolean }[]; disabled?: boolean; selectionTarget?: HTMLElement | null }>();
+const props = defineProps<{ plants: { id: string; name: string; canManage: boolean; canDelete?: boolean }[]; disabled?: boolean; selectionTarget?: HTMLElement | null; dashboard?: boolean; careOnly?: boolean }>();
 const selected = defineModel<string[]>({ required: true });
 const emit = defineEmits<{ changed: []; opened: [value: boolean]; accessLost: [cause: ApiError] }>();
 const { t, te } = useI18n();
@@ -42,25 +43,35 @@ const maintenanceType = computed(() => form.type === '__new__' ? form.customType
 const busy = computed(() => loading.value || saving.value);
 const editable = computed(() => !busy.value && !attempted.value);
 const available = computed(() => props.plants.filter(plant => plant.canManage || plant.canDelete));
-const allSelected = computed(() => !!available.value.length && selected.value.length === available.value.length);
 watch([() => props.plants, () => props.disabled], () => { if (props.disabled) return; const ids = new Set(available.value.map(row => row.id)); const next = selected.value.filter(value => ids.has(value)); if (next.length !== selected.value.length) selected.value = next; });
-const selectedPlants = computed(() => available.value.filter(row => selected.value.includes(row.id)));
+const selectedPlants = computed(() => {
+ const ids = new Set(selected.value);
+ return available.value.filter(row => ids.has(row.id));
+});
 function onApplied(ids: string[]) {
  selected.value = selected.value.filter(id => !ids.includes(id));
  emit('changed');
 }
 const actions = computed(() => {
  const result = new Map<string, LifecycleAction>();
- for (const row of rows.value) if (row.plant?.canManage) for (const action of phaseDefinition(row.plant.phase)?.actions ?? []) result.set(action.id, action);
+ for (const row of rows.value) if (row.plant?.canManage) for (const action of availablePlantActions(row.plant)) result.set(action.id, action);
  return [...result.values()];
 });
-function definition(row: Row) { return phaseDefinition(row.plant?.phase ?? '')?.actions.find(action => action.id === form.action); }
+function definition(row: Row) { return availablePlantActions(row.plant).find(action => action.id === form.action); }
 function eligible(row: Row) {
  if (!row.plant?.canManage) return false;
  return mode.value === 'water' ? row.plant.watering.status !== 'unavailable' : mode.value === 'maintenance' ? canRecordMaintenance(row.plant.phase) : !!definition(row);
 }
 watch(() => form.action, () => { if (!attempted.value) for (const row of rows.value) if (row.plant) row.error = ''; });
 const targets = computed(() => rows.value.filter(eligible));
+const initialChoice = ref('');
+function prefillWateringChoice() {
+ if (mode.value !== 'water' || attempted.value || rows.value.some(row => !row.plant)) return;
+ const choices = new Set(targets.value.flatMap(row => row.plant ? [defaultWateringChoice(row.plant)] : []));
+ const choice = choices.size === 1 ? ([...choices][0] ?? '') : '';
+ if (form.choice === initialChoice.value) form.choice = choice;
+ initialChoice.value = choice;
+}
 function stockGroupKey(plant: Plant) { return mode.value === 'water' ? plant.phase : `${plant.phase}:${plant.container?.inventoryItemId ?? ''}`; }
 const stockGroups = computed(() => [...new Map(targets.value.filter(row => row.plant && (mode.value === 'water' || mode.value === 'lifecycle' && (form.action.startsWith('repot') || definition(row)?.substrates?.length || definition(row)?.container_inventory_item_id))).map(row => [stockGroupKey(row.plant!), { key: stockGroupKey(row.plant!), plant: row.plant! }])).values()]);
 watch(stockGroups, groups => { for (const group of groups) if (!fertilizerDrafts.value[group.key]) fertilizerDrafts.value[group.key] = emptyInventoryDraft(); }, { flush: 'sync' });
@@ -68,7 +79,7 @@ const visibleRows = computed(() => rows.value.filter(row => mode.value !== 'life
 const remaining = computed(() => rows.value.filter(row => row.state === 'failed'));
 const done = computed(() => rows.value.filter(row => row.state === 'done').length);
 const complete = computed(() => attempted.value && !remaining.value.length && !busy.value);
-const unsaved = useUnsavedChanges(computed(() => !!mode.value && !complete.value && (attempted.value || !!form.choice || !!form.type || !!form.action || !!form.comment || !!form.occurredAt || rows.value.some(row => !!row.weight))), busy);
+const unsaved = useUnsavedChanges(computed(() => !!mode.value && !complete.value && (attempted.value || form.choice !== initialChoice.value || !!form.type || !!form.action || !!form.comment || !!form.occurredAt || rows.value.some(row => !!row.weight))), busy);
 const validation = usePlantCareValidation(() => ({ comment: form.comment, occurredAt: form.occurredAt, ...(mode.value === 'water' ? { choice: form.choice } : mode.value === 'maintenance' ? { type: maintenanceType.value } : {}), documentIds: [] }), () => ({ occurred_at: `${id}-date`, comment: `${id}-comment`, with_products: `${id}-choice`, type: form.type === '__new__' ? `${id}-custom-type` : `${id}-type` }), undefined, field => { actionTab.value = plantActionTab(field); });
 let active = true;
 onUnmounted(() => { active = false; });
@@ -88,8 +99,9 @@ async function open(kind: Kind) {
  if (props.disabled || !selected.value.length || busy.value) return;
  actionTab.value = 'action'; fertilizerDrafts.value = {}; fertilizerFields.clear();
  mode.value = kind; attempted.value = false; occurredAt.value = null; error.value = ''; validation.clear();
+ initialChoice.value = '';
  Object.assign(form, { choice: '', type: '', customType: '', action: '', comment: '', occurredAt: '' });
- rows.value = available.value.filter(row => selected.value.includes(row.id)).map(row => ({ id: row.id, name: row.name, plant: null, error: '', requestId: crypto.randomUUID(), state: 'ready', weight: '' }));
+ rows.value = selectedPlants.value.map(row => ({ id: row.id, name: row.name, plant: null, error: '', requestId: crypto.randomUUID(), state: 'ready', weight: '' }));
  loading.value = true;
  // Bounded sequential reads keep large visible selections from flooding the API.
  for (const row of rows.value) { if (!active) return; await read(row); }
@@ -97,14 +109,14 @@ async function open(kind: Kind) {
   try { savedTypes.value = await plantsApi.maintenanceTypes(); }
   catch (cause) { if (active) { error.value = message(cause); accessLost(cause); } }
  }
- if (active) {  loading.value = false; }
+ if (active) { prefillWateringChoice(); loading.value = false; }
 }
 async function close() { if (await unsaved.confirmDiscard()) { mode.value = null; rows.value = []; } }
 async function retryReads() {
  if (busy.value) return;
  loading.value = true;
  for (const row of rows.value.filter(row => !row.plant)) { if (!active) return; await read(row); }
- if (active) loading.value = false;
+ if (active) { prefillWateringChoice(); loading.value = false; }
 }
 async function save() {
  if (busy.value || complete.value || !attempted.value && rows.value.some(row => !row.plant)) return;
@@ -118,7 +130,7 @@ async function save() {
  }
  const completedBefore = done.value;
  const retrying = attempted.value;
- if (!retrying) occurredAt.value = form.occurredAt ? new Date(form.occurredAt).toISOString() : new Date().toISOString();
+ if (!retrying) occurredAt.value = form.occurredAt ? instanceDate(form.occurredAt).toISOString() : new Date().toISOString();
  const pending = retrying ? [...remaining.value] : [...targets.value];
  attempted.value = true; saving.value = true;
  // Freeze inputs after the first attempt. Retried requests retain their keys and payloads,
@@ -147,41 +159,25 @@ async function save() {
 }
 </script>
 <template>
- <Teleport v-if="available.length" :to="selectionTarget ?? 'body'" :disabled="!selectionTarget">
-  <CollectionSelectAllButton :label="t('plants.batch.selectAll')" :pressed="allSelected || (!!selected.length && 'mixed')" :disabled="disabled || busy" @toggle="selected = allSelected ? [] : available.map(row => row.id)" />
- </Teleport>
- <div v-if="available.length && selected.length" class="batch-toolbar-container">
-  <section class="batch-toolbar" :class="{ 'has-selection': selected.length }" :aria-label="t('plants.batch.title')">
-   <div class="batch-selection-row">
-    <div class="batch-overview">
-     <span class="batch-symbol"><AppIcon name="check" /></span>
-     <div class="batch-selection">
-      <strong role="status">{{ t('plants.batch.selected', { count: selected.length }) }}</strong>
-      <small :title="t('plants.batch.visibleOnly')">{{ t('plants.batch.scope') }}</small>
-     </div>
-    </div>
-    <div class="batch-selection-tools">
-     <ListActionButton v-if="selected.length" class="batch-clear" icon="close" :label="t('plants.batch.clear')" :disabled="disabled || busy" @click="selected = []" />
-    </div>
-   </div>
-   <div v-if="selected.length" class="batch-action-row">
-    <div v-if="selectedPlants.some(row => row.canManage)" class="batch-action-group" role="group" :aria-label="t('plants.batch.careActions')">
-     <Button :aria-label="t('recordDetails.water')" :title="t('recordDetails.water')" :disabled="disabled || busy" type="primary" @click="open('water')">
-      <template #icon><AppIcon name="water" /></template>{{ t('recordDetails.water') }}
-     </Button>
-     <Button type="default" :aria-label="t('recordDetails.maintenance')" :title="t('recordDetails.maintenance')" :disabled="disabled || busy" @click="open('maintenance')">
-      <template #icon><AppIcon name="scissors" /></template>{{ t('recordDetails.maintenance') }}
-     </Button>
-     <Button type="default" :aria-label="t('plants.batch.lifecycle')" :title="t('plants.batch.lifecycle')" :disabled="disabled || busy" @click="open('lifecycle')">
-      <template #icon><AppIcon name="refresh" /></template>{{ t('plants.batch.lifecycleShort') }}
-     </Button>
-    </div>
-    <div class="batch-action-group batch-management" role="group" :aria-label="t('plants.batch.managementActions')">
-     <PlantBatchAssignments :rows="selectedPlants" :disabled="disabled || busy" @applied="onApplied" @access-lost="emit('accessLost', $event)" />
-    </div>
-   </div>
-  </section>
- </div>
+ <CollectionBatchToolbar :total="available.length" :count="selectedPlants.length" :selection-target="selectionTarget"
+  :title="t('plants.batch.title')" :summary="t('plants.batch.selected', { count: selectedPlants.length })" :select-label="t('plants.batch.selectAll')"
+  :disabled="disabled || busy" :hide-clear="dashboard" @select-all="checked => selected = checked ? available.map(row => row.id) : []">
+  <div v-if="selectedPlants.some(row => row.canManage)" class="batch-action-group batch-care" role="group" :aria-label="t('plants.batch.careActions')">
+   <Button data-action-icon="water" :aria-label="t('recordDetails.water')" :title="t('recordDetails.water')" :disabled="disabled || busy" @click="open('water')">
+    <template #icon><AppIcon name="water" /></template>{{ t('recordDetails.water') }}
+   </Button>
+   <Button data-action-icon="scissors" :aria-label="t('recordDetails.maintenance')" :title="t('recordDetails.maintenance')" :disabled="disabled || busy" @click="open('maintenance')">
+    <template #icon><AppIcon name="scissors" /></template>{{ t('recordDetails.maintenance') }}
+   </Button>
+   <Button data-action-icon="refresh" :aria-label="t('plants.batch.lifecycle')" :title="t('plants.batch.lifecycle')" :disabled="disabled || busy" @click="open('lifecycle')">
+    <template #icon><AppIcon name="refresh" /></template>{{ t('plants.batch.lifecycleShort') }}
+   </Button>
+  </div>
+  <div v-if="!careOnly" class="batch-action-group batch-management" role="group" :aria-label="t('plants.batch.managementActions')">
+   <QrSheetButton kind="plant" :rows="selectedPlants" :disabled="disabled || busy" />
+   <PlantBatchAssignments :rows="selectedPlants" :disabled="disabled || busy" @applied="onApplied" @access-lost="emit('accessLost', $event)" />
+  </div>
+ </CollectionBatchToolbar>
  <DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
  <FormDialog v-if="mode" :visible="true" :icon="mode === 'water' ? 'water' : mode === 'maintenance' ? 'scissors' : 'refresh'" :title="t(`plants.batch.${mode}`)" :close-label="t('plants.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && close()"><p v-if="loading" role="status">{{ t('plants.loading') }}</p>
   <template v-else><Message v-if="attempted" :type="remaining.length ? 'warning' : 'success'" closable role="status">{{ t('plants.batch.result', { done, failed: remaining.length }) }}</Message>
@@ -202,83 +198,11 @@ async function save() {
      </template>
     </PlantActionTabs>
    </form>
-   <ul class="batch-results"><li v-for="row in visibleRows" :key="row.id" :data-state="row.state"><div class="batch-plant"><strong>{{ row.name }}</strong><small v-if="row.state === 'done'"><AppIcon name="check" />{{ t('plants.batch.done') }}</small><small v-else-if="row.state === 'saving'">{{ t('plants.batch.saving') }}</small><small v-else-if="!row.error && !eligible(row)">{{ t('plants.batch.skipped') }}</small><small v-else-if="mode === 'water' && row.plant">{{ t(row.plant.watering.nextWithProducts === null ? 'plants.watering.noChoice' : row.plant.watering.nextWithProducts ? 'plants.watering.nextWith' : 'plants.watering.nextWithout') }}<span v-if="row.plant.watering.status === 'flush'"> · {{ t('plants.watering.flush') }}</span></small></div><div v-if="mode === 'lifecycle' && eligible(row) && definition(row)?.requires_harvest_weight" class="field"><label :for="`${id}-weight-${row.id}`">{{ t('plants.batch.weight') }}</label><input :id="`${id}-weight-${row.id}`" v-model="row.weight" type="number" min="0.01" step="0.01" :disabled="!editable" :aria-invalid="row.error === 'plants.validation.harvestWeight'" :aria-describedby="row.error ? `${id}-error-${row.id}` : undefined" @input="row.error = ''" /></div><small v-if="row.error" :id="`${id}-error-${row.id}`" role="alert" class="field-error">{{ t(row.error) }}</small></li></ul>
+   <ul class="batch-results"><li v-for="row in visibleRows" :key="row.id" :data-state="row.state"><div class="batch-plant"><strong>{{ row.name }}</strong><small v-if="row.state === 'done'"><AppIcon name="check" />{{ t('plants.batch.done') }}</small><small v-else-if="row.state === 'saving'">{{ t('plants.batch.saving') }}</small><small v-else-if="!row.error && !eligible(row)">{{ t('plants.batch.skipped') }}</small><small v-else-if="mode === 'water' && row.plant && (row.plant.watering.showFertilizerHint !== false || row.plant.watering.status === 'flush')"><template v-if="row.plant.watering.showFertilizerHint !== false">{{ t(row.plant.watering.nextWithProducts === null ? 'plants.watering.noChoice' : row.plant.watering.nextWithProducts ? 'plants.watering.nextWith' : 'plants.watering.nextWithout') }}</template><span v-if="row.plant.watering.status === 'flush'"><template v-if="row.plant.watering.showFertilizerHint !== false"> · </template>{{ t('plants.watering.flush') }}</span></small></div><div v-if="mode === 'lifecycle' && eligible(row) && definition(row)?.requires_harvest_weight" class="field"><label :for="`${id}-weight-${row.id}`">{{ t('plants.batch.weight') }}</label><input :id="`${id}-weight-${row.id}`" v-model="row.weight" type="number" min="0.01" step="0.01" :disabled="!editable" :aria-invalid="row.error === 'plants.validation.harvestWeight'" :aria-describedby="row.error ? `${id}-error-${row.id}` : undefined" @input="row.error = ''" /></div><small v-if="row.error" :id="`${id}-error-${row.id}`" role="alert" class="field-error">{{ t(row.error) }}</small></li></ul>
    <Button v-if="rows.some(row => !row.plant) && !attempted" type="default" :aria-label="t('plants.batch.reload')" :disabled="busy" @click="retryReads"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button>
    <p v-if="attempted && remaining.length" class="batch-help">{{ t('plants.batch.retryHelp') }}</p></template>
   <template #footer><div class="dialog-actions"><Button type="default" :disabled="busy" @click="close"><template #icon><AppIcon name="close" /></template><span>{{ t(complete ? 'plants.batch.close' : 'plants.cancel') }}</span></Button><Button v-if="!complete" :form="`${id}-form`" attr-type="submit" :loading="saving" :disabled="busy || (!attempted && (!targets.length || rows.some(row => !row.plant) || mode === 'lifecycle' && !form.action))" type="primary"><template #icon><AppIcon name="refresh" /></template><span>{{ t(attempted ? 'plants.batch.retry' : 'plants.batch.confirm', { count: targets.length }) }}</span></Button></div></template></FormDialog></template>
 <style scoped>
-.batch-toolbar-container { container-type: inline-size; min-width: 0; }
-.batch-toolbar {
- --batch-control-height: 2.15rem;
- display: grid;
- gap: var(--ui-content-gap);
- margin: var(--space-3) 0;
- padding: var(--space-2) 0;
- color: var(--theme-text);
-}
-.batch-selection-row, .batch-action-row {
- display: flex;
- justify-content: space-between;
- align-items: center;
- gap: var(--ui-content-gap);
-}
-.batch-overview, .batch-selection-tools, .batch-action-group {
- display: flex;
- align-items: center;
- gap: var(--ui-control-gap);
-}
-.batch-overview { min-width: 0; overflow-wrap: anywhere; }
-.batch-symbol {
- display: grid;
- place-items: center;
- width: 2rem;
- height: 2rem;
- flex-shrink: 0;
- border-radius: .65rem;
- background: var(--theme-subtle);
- color: var(--theme-muted);
-}
-.batch-symbol svg { width: 1rem; height: 1rem; }
-.has-selection .batch-symbol { background: var(--app-accent); color: var(--theme-accent-text, white); }
-.batch-selection { display: grid; gap: var(--space-0-5); font-size: .8rem; }
-.batch-selection small, .batch-help { color: var(--theme-muted); font-size: .7rem; }
-.batch-selection-tools { flex-shrink: 0; }
-.batch-action-row { flex-wrap: wrap; }
-.batch-management { margin-inline-start: auto; }
-.batch-toolbar :deep(.n-button) {
- height: var(--batch-control-height);
- min-height: var(--batch-control-height);
- padding-inline: var(--space-3);
- font-size: .75rem;
-}
-.batch-toolbar :deep(.n-button.batch-clear) {
- width: var(--batch-control-height);
- min-width: var(--batch-control-height);
- padding: 0;
-}
-.batch-toolbar :deep(.n-button__content) { white-space: nowrap; }
-.batch-toolbar :deep(.n-button__icon svg) { width: .95rem; height: .95rem; flex-shrink: 0; }
-@container (max-width: 42rem) {
- .batch-toolbar { --batch-control-height: var(--app-control-height, 2.5rem); }
- .batch-symbol { display: none; }
- .batch-action-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--ui-control-gap);
- }
- .batch-action-group {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  margin-inline-start: 0;
- }
- .batch-toolbar :deep(.n-button) { min-width: 0; padding-inline: var(--space-1); font-size: .72rem; }
- .batch-action-group :deep(.n-button__content) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
- .batch-action-group :deep(.n-button__icon) { margin-inline-end: var(--space-1); }
-}
-@container (max-width: 17.5rem) {
- .batch-action-group :deep(.n-button__content) { display: none; }
- .batch-action-group :deep(.n-button__icon) { margin: 0; }
-}
+.batch-help { color: var(--theme-muted); font-size: .7rem; }
 .batch-results { list-style: none; padding: 0; display: grid; gap: var(--space-2); }.batch-results li { padding: var(--space-3) var(--space-3); border: 1px solid var(--theme-border); border-radius: .55rem; }.batch-plant { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); flex-wrap: wrap; font-size: .85rem; }.batch-plant strong { overflow-wrap: anywhere; }.batch-plant small { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--theme-muted); }.batch-results [data-state="done"] { border-color: var(--theme-success); }.field { display: grid; gap: var(--space-1-5); }.field input, textarea { width: 100%; font: inherit; padding: var(--space-3); border: 1px solid var(--theme-border); border-radius: .5rem; background: var(--theme-surface); color: var(--theme-text); }
 </style>

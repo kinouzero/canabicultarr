@@ -164,3 +164,17 @@ test('environment provider name is displayed locked in OIDC and omitted from oth
  await expect.poll(() => payload?.site_title).toBe('Fictional garden');
  expect(payload).not.toHaveProperty('oidc_provider_name');
 });
+
+test('the mobile connection picker follows direct links and browser history', async ({ page }) => {
+ const { errors } = await settings(page);
+ await page.setViewportSize({ width: 390, height: 844 });
+ const chooser = page.locator('#connection-chooser');
+ await expect(chooser).toHaveValue('mail');
+ await chooser.selectOption('homebridge');
+ await expect(page).toHaveURL(/\/settings\/connections\/homebridge$/);
+ await expect(page.locator('#connection-HOMEBRIDGE_URL')).toBeVisible();
+ await page.goBack();
+ await expect(chooser).toHaveValue('mail');
+ await expect(page.locator('#connection-MAIL_PORT')).toHaveValue('587');
+ expect(errors).toEqual([]);
+});

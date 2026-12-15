@@ -79,7 +79,7 @@ async function apply() {
 </script>
 
 <template>
-  <NButton :type="destructive ? 'error' : 'default'" :aria-label="label" :title="label" :disabled="disabled || !rows.length" @click="open">
+  <NButton :data-action-icon="icon" :type="destructive ? 'error' : 'default'" :aria-label="label" :title="label" :disabled="disabled || !rows.length" @click="open">
     <template #icon><AppIcon :name="icon" /></template>{{ triggerLabel ?? label }}
   </NButton>
   <FormDialog v-if="pending" :visible="true" :title="title" :close-label="t('actions.cancel')" :icon="icon" size="compact" :busy="busy" @update:visible="!$event && (pending = null)">

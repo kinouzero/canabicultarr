@@ -46,9 +46,10 @@ test('dashboard filters and sorting cover zone previews, reset safely and remain
   await page.getByRole('button', { name: 'Utiliser le modèle', exact: true }).click();
   await expect(page.locator('#plant-watering-comment')).toHaveValue(/^Watered E2E Dashboard Filter Z Growth \/ E2E Dashboard Filter Strain B \/ /);
   await (await revealTabbedControl(watering.locator('#plant-watering-choice'))).selectOption('without');
+  await expect(watering.getByRole('textbox', { name: 'Volume d’eau (L par plante)' })).toBeVisible();
   await page.getByRole('button', { name: 'Enregistrer l’arrosage', exact: true }).click();
   await expect(watering).toHaveCount(0);
-  await expect(home.getByTestId(`plant-card-${fixture.growth}`)).toContainText('Prochain : avec fertilisant');
+  await expect(home.getByTestId(`plant-card-${fixture.growth}`).getByTestId('card-next-watering')).toContainText('Avec fertilisant');
   expect(JSON.parse(php(String.raw`$plant=App\Models\Plant::where('name','E2E Dashboard Filter Z Growth')->sole();$event=App\Models\PlantEvent::where('plant_id',$plant->id)->where('kind','watered')->sole();echo json_encode(['with'=>$event->snapshot['watering']['with_products'],'comment'=>$event->comment]);`))).toEqual({ with: false, comment: expect.stringContaining('Watered E2E Dashboard Filter Z Growth / E2E Dashboard Filter Strain B / ') });
 
   await expect(home.getByRole('button', { name: 'Afficher les plantes actives', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -60,8 +61,9 @@ test('dashboard filters and sorting cover zone previews, reset safely and remain
   await expect(home.locator('#dashboard-phase')).toBeDisabled();
   await expect(home.getByRole('button', { name: 'Afficher les plantes à semer', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(home.getByRole('heading', { name: 'Aucune plante sur ce site', exact: true })).toHaveCount(0);
-  await expect(home.getByRole('button', { name: 'Voir toutes les plantes de E2E Dashboard Filter Zone (22)', exact: true })).toBeVisible();
-  await expect(home.getByRole('button', { name: 'Voir toutes les plantes de E2E Dashboard Filter Zone Second (21)', exact: true, includeHidden: true })).toHaveCount(0);
+  const firstGallery = home.getByRole('region', { name: 'Plantes de E2E Dashboard Filter Zone', exact: true });
+  await expect(firstGallery.getByRole('button', { name: 'Tout voir (22) · E2E Dashboard Filter Zone', exact: true })).toBeVisible();
+  await expect(home.getByRole('button', { name: 'Tout voir (21) · E2E Dashboard Filter Zone Second', exact: true, includeHidden: true })).toHaveCount(0);
   await expect(home.locator('.collection-pagination')).toHaveCount(0);
   await expect(home.locator('details.home-room').first()).toHaveAttribute('open', '');
   await expect(home.locator('details.home-zone').first()).toHaveAttribute('open', '');
@@ -122,8 +124,11 @@ test('dashboard filters and sorting cover zone previews, reset safely and remain
   await (await revealTabbedControl(page.locator('#plant-action-comment'))).fill('Fictional dashboard maturation');
   await page.getByRole('button', { name: 'Enregistrer l’action', exact: true }).click();
   await expect(maturationForm).toHaveCount(0);
-  await expect(matureCard.getByText('Passer en maturation', { exact: true })).toHaveCount(0);
+  await expect(home.getByTestId('home-plants')).toHaveText('1');
+  await expect(matureCard).toHaveCount(0);
+  await home.locator('#dashboard-phase').selectOption('maturation');
   await expect(matureCard.getByRole('button', { name: /^Archiver / })).toBeVisible();
+  await expect(matureCard.getByText('Passer en maturation', { exact: true })).toHaveCount(0);
   expect(JSON.parse(php(String.raw`$p=App\Models\Plant::findOrFail('` + fixture.flower + String.raw`');echo json_encode([$p->phase,$p->harvest_weight_grams,$p->events()->where('kind','start_maturation')->count()]);`))).toEqual(['maturation', '123.45', 1]);
   await matureCard.locator('.open-plant').click();
   await expect(page.locator('.plant-watering')).toHaveCount(0);
@@ -140,6 +145,7 @@ test('dashboard filters and sorting cover zone previews, reset safely and remain
   await (await revealTabbedControl(page.locator('#plant-action-comment'))).fill('Fictional dashboard archive');
   await page.getByRole('button', { name: 'Enregistrer l’action', exact: true }).click();
   await expect(matureCard).toHaveCount(0);
+  await home.getByRole('button', { name: 'Réinitialiser', exact: true }).click();
   await expect(home.getByTestId('home-plants')).toHaveText('1');
   expect(JSON.parse(php(String.raw`$p=App\Models\Plant::findOrFail('` + fixture.flower + String.raw`');echo json_encode(['phase'=>$p->phase,'archives'=>$p->events()->where('kind','archive')->where('comment','Fictional dashboard archive')->count()]);`))).toEqual({ phase: 'archived', archives: 1 });
   expect(errors).toEqual([]);

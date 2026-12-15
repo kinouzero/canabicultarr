@@ -55,11 +55,15 @@ class SensorSwitchControl
         foreach ($sensors as $sensor) {
             $source = $sources[$sensor->id] ?? null;
             $revisions[$sensor->id] = $source ? self::sourceRevision($source['link']) : null;
-            if (! $source || $sensor->measurementType->nature !== 'binary' || ! DeviceControlClient::validTarget($source['provider'], $source['link']->control_entity)) {
+            if (! $source || $sensor->measurementType->nature !== 'binary') {
                 continue;
             }
             $asset = $sensor->device;
             $pump = $asset->category === AssetCategory::Pump;
+            $controller = $pump ? PumpControl::class : DeviceControlClient::class;
+            if (! $controller::validTarget($source['provider'], $source['link']->control_entity)) {
+                continue;
+            }
             $configuredPump = $pump && ($asset->pump_control['provider'] ?? null) === $source['provider'] && ($asset->pump_control['entity'] ?? null) === $source['link']->control_entity;
             $result[$sensor->id] = ['kind' => $pump ? 'pump' : 'switch', 'canControl' => $actor && $sensor->is_enabled && $asset->status === AssetStatus::Active && (! $pump || $configuredPump) && Gate::forUser($actor)->allows('update', $asset)];
         }

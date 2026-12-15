@@ -19,20 +19,20 @@ function previewPdf() {
 const durations = { curing: 14, flowering: 56, flush: 14, germination: 7, growth: 21, hanging_drying: 7, rack_drying: 7, sowing: 3 };
 const recordLocations: FixtureLocationNode[] = [{ id: 'site-one', kind: 'site', name: 'Fictional Site', canSelect: true, children: [{ id: 'room-one', kind: 'room', name: 'Fictional Room', canSelect: true, children: [{ id: 'zone-one', kind: 'zone', name: 'Fictional Zone', canSelect: true, children: [] }] }] }];
 
-async function session(page: Page, canManage = true, rich = false, age: { day?: number | null; week?: number | null; phase?: string; nextAction?: string; notes?: string; photoUrl?: string; hasOwnPhoto?: boolean; measurements?: PlantMeasurement[]; summarySensorIds?: string[] | null; devices?: { id: string; name: string; status: string; category?: string; canActivate?: boolean }[] } & Partial<Pick<Plant, 'startedAt' | 'phaseStartedAt' | 'phaseDueAt' | 'container' | 'harvestWeightGrams'>> = {}, cardCount = 1, configuredStages = lifecycleStages, strainLineage = 'Fictional lineage') {
+async function session(page: Page, canManage = true, rich = false, age: { day?: number | null; week?: number | null; phase?: string; nextAction?: string; notes?: string; photoUrl?: string; hasOwnPhoto?: boolean; measurements?: PlantMeasurement[]; summarySensorIds?: string[] | null; devices?: { id: string; name: string; status: string; category?: string; canActivate?: boolean }[] } & Partial<Pick<Plant, 'startedAt' | 'phaseStartedAt' | 'phaseDueAt' | 'isOverdue' | 'container' | 'harvestWeightGrams' | 'watering' | 'strain' | 'isCutting' | 'cuttingsCount'>> = {}, cardCount = 1, configuredStages = lifecycleStages, strainLineage = 'Fictional lineage') {
  const preferences = uiPreferencesFixture('reader');
  const errors: string[] = []; const requests: string[] = []; const mutations: { path: string; input: Record<string, unknown> }[] = [];
  page.on('pageerror', error => errors.push(error.message));
  const meta = { current_page: 1, last_page: 1, total: 1, per_page: 20 };
- const strain = { id: 'strain-one', name: 'Fictional Strain', theoreticalYield: '550.50', sourceUrl: 'https://example.test/strain', classification: 'hybrid', genetics: 'Fictional genetics', lineage: strainLineage, thc: '20%', cbd: '1%', aroma: 'Fictional aroma', reportedEffects: 'Fictional effects', notes: 'Fictional strain notes', seedStock: { id: 'stock-one', name: 'Seed stock', quantity: '12', isArchived: false, scoped: false }, durationOverrides: { flowering: 70 }, isArchived: false, version: 1, canManage };
- let plant = { id: 'plant-one', name: 'Fictional Plant', givenName: 'Fictional Plant', notes: 'Fictional plant notes', strain: { id: strain.id, name: strain.name, classification: strain.classification, genetics: strain.genetics }, phase: 'growth', startedAt: '2026-11-01T12:00:00Z', phaseStartedAt: '2026-11-01T12:00:00Z', phaseDueAt: '2026-11-22T12:00:00Z', day: 8, week: 2, isOverdue: false, nextAction: 'repot_flowering', harvestWeightGrams: null, durationSnapshot: { durations, settings_version: 1, strain_version: 1 }, location: { type: 'zone', id: 'zone-one', site: { id: 'site-one', name: 'Fictional Site' }, room: { id: 'room-one', name: 'Fictional Room' }, zone: { id: 'zone-one', name: 'Fictional Zone' } }, devices: [], summarySensorIds: null as string[] | null, version: 1, canManage, canDelete: canManage, hasOwnPhoto: false, photoUrl: null, watering: { status: 'alternate', last: rich ? { occurredAt: '2026-11-05T12:00:00Z', withProducts: true } : null, nextWithProducts: false, flushStartsAt: null, flushDays: 14, need: rich ? { needed: true, reason: 'elapsed', alertDays: 3 } : undefined }, ...age };
+ const strain = { id: 'strain-one', name: 'Fictional Strain', theoreticalYield: '550.50', sourceUrl: 'https://example.test/strain', classification: 'hybrid', genetics: 'Fictional genetics', isTriploid: false, isF1: false, seedType: null, lineage: strainLineage, thc: '20%', cbd: '1%', aroma: 'Fictional aroma', reportedEffects: 'Fictional effects', notes: 'Fictional strain notes', seedStock: { id: 'stock-one', name: 'Seed stock', quantity: '12', isArchived: false, scoped: false }, durationOverrides: { flowering: 70 }, isArchived: false, version: 1, canManage };
+ let plant = { id: 'plant-one', name: 'Fictional Plant', givenName: 'Fictional Plant', notes: 'Fictional plant notes', strain: { id: strain.id, name: strain.name, classification: strain.classification, genetics: strain.genetics, isTriploid: strain.isTriploid, isF1: strain.isF1, seedType: strain.seedType }, phase: 'growth', startedAt: '2026-11-01T12:00:00Z', phaseStartedAt: '2026-11-01T12:00:00Z', phaseDueAt: '2026-11-22T12:00:00Z', day: 8, week: 2, isOverdue: false, nextAction: 'repot_flowering', harvestWeightGrams: null, durationSnapshot: { durations, settings_version: 1, strain_version: 1 }, location: { type: 'zone', id: 'zone-one', site: { id: 'site-one', name: 'Fictional Site' }, room: { id: 'room-one', name: 'Fictional Room' }, zone: { id: 'zone-one', name: 'Fictional Zone' } }, devices: [], summarySensorIds: null as string[] | null, version: 1, canManage, canDelete: canManage, hasOwnPhoto: false, photoUrl: null, watering: { status: 'alternate', last: rich ? { occurredAt: '2026-11-05T12:00:00Z', withProducts: true } : null, nextWithProducts: false, flushStartsAt: null, flushDays: 14, need: rich ? { needed: true, reason: 'elapsed', alertDays: 3 } : undefined }, ...age };
  const plantRows = () => Array.from({ length: cardCount }, (_, index) => ({ ...plant, id: index ? `plant-${index}` : plant.id, name: index ? `Fictional Plant ${index} ${'Long name '.repeat(index % 3 * 4)}` : plant.name, ...(index % 2 ? { phase: 'maturation', nextAction: 'archive', watering: { ...plant.watering, status: 'unavailable' } } : {}) }));
  const strainRows = () => Array.from({ length: cardCount }, (_, index) => ({ ...strain, id: index ? `strain-${index}` : strain.id, name: index ? `Fictional Strain ${index} ${'Long name '.repeat(index % 3 * 4)}` : strain.name }));
  await page.route('**/api/v1/**', async route => {
   const url = new URL(route.request().url()); const path = url.pathname; const method = route.request().method(); requests.push(`${method} ${path}`);
   if (method === 'PATCH' && path.endsWith('/strains/strain-one')) {
    const input = route.request().postDataJSON(); mutations.push({ path, input });
-   Object.assign(strain, { ...('theoretical_yield' in input ? { theoreticalYield: input.theoretical_yield } : {}), version: strain.version + 1 });
+   Object.assign(strain, { ...('theoretical_yield' in input ? { theoreticalYield: input.theoretical_yield } : {}), ...('is_triploid' in input ? { isTriploid: input.is_triploid } : {}), ...('is_f1' in input ? { isF1: input.is_f1 } : {}), ...('seed_type' in input ? { seedType: input.seed_type } : {}), version: strain.version + 1 });
    return route.fulfill({ json: { data: strain } });
   }
   if (method === 'PATCH' && path.endsWith('/plants/plant-one')) {
@@ -101,12 +101,105 @@ async function session(page: Page, canManage = true, rich = false, age: { day?: 
  return { errors, requests, mutations, preferences, plants: plantRows() };
 }
 
+test('notification bell keeps due plant actions after marking alerts read and opens the plant', async ({ page }) => {
+ const { errors, plants: [plant] } = await session(page, false);
+ const through = '2026-11-25T12:00:00Z';
+ let read = false;
+ await page.route('**/api/v1/notifications/inbox?*', route => {
+  const summary = new URL(route.request().url()).searchParams.get('summary') === '1';
+  return route.fulfill({ json: { data: {
+   unreadCount: read ? 0 : 1, readThrough: through, page: 1, lastPage: 1,
+   items: summary ? [] : [{ id: 'alert-one', name: 'Fictional alert', sensorName: null, severity: 'warning', event: 'opened', occurredAt: through, unread: !read }],
+   actions: { total: 1, page: 1, lastPage: 1, items: summary ? [] : [
+    { id: plant.id, name: plant.name, location: plant.location, version: plant.version, canManage: false, wateringDue: true, lifecycle: { dueAt: plant.phaseDueAt, action: { id: 'repot_flowering', name: null, icon: 'pot' } } },
+   ] },
+  } } });
+ });
+ await page.route('**/api/v1/notifications/inbox/read', route => {
+  read = true;
+  return route.fulfill({ status: 204 });
+ });
+ await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+ const bell = page.getByTestId('notification-bell');
+ await expect(bell.locator('.notification-badge')).toHaveText('2');
+ await bell.click();
+ const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
+ await expect(inbox.getByRole('tab', { name: /Actions.*1/ })).toHaveAttribute('aria-selected', 'true');
+ const entry = inbox.getByRole('link', { name: /Fictional Plant/ });
+ await expect(inbox.getByText('1 plante', { exact: true })).toBeVisible();
+ await expect(inbox.getByText('Arrosage à effectuer', { exact: true })).toBeVisible();
+ await expect(inbox.getByText('Rempoter avant la floraison')).toBeVisible();
+ await expect(inbox.getByRole('button', { name: /Arrosage|Rempoter/ })).toHaveCount(0);
+ await inbox.getByRole('tab', { name: /Alertes.*1/ }).click();
+ await expect(entry).toBeHidden();
+ await inbox.getByRole('button', { name: 'Tout marquer comme lu' }).click();
+ await expect(bell.locator('.notification-badge')).toHaveText('1');
+ await expect(inbox.getByRole('tab', { name: /Alertes.*0/ })).toHaveAttribute('aria-selected', 'true');
+ await inbox.getByRole('tab', { name: /Actions.*1/ }).click();
+ await entry.click();
+ await expect(inbox).toBeHidden();
+ await expect(page.getByRole('dialog', { name: plant.name, exact: true })).toBeVisible();
+ expect(errors).toEqual([]);
+});
+
+test('notification reminders group by location, revalidate shortcuts and snooze without recording care', async ({ page }) => {
+ const { errors, requests, plants: [plant] } = await session(page, true, true);
+ let snoozed = false;
+ let group = '';
+ let permitted = true;
+ await page.route('**/api/v1/plants/plant-one', route => route.fulfill({ json: { data: { ...plant, isOverdue: true, canManage: permitted } } }));
+ await page.route('**/api/v1/notifications/inbox?*', route => {
+  group = new URL(route.request().url()).searchParams.get('action_group') ?? '';
+  return route.fulfill({ json: { data: {
+   unreadCount: 0, page: 1, lastPage: 1, items: [],
+   actions: { total: snoozed ? 0 : 1, page: 1, lastPage: 1, items: snoozed ? [] : [
+    { ...plant, wateringDue: true, lifecycle: { dueAt: plant.phaseDueAt, action: { id: 'repot_flowering', name: null, icon: 'pot' } } },
+   ] },
+  } } });
+ });
+ await page.route('**/api/v1/notifications/inbox/snooze', route => {
+  expect(route.request().postDataJSON()).toEqual({ plant_id: plant.id, version: plant.version });
+  snoozed = true;
+  return route.fulfill({ status: 204 });
+ });
+ await page.getByTestId('notification-bell').click();
+ const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
+ await inbox.getByRole('button', { name: 'Lieu', exact: true }).click();
+ await expect(inbox.getByRole('heading', { name: /Fictional Zone/ })).toBeVisible();
+ expect(group).toBe('location');
+ const water = inbox.getByRole('button', { name: 'Arrosage — Fictional Plant' });
+ await water.click();
+ await expect(page.getByTestId('watering-form')).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(page.getByTestId('watering-form')).toHaveCount(0);
+ await inbox.getByRole('button', { name: /Rempoter avant la floraison/ }).click();
+ await expect(page.getByRole('dialog', { name: /Enregistrer.*Rempoter/ })).toBeVisible();
+ await page.keyboard.press('Escape');
+ permitted = false;
+ await water.click();
+ await expect(page.getByText(/Cette action n’est pas disponible/).first()).toBeVisible();
+ await expect(page.getByTestId('watering-form')).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await inbox.getByRole('button', { name: /Reporter les rappels/ }).click();
+ await expect(inbox.getByText('Aucune action à effectuer.')).toBeVisible();
+ expect(requests.filter(path => path.startsWith('POST /api/v1/plants/'))).toEqual([]);
+ expect(errors).toEqual([]);
+});
+
+test('triploid plants without F1 show their traits below the title in both card views', async ({ page }) => {
+ await session(page, true, false, { strain: { id: 'strain-one', name: 'Fictional Strain', classification: 'hybrid', genetics: null, isTriploid: true, isF1: false, seedType: 'regular' } });
+ const badges = page.locator('.photo-plant .record-card-title-row + .strain-badges');
+ await expect(badges.locator(':scope > span')).toHaveText(['Hybride', 'Triploïde', 'Régulière']);
+ await openModule(page, 'plants');
+ await expect(badges.locator(':scope > span')).toHaveText(['Hybride', 'Triploïde', 'Régulière']);
+});
+
 test('dashboard plant dialog keeps site, filters and disclosures, restores focus and refreshes edits', async ({ page }) => {
  const { errors, requests } = await session(page);
  const home = page.getByTestId('plant-home');
  await home.locator('#dashboard-sort').selectOption('name_desc');
  const card = home.getByTestId('plant-card-plant-one'); const trigger = card.locator('.open-plant');
- await expect(trigger).toBeVisible(); await expect(card.locator('.genetics-tag')).toHaveText('Hybride'); await expect(card.locator('.photo-strain')).toHaveText('Fictional Strain'); await expect(card.locator('.plant-card-reference')).toHaveText('#plant-on'); await trigger.click();
+ await expect(trigger).toBeVisible(); await expect(card.locator('.genetics-tag')).toHaveText('Hybride'); await expect(card.getByText('F1', { exact: true })).toHaveCount(0); await expect(card.locator('.strain-badges .strain-reference-tag')).toHaveText('Fictional Strain'); await expect(card.locator('.record-card-title-row .card-reference')).toHaveText('#plant-on'); await trigger.click();
  const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
  await expect(detail).toBeVisible(); await expect(detail.locator('.plant-detail > .record-badges .genetics-tag')).toHaveText('Hybride'); await expect(detail.locator('.plant-detail > .record-badges .genetics-tag')).toHaveAttribute('title', 'Génétique : Hybride'); await expect(detail.getByText('Fictional plant notes', { exact: true })).toBeVisible();
  await expect(page.getByTestId('nav-home')).toHaveAttribute('aria-current', 'page');
@@ -347,7 +440,9 @@ test('plant record includes populated strain facts and recovers a missing summar
  const summary = detail.getByRole('region', { name: 'Informations sur la variété', exact: true });
  await expect(summary.getByText('Les informations de la variété sont momentanément indisponibles.', { exact: true })).toBeVisible();
  unavailable = false; await summary.getByRole('button', { name: 'Réessayer', exact: true }).click();
- await expect(summary.locator('dd')).toHaveText(['Fictional parents', '20%', '1%', 'Citrus']);
+ await expect(summary.locator('dt, dd')).toHaveText([
+  'THC', '20%', 'CBD', '1%', 'Parents', 'Fictional parents', 'Odeur et saveur', 'Citrus',
+ ]);
  await expect(summary.getByRole('button', { name: 'Réessayer', exact: true })).toHaveCount(0);
  await page.setViewportSize({ width: 390, height: 844 }); await summary.scrollIntoViewIfNeeded(); expect(await detail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
  await page.keyboard.press('Escape'); await expect(detail).toHaveCount(0); expect(errors).toEqual([]);
@@ -375,7 +470,7 @@ test('catalog and select searches update automatically and attachment removal pr
  await watering.getByLabel('Choisir un document', { exact: true }).and(watering.locator('.n-select')).click(); await page.getByRole('textbox', { name: 'Filtrer les options…', exact: true }).fill('report');
  await page.getByRole('listbox').getByRole('option', { name: /report.pdf/ }).click();
  const remove = watering.getByRole('button', { name: 'Retirer report.pdf de cette entrée', exact: true });
- await expect(remove.locator('svg')).toBeVisible(); await expect(remove).toHaveText('');
+ await expect(remove.locator('svg')).toBeVisible(); await expect(remove.locator('.list-action-label')).toBeHidden();
  await remove.click(); await expect(remove).toHaveCount(0); await expect(watering).toBeVisible();
  await documents.selectOption('report'); await expect(remove).toBeVisible(); await remove.click();
  expect(mutations).toEqual([]); await page.keyboard.press('Escape');
@@ -442,11 +537,15 @@ for (const planned of [false, true]) test(`dashboard creates a ${planned ? 'plan
  expect(errors).toEqual([]);
 });
 
-test('dashboard refresh times advance only after success and retain their last success on failure', async ({ page }) => {
+test('dashboard shares one refresh time and retains the last success on failure', async ({ page }) => {
  const initial = '2026-11-14T12:00:00.000Z'; const later = '2026-11-14T12:05:00.000Z';
  await page.clock.setFixedTime(new Date(initial));
  const { errors } = await session(page);
- await expect(page.locator('.metric-updated time')).toHaveCount(4);
+ const timeZone = 'America/Toronto';
+ await page.route('**/api/v1/instance-settings', route => route.fulfill({
+  json: { data: { dateFormat: 'd/m/Y', timeFormat: '24', timezone: timeZone, version: 1, canManage: true } },
+ }));
+ await expect(page.locator('.metric-updated time')).toHaveCount(1);
  let fail = true; let hold: Promise<void> | null = null; let release: (() => void) | undefined;
  await page.route('**/api/v1/sites/*/plant-dashboard?**', async route => {
   if (new URL(route.request().url()).searchParams.get('metadata_only') !== '1') return route.fallback();
@@ -459,26 +558,26 @@ test('dashboard refresh times advance only after success and retain their last s
  await expect(home).toContainText('Pas encore actualisé.');
  fail = false;
  await home.getByRole('button', { name: 'Actualiser les plantes', exact: true }).click();
- await expect(times).toHaveCount(4); await expect(times.first()).toHaveAttribute('datetime', initial);
- const expectedTime = await page.evaluate(value => new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value)), initial);
- await expect(times.first()).toHaveText(expectedTime);
+ await expect(times).toHaveCount(1); await expect(times).toHaveAttribute('datetime', initial);
+ const expectedTime = new Intl.DateTimeFormat('fr', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(initial));
+ await expect(times).toHaveText(expectedTime);
  await page.clock.setFixedTime(new Date(later));
  hold = new Promise(resolve => { release = resolve; });
  await home.getByRole('button', { name: 'Actualiser les plantes', exact: true }).click();
  await expect(home.getByRole('button', { name: 'Actualiser les plantes', exact: true })).toBeDisabled();
- await expect(times.first()).toHaveAttribute('datetime', initial);
+ await expect(times).toHaveAttribute('datetime', initial);
  fail = true; release!(); hold = null;
  await expect(page.getByRole('alert').first()).toBeVisible();
- await expect(times.first()).toHaveAttribute('datetime', initial);
+ await expect(times).toHaveAttribute('datetime', initial);
  await expect(home.locator('.metric-updated').first()).toContainText('Échec');
  fail = false;
  await home.getByRole('button', { name: 'Actualiser les plantes', exact: true }).click();
- await expect(times.first()).toHaveAttribute('datetime', later);
+ await expect(times).toHaveAttribute('datetime', later);
  await expect(home.getByRole('button', { name: 'Actualiser les plantes', exact: true })).toBeEnabled();
  await expect(home.locator('.metric-updated').first()).not.toContainText('Échec');
  if (process.env.DASHBOARD_REFRESH_REVIEW) for (const width of [1280, 390]) {
   await page.setViewportSize({ width, height: 900 });
-  await home.locator('.home-metrics').screenshot({ path: test.info().outputPath(`canabicultarr-dashboard-refresh-${width}.png`), animations: 'disabled' });
+  await home.locator('.dashboard-top').screenshot({ path: test.info().outputPath(`canabicultarr-dashboard-refresh-${width}.png`), animations: 'disabled' });
  }
  expect(errors).toEqual([]);
 });
@@ -582,6 +681,40 @@ test('strain detail creates a plant with its strain preselected and retains the 
  expect(errors).toEqual([]);
 });
 
+test('mobile plant creation preselects the cycle location and submits a batch', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const stages = lifecycleStages.map(stage => stage.id === 'sowing' ? { ...stage, target_location: { type: 'zone' as const, id: 'zone-one' } } : stage);
+ const { errors, mutations } = await session(page, true, false, {}, 1, stages);
+ const context = {
+  type: 'zone', id: 'zone-one', site: { id: 'site-one', name: 'Fictional Site' },
+  room: { id: 'room-one', name: 'Fictional Room', code: 'LONG-ROOM-REFERENCE' },
+  zone: { id: 'zone-one', name: 'Fictional Zone', code: 'LONG-ZONE-REFERENCE' },
+ };
+ const option = { id: 'zone:zone-one', context, ancestorSelection: { site: true, room: true } };
+ await page.route('**/api/v1/locations/zone/zone-one/context', route => route.fulfill({ json: { data: option } }));
+ await page.route('**/api/v1/locations/options?*', route => route.fulfill({ json: { data: [option], meta: { current_page: 1, last_page: 1, total: 1, per_page: 20 } } }));
+ await page.route('**/api/v1/plants', async route => {
+  if (route.request().method() !== 'POST') return route.fallback();
+  mutations.push({ path: '/api/v1/plants', input: route.request().postDataJSON() });
+  return route.fulfill({ json: { data: [{ id: 'new-plant-1', phase: 'sowing' }, { id: 'new-plant-2', phase: 'sowing' }] } });
+ });
+ await page.getByRole('button', { name: 'Ajouter une plante', exact: true }).click();
+ const editor = page.getByRole('dialog', { name: 'Nouvelle plante', exact: true });
+ const location = editor.getByTestId('plant-location');
+ await expect(location).toHaveText('Fictional Zone');
+ await location.click();
+ await expect(page.getByRole('treeitem', { name: 'Fictional Zone', exact: true })).toBeVisible();
+ await expect(page.locator('.n-tree-select-menu')).not.toContainText('LONG-');
+ await page.getByRole('treeitem', { name: 'Fictional Zone', exact: true }).getByText('Fictional Zone', { exact: true }).click();
+ await editor.locator('#plant-strain-select').selectOption('strain-one');
+ await editor.getByRole('spinbutton', { name: 'Nombre de plantes' }).fill('2');
+ await editor.getByRole('button', { name: 'Créer', exact: true }).click();
+ await expect(editor).toHaveCount(0);
+ await expect(page.getByRole('status').filter({ hasText: '2 plantes créées.' })).toBeVisible();
+ expect(mutations).toEqual([{ path: '/api/v1/plants', input: expect.objectContaining({ batch_size: 2, location: { type: 'zone', id: 'zone-one' }, use_selected_location: true }) }]);
+ expect(errors).toEqual([]);
+});
+
 test('plant selectors search all strain pages and location descendants without nested dialogs', async ({ page }) => {
  const { errors, mutations } = await session(page);
  await page.route('**/api/v1/strains?*', route => {
@@ -611,6 +744,64 @@ test('plant selectors search all strain pages and location descendants without n
  expect(errors).toEqual([]); expect(mutations).toEqual([]);
 });
 
+test.describe('mobile select keyboard', () => {
+ test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+ test('keeps the search visible and the selection usable when the keyboard closes', async ({ page }) => {
+  const { errors, mutations } = await session(page);
+  await page.getByRole('button', { name: 'Ajouter une plante', exact: true }).tap();
+  const editor = page.getByRole('dialog', { name: 'Nouvelle plante', exact: true });
+  const name = editor.locator('#plant-name');
+  await expect(editor.locator('#plant-strain-select')).toBeEnabled();
+  await editor.locator('[data-ui-select="plant-strain-select"]').tap();
+  const popup = page.getByRole('listbox', { name: 'Variété' });
+  const filter = popup.locator('input');
+  await expect(filter).toBeVisible();
+  await expect(filter).not.toBeFocused();
+  for (const field of [name, filter]) {
+   expect(await field.evaluate(input => parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(16);
+  }
+  await filter.tap();
+  await filter.fill('Fictional');
+  // Playwright does not open a software keyboard. Shrink the visible area only.
+  await page.evaluate(() => {
+   const viewport = window.visualViewport!;
+   Object.defineProperty(viewport, 'height', { configurable: true, value: 240 });
+   viewport.dispatchEvent(new Event('resize'));
+  });
+  await expect.poll(() => filter.evaluate(input => {
+   const viewport = window.visualViewport!;
+   const rect = input.getBoundingClientRect();
+   return rect.top >= viewport.offsetTop && rect.bottom <= viewport.offsetTop + viewport.height
+    && rect.left >= viewport.offsetLeft && rect.right <= viewport.offsetLeft + viewport.width;
+  })).toBe(true);
+  await expect(filter).toBeFocused();
+  await filter.blur();
+  await page.evaluate(() => {
+   const viewport = window.visualViewport!;
+   Reflect.deleteProperty(viewport, 'height');
+   viewport.dispatchEvent(new Event('resize'));
+  });
+  await expect(filter).toHaveValue('Fictional');
+  await expect(popup).toBeFocused();
+  await popup.getByRole('option', { name: 'Fictional Strain', exact: true }).tap();
+  await expect(editor.locator('#plant-strain-select')).toHaveValue('strain-one');
+  await editor.locator('.location-tree-select').tap();
+  const panel = page.locator('.n-tree-select-menu');
+  const treeFilter = panel.locator('input');
+  await treeFilter.tap();
+  await treeFilter.fill('Fictional Zone');
+  await expect(panel.getByRole('treeitem', { name: 'Fictional Zone', exact: true })).toBeVisible();
+  await treeFilter.blur();
+  await expect(panel).toBeFocused();
+  await expect(treeFilter).toHaveValue('Fictional Zone');
+  await name.tap();
+  await expect(panel).toHaveCount(0);
+  await expect(name).toBeFocused();
+  expect(errors).toEqual([]); expect(mutations).toEqual([]);
+ });
+});
+
 test('plant editing preserves strain identity and uses styled hierarchical location choices on mobile', async ({ page }) => {
  const { errors, mutations } = await session(page);
  await page.setViewportSize({ width: 390, height: 844 });
@@ -619,7 +810,7 @@ test('plant editing preserves strain identity and uses styled hierarchical locat
  await expect(editor.locator('#plant-strain-select')).toHaveValue('strain-one');
  await expect(editor.locator('#plant-strain-select')).toBeEnabled();
  const location = editor.getByTestId('plant-location');
- await expect(location).toHaveText('Fictional Site / Fictional Room / Fictional Zone');
+ await expect(location).toHaveText('Fictional Zone');
  await location.click();
  await editor.getByRole('treeitem', { name: 'Fictional Room', exact: true }).getByText('Fictional Room', { exact: true }).click();
  await editor.getByRole('button', { name: /^(?:Enregistrer la plante|Créer)$/, exact: true }).click();
@@ -628,15 +819,44 @@ test('plant editing preserves strain identity and uses styled hierarchical locat
  expect(mutations[0]!.input).not.toHaveProperty('strain_id'); expect(errors).toEqual([]);
 });
 
+test('plant card without a deadline keeps the stage day without a progress bar', async ({ page }) => {
+ await session(page, true, false, { phase: 'maturation', phaseDueAt: null, day: 12, week: null });
+ const card = page.getByTestId('plant-card-plant-one');
+ await expect(card.locator('.stage-name')).toHaveText('Maturation');
+ await expect(card.locator('.stage-age')).toHaveText('Jour 12');
+ await expect(card.getByRole('progressbar')).toHaveCount(0);
+});
+
+test('stage progress respects the plant dates and caps overdue stages without hiding the actual day', async ({ page }) => {
+ await page.clock.setFixedTime(new Date('2026-04-07T12:00:00+02:00'));
+ await session(page, true, false, {
+  phaseStartedAt: '2026-03-22T12:00:00+01:00', phaseDueAt: '2026-04-05T12:00:00+02:00',
+  day: 16, week: 3, isOverdue: true,
+ });
+ const card = page.getByTestId('plant-card-plant-one');
+ await expect(card.locator('.card-stage')).toHaveAttribute('data-delay', 'warning');
+ await expect(card.locator('.stage-age')).toHaveText('S3 · J16 / 14');
+ const progress = card.getByRole('progressbar', { name: 'Croissance' });
+ await expect(progress).toHaveAttribute('max', '14');
+ await expect(progress).toHaveAttribute('value', '14');
+});
+
 for (const state of [
  { day: null, week: null, phase: 'planned', label: 'À semer' },
  { day: null, week: null, phase: 'growth', label: null },
  { day: 0, week: 1, phase: 'growth', label: 'Semaine 1 · Jour 0' },
  { day: 2, week: null, phase: 'growth', label: 'Jour 2' },
-]) test(`plant photo age preserves ${state.label ?? 'no age badge for missing dates'} without a photo`, async ({ page }) => {
+]) test(`plant card stage preserves ${state.label ?? 'no age badge for missing dates'} without a photo`, async ({ page }) => {
  const { errors } = await session(page, true, false, state);
  const card = page.getByTestId('plant-card-plant-one');
- await expect(card.locator('.photo-age')).toHaveCount(state.label === null ? 0 : 1);
+ await expect(card.locator('.stage-name')).toHaveText(state.phase === 'planned' ? 'À semer' : 'Croissance');
+ if (state.day === null) {
+  await expect(card.locator('.stage-age')).toHaveCount(0);
+  await expect(card.getByRole('progressbar')).toHaveCount(0);
+ } else {
+  await expect(card.locator('.stage-age')).toHaveAttribute('title', state.label!);
+  await expect(card.getByRole('progressbar', { name: 'Croissance' })).toHaveAttribute('value', String(state.day));
+ }
  await expect(card).not.toContainText('Date de début inconnue');
  await card.locator('.open-plant').click();
  const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
@@ -735,6 +955,7 @@ test('masonry preserves sorted card order and packs variable heights on mobile a
   await page.setViewportSize({ width, height: 1000 });
   await openModule(page, 'plants');
   const grid = page.locator('.photo-card-grid').first();
+  await page.mouse.move(0, 0); // Keep the hover lift out of layout measurements.
   await expect(grid.locator('.photo-plant')).toHaveCount(12);
   await expect(grid).toHaveClass(/masonry-ready/);
   await expect.poll(() => grid.locator(':scope > li').first().evaluate(card => card.style.position)).toBe('absolute');
@@ -884,7 +1105,8 @@ test('strain catalog retains theoretical yield sorting and shows weeks and refer
  await sort.selectOption('yield_desc');
  await request;
  const card = page.getByTestId('strain-row-strain-one');
- await expect(card).toContainText('10 semaines');
+ await expect(card.locator('.strain-badges')).toContainText('10 semaines');
+ await expect(card.locator('.strain-badges .record-status-control')).toHaveText('Active');
  await expect(card).toContainText('550,5 g/m²');
  await card.getByRole('button', { name: 'Ouvrir Fictional Strain', exact: true }).click();
  const detail = page.getByRole('dialog', { name: 'Fictional Strain', exact: true });
@@ -919,6 +1141,7 @@ test('newly assigned channels stay visible on cards and records before their fir
  const missing: PlantMeasurement = { sensorId: 'moisture', sensorName: 'Waiting moisture', device: { id: 'probe-one', name: 'Fictional probe' }, measurementType: { name: 'Moisture', nature: 'substrate_moisture', decimalPlaces: 1 }, value: null, unit: '%', observedAt: null, isEnabled: true, isStale: false };
  const { errors, mutations } = await session(page, true, false, { measurements: [missing, { ...missing, sensorId: 'temperature', sensorName: 'Waiting temperature' }], summarySensorIds: ['moisture'] });
  const card = page.getByTestId('plant-card-plant-one');
+ await expect(card.locator('.readings-heading small')).toHaveText('1 disponible');
  await expect(card.locator('.plant-reading')).toHaveCount(1);
  await expect(card.locator('.plant-reading')).toContainText('Waiting moisture');
  await expect(card.locator('.plant-reading')).toContainText('Aucune mesure');
@@ -930,6 +1153,128 @@ test('newly assigned channels stay visible on cards and records before their fir
  await expect(detail.locator('.plant-reading').filter({ hasText: 'Waiting temperature' })).toContainText('Aucune mesure');
  await expect(detail.locator('.reading-number')).toHaveText(['—', '—']);
  expect(errors).toEqual([]); expect(mutations).toEqual([]);
+});
+
+test('dashboard plant channel settings work while collapsed and after hiding every channel', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const device = { id: 'probe', name: 'Window', status: 'active' };
+ const air: PlantMeasurement = { device, sensorId: 'air', sensorName: 'Air', measurementType: { name: 'Temperature', nature: 'temperature', decimalPlaces: 1 }, value: '21', unit: '°C', observedAt: '2026-11-09T12:00:00Z', isEnabled: true, isStale: false };
+ const { mutations, errors } = await session(page, true, false, {
+  devices: [device], measurements: [air, { ...air, sensorId: 'floor', sensorName: 'Floor' }], summarySensorIds: ['air', 'floor'],
+ });
+ const card = page.getByTestId('plant-card-plant-one');
+ const name = 'Configurer les canaux de Fictional Plant';
+ const settings = card.getByRole('button', { name });
+ const dialog = page.getByRole('dialog', { name });
+ const save = dialog.getByRole('button', { name: 'Enregistrer', exact: true });
+ await expect(settings).toBeVisible();
+ if (process.env.MODAL_REVIEW) await card.locator('.card-readings').screenshot({ path: test.info().outputPath('card-settings.png') });
+ await card.locator('.readings-heading').click();
+ await settings.click();
+ await expect(card.locator('.plant-reading').first()).not.toBeVisible();
+ await expect(save).toBeDisabled();
+ await dialog.getByRole('button', { name: 'Ordonner' }).click();
+ await dialog.getByRole('button', { name: 'Monter Floor' }).click();
+ await save.click();
+ await expect(dialog).toHaveCount(0);
+ expect(mutations[0]?.input).toEqual({ version: 1, summary_sensor_ids: ['floor', 'air'] });
+ await expect(card.locator('.reading-name')).toHaveText(['Floor', 'Air']);
+ await settings.click();
+ await dialog.getByRole('switch', { name: 'Air' }).click();
+ await dialog.getByRole('switch', { name: 'Floor' }).click();
+ await save.click();
+ await expect(card.locator('.plant-readings')).toHaveCount(0);
+ await settings.click();
+ await dialog.getByRole('switch', { name: 'Sélection automatique' }).click();
+ await save.click();
+ await expect(card.locator('.reading-name')).toHaveText(['Air', 'Floor']);
+ expect(mutations.map(mutation => mutation.input.summary_sensor_ids)).toEqual([['floor', 'air'], [], null]);
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ expect(errors).toEqual([]);
+});
+
+test('plant registry configures channels from cards and restores hidden ones from the table', async ({ page }) => {
+ const device = { id: 'probe', name: 'Window', status: 'active' };
+ const air: PlantMeasurement = { device, sensorId: 'air', sensorName: 'Air', measurementType: { name: 'Temperature', nature: 'temperature', decimalPlaces: 1 }, value: '21', unit: '°C', observedAt: '2026-11-09T12:00:00Z', isEnabled: true, isStale: false };
+ const { mutations, errors } = await session(page, true, false, {
+  devices: [device], measurements: [air], summarySensorIds: ['air'],
+ });
+ await page.setViewportSize({ width: 390, height: 844 });
+ await openModule(page, 'plants');
+ const name = 'Configurer les canaux de Fictional Plant';
+ const dialog = page.getByRole('dialog', { name });
+ const settings = page.getByRole('button', { name });
+ const save = dialog.getByRole('button', { name: 'Enregistrer', exact: true });
+ const card = page.getByTestId('plant-row-plant-one');
+ await card.getByRole('button', { name }).click();
+ await dialog.getByRole('switch', { name: 'Air' }).click();
+ await save.click();
+ await expect(card.locator('.plant-reading')).toHaveCount(0);
+ await expect(settings).toBeVisible();
+ await page.setViewportSize({ width: 1440, height: 920 });
+ await page.getByRole('button', { name: 'Tableau', exact: true }).click();
+ const table = page.getByRole('table');
+ await table.getByRole('button', { name }).press('Enter');
+ await expect(dialog.getByRole('switch', { name: 'Air' })).not.toBeChecked();
+ await dialog.getByRole('switch', { name: 'Air' }).click();
+ await save.click();
+ await expect(table.locator('.reading-name')).toHaveText('Air');
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ expect(mutations.map(mutation => mutation.input)).toEqual([
+  { version: 1, summary_sensor_ids: [] }, { version: 2, summary_sensor_ids: ['air'] },
+ ]);
+ if (process.env.MODAL_REVIEW) await table.locator('.table-channels').screenshot({ path: test.info().outputPath('plant-table-channels.png') });
+ expect(errors).toEqual([]);
+});
+
+test('manual channel order persists across devices after an order-only edit on mobile', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const devices = [{ id: 'one', name: 'Window', status: 'active' }, { id: 'two', name: 'Shelf', status: 'active' }];
+ const base = { device: devices[0]!, measurementType: { name: 'Temperature', nature: 'temperature' as const, decimalPlaces: 1 }, value: '21', unit: '°C', observedAt: '2026-11-09T12:00:00Z', isEnabled: true, isStale: false };
+ const measurements = [
+  { ...base, sensorId: 'air', sensorName: 'Air' },
+  { ...base, sensorId: 'floor', sensorName: 'Floor' },
+  { ...base, sensorId: 'shelf', sensorName: 'Shelf probe', device: devices[1]! },
+ ];
+ const { errors, mutations } = await session(page, true, false, { measurements, devices, summarySensorIds: ['floor', 'shelf'] });
+ const card = page.getByTestId('plant-card-plant-one');
+ await expect(card.locator('.reading-name')).toHaveText(['Floor', 'Shelf probe']);
+ await card.locator('.open-plant').click();
+ const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
+ await detail.getByRole('button', { name: 'Modifier Fictional Plant' }).click();
+ const editor = page.getByRole('dialog', { name: 'Modifier la plante', exact: true });
+ await editor.getByRole('tab', { name: 'Matériels', exact: true }).click();
+ const channels = editor.locator('#plant-summary-channels');
+ if (process.env.MODAL_REVIEW) await channels.screenshot({ path: test.info().outputPath('channel-selection.png') });
+ await channels.getByRole('button', { name: 'Ordonner' }).click();
+ await channels.getByRole('button', { name: 'Monter Shelf probe' }).press('Enter');
+ await expect(channels.getByRole('button', { name: 'Monter Shelf probe' })).toBeDisabled();
+ await expect(channels.getByRole('listitem').first()).toContainText('Shelf probe');
+ if (process.env.MODAL_REVIEW) await channels.screenshot({ path: test.info().outputPath('channel-order.png') });
+ await channels.getByRole('button', { name: 'Sélection', exact: true }).click();
+ await expect(channels.getByRole('switch', { name: 'Floor' })).toBeChecked();
+ await editor.getByRole('button', { name: 'Enregistrer la plante', exact: true }).click();
+ await expect(editor).toHaveCount(0);
+ expect(mutations[0]?.input.summary_sensor_ids).toEqual(['shelf', 'floor']);
+ await expect(card.locator('.reading-name')).toHaveText(['Shelf probe', 'Floor']);
+ await expect(detail.locator('.reading-name')).toHaveText(['Shelf probe', 'Floor', 'Air']);
+ expect(errors).toEqual([]);
+});
+
+test('a read-only switch shows its state without opening a command, history or the plant', async ({ page }) => {
+ const device = { id: 'socket', name: 'Fictional socket', status: 'active' };
+ const reading: PlantMeasurement = {
+  device, sensorId: 'switch', sensorName: 'Read-only switch', measurementType: { name: 'Switch', nature: 'binary', decimalPlaces: 0 },
+  observedAt: '2026-11-09T12:00:00Z', value: '1', unit: null, isEnabled: true, isStale: false, switchControl: { kind: 'switch', canControl: false },
+ };
+ const { mutations, errors } = await session(page, false, false, { measurements: [reading], devices: [device] });
+ const channel = page.getByTestId('plant-card-plant-one').getByRole('group', { name: reading.sensorName, exact: true });
+ await expect(channel.getByRole('status')).toHaveText('Allumé');
+ await expect(channel.getByRole('button')).toHaveCount(0);
+ await channel.getByRole('status').click();
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ expect(mutations).toEqual([]);
+ expect(errors).toEqual([]);
 });
 
 test('linked readings appear on plant cards and details while strain information stays grouped', async ({ page }) => {
@@ -944,18 +1289,21 @@ test('linked readings appear on plant cards and details while strain information
  ];
  const { errors, mutations } = await session(page, true, false, { measurements, devices: [{ id: 'probe-one', name: 'Fictional probe', status: 'active' }, { id: 'probe-two', name: 'Secondary probe', status: 'active' }] });
  const card = page.getByTestId('plant-card-plant-one');
+ await expect(card.locator('.readings-heading small')).toHaveText('6 disponibles');
  await expect(card.locator('.plant-reading')).toHaveCount(4); await expect(card.locator('.plant-readings')).toContainText('32,4');
  await expect(card.locator('.plant-readings')).toContainText('0°C'); await expect(card.locator('.plant-readings')).toContainText('Empty channel');
  await expect(card.locator('.plant-reading').filter({ hasText: 'Empty channel' })).toContainText('Aucune mesure');
  await card.getByRole('button', { name: '+2 autres canaux', exact: true }).click();
  await expect(card.locator('.plant-reading')).toHaveCount(6); await expect(page.getByRole('dialog')).toHaveCount(0);
  await card.getByRole('button', { name: 'Réduire', exact: true }).click(); await expect(card.locator('.plant-reading')).toHaveCount(4);
- await card.locator('.readings-heading').click();
+ await card.getByText('Canaux', { exact: true }).click();
  await expect(card.locator('.plant-reading').first()).not.toBeVisible(); await expect(page.getByRole('dialog')).toHaveCount(0);
- await card.locator('.readings-heading').click(); await expect(card.locator('.plant-reading').first()).toBeVisible();
+ await card.getByText('Canaux', { exact: true }).click(); await expect(card.locator('.plant-reading').first()).toBeVisible();
  await card.locator('.open-plant').click();
  const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
- await expect(detail.locator('.plant-reading')).toHaveCount(6); await expect(detail.locator('.plant-readings')).toContainText('En pause');
+ await expect(detail.getByText('Matériels et canaux', { exact: true })).toBeVisible();
+ await expect(detail.locator('.plant-hardware-details summary small')).toHaveText('6 canaux');
+ await expect(detail.locator('.plant-reading')).toHaveCount(6); await expect(detail.locator('.plant-hardware-row').filter({ hasText: 'Fictional probe' })).toContainText('En pause');
  await expect(detail.locator('.reading-date').first()).toBeVisible();
  const strain = detail.locator('.plant-strain-details'); await expect(strain).not.toHaveAttribute('open'); await strain.locator(':scope > summary').click();
  await expect(strain.locator('.strain-summary')).toContainText('Fictional lineage'); await expect(strain.locator('.record-duration-grid')).toBeVisible();
@@ -1128,6 +1476,7 @@ test('plant reading opens channel history without opening the plant and also wor
   return route.fallback();
  });
  const card = page.getByTestId('plant-card-plant-one');
+ await expect(card.getByRole('button', { name: /Configurer les canaux/ })).toHaveCount(0);
  const reading = card.getByRole('button', { name: 'Historique · Moisture one', exact: true });
  await expect(reading.locator('time')).toHaveAttribute('datetime', '2026-11-09T11:00:00Z');
  await expect(reading.locator('time')).toBeVisible();
@@ -1165,36 +1514,113 @@ test('plant disclosures and dashboard zones remember independent choices across 
  await home.getByTestId('plant-card-plant-one').locator('.open-plant').click();
  const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
  const strain = detail.locator('.plant-strain-details');
- const watering = detail.locator('.plant-watering details');
+ const history = detail.locator('.plant-history-details');
  await expect(strain).not.toHaveAttribute('open');
  await strain.locator(':scope > summary').click();
- await watering.locator(':scope > summary').click();
+ await history.locator(':scope > summary').click();
  await expect(strain).toHaveAttribute('open', '');
- await expect(watering).toHaveAttribute('open', '');
+ await expect(history).not.toHaveAttribute('open');
  if (process.env.DISCLOSURE_REVIEW) await strain.screenshot({ path: test.info().outputPath('canabicultarr-disclosure-record.png'), animations: 'disabled' });
- await expect.poll(() => preferences.values()['disclosures:PlantRegistry:plant-one:watering']).toBe(true);
+ await expect.poll(() => preferences.values()['disclosures:PlantRegistry:plant-one:history']).toBe(false);
  await page.keyboard.press('Escape');
  await home.getByTestId('plant-card-plant-one').locator('.open-plant').click();
  await expect(strain).toHaveAttribute('open', '');
- await expect(watering).toHaveAttribute('open', '');
+ await expect(history).not.toHaveAttribute('open');
  await page.reload();
  await expect(detail).toBeVisible();
  await expect(strain).toHaveAttribute('open', '');
- await expect(watering).toHaveAttribute('open', '');
+ await expect(history).not.toHaveAttribute('open');
  await strain.locator(':scope > summary').click();
  await expect(strain).not.toHaveAttribute('open');
  await expect.poll(() => preferences.values()['disclosures:PlantRegistry:plant-one:strain']).toBe(false);
  await page.reload();
  await expect(detail).toBeVisible();
  await expect(strain).not.toHaveAttribute('open');
- await expect(watering).toHaveAttribute('open', '');
+ await expect(history).not.toHaveAttribute('open');
  preferences.account = 'other-reader';
  await page.route('**/api/v1/auth/user', route => route.fulfill({ json: { data: { id: 'other-reader', name: 'Other reader', email: 'other@example.test', role: 'admin', permissions: [], isActive: true, oidcLinked: false } } }));
  await page.reload();
  await expect(detail).toBeVisible();
  await expect(strain).not.toHaveAttribute('open');
- await expect(watering).not.toHaveAttribute('open');
+ await expect(history).toHaveAttribute('open', '');
  expect(errors).toEqual([]);
+});
+
+test('fixed watering mode hides fertilizer hints and prefills an editable choice', async ({ page }) => {
+ const { errors, mutations } = await session(page, true, true, { watering: {
+  status: 'fertilizer', showFertilizerHint: false,
+  last: { occurredAt: '2026-11-05T12:00:00Z', withProducts: true },
+  nextWithProducts: true, flushStartsAt: null, flushDays: 14, need: { needed: true, reason: 'elapsed' },
+ } });
+ const card = page.getByTestId('plant-card-plant-one');
+ await expect(card).not.toContainText(/avec fertilisant/i);
+ await expect(card.getByTestId('watering-needed')).toBeVisible();
+ const form = page.getByTestId('watering-form');
+ await card.getByRole('button', { name: /^Enregistrer un arrosage pour Fictional Plant/ }).click();
+ await expect(form.locator('#plant-watering-choice')).toHaveValue('with');
+ await page.keyboard.press('Escape');
+ await expect(form).toHaveCount(0);
+
+ await card.locator('.open-plant').click();
+ const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
+ await expect(detail.getByTestId('plant-next-watering')).toHaveCount(0);
+ await expect(detail.getByTestId('plant-last-watering')).toBeVisible();
+ await expect(detail.getByTestId('plant-last-watering')).not.toContainText(/avec fertilisant/i);
+ await detail.getByRole('button', { name: 'Enregistrer un arrosage', exact: true }).click();
+ const choice = form.locator('#plant-watering-choice');
+ await expect(choice).toHaveValue('with');
+ await (await revealTabbedControl(choice)).selectOption('without');
+ await page.locator('.form-dialog button[type=submit]').click();
+ await expect.poll(() => mutations[0]?.input.with_products).toBe(false);
+ expect(errors).toEqual([]);
+});
+
+test('stage and watering delays use independent deadlines on cards, in details and in tables', async ({ page }) => {
+ await page.clock.setFixedTime(new Date('2026-11-25T12:00:00Z'));
+ await session(page, true, false, {
+  day: 25, week: 4, phaseDueAt: '2026-11-22T12:00:00Z', isOverdue: true,
+  watering: {
+   status: 'alternate', last: { occurredAt: '2026-11-20T12:00:00Z', withProducts: false },
+   nextWithProducts: true, flushStartsAt: null, flushDays: 14,
+   need: { needed: true, reason: 'elapsed', alertDays: 3, timerDueAt: '2026-11-23T12:00:00Z' },
+  },
+ });
+ const card = page.getByTestId('plant-card-plant-one');
+ await expect(card.locator('.card-stage')).toHaveAttribute('data-delay', 'danger');
+ await expect(card.locator('.expected-action[data-delay="danger"]')).toContainText('3 j de retard');
+ await expect(card.getByTestId('watering-needed')).toHaveAttribute('data-delay', 'warning');
+ await expect(card.getByTestId('watering-needed')).toContainText('2 j de retard');
+ await card.locator('.open-plant').click();
+ const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
+ await expect(detail.locator('.stage-tags[data-delay="danger"] .stage-tag').first()).toHaveText('Croissance');
+ await expect(detail.getByTestId('watering-needed')).toContainText('2 j de retard');
+ await expect(detail.locator('.expected-action[data-delay="danger"]')).toContainText('3 j de retard');
+ await page.keyboard.press('Escape');
+ await expect(detail).toHaveCount(0);
+ await openModule(page, 'plants');
+ await page.getByRole('button', { name: 'Tableau', exact: true }).click();
+ const table = page.getByRole('table');
+ await expect(table.locator('.stage-tags[data-delay="danger"] .stage-tag').first()).toHaveText('Croissance');
+ await expect(table.getByTestId('watering-needed')).toContainText('2 j de retard');
+ await expect(table.locator('.expected-action[data-delay="danger"]')).toContainText('3 j de retard');
+});
+
+test('a fresh moisture reading cannot reset a late watering reminder or make an early one late', async ({ page }) => {
+ await page.clock.setFixedTime(new Date('2026-11-25T12:00:00Z'));
+ for (const [timerDueAt, late] of [['2026-11-26T12:00:00Z', false], ['2026-11-21T12:00:00Z', true]] as const) {
+  await session(page, true, false, { watering: {
+   status: 'water', last: null, nextWithProducts: false, flushStartsAt: null, flushDays: 14,
+   need: { needed: true, reason: 'moisture', timerDueAt, alertDays: 3, moistureThreshold: 35,
+    measurement: { percent: 26, observedAt: '2026-11-25T11:58:00Z' } },
+  } });
+  const card = page.getByTestId('plant-card-plant-one');
+  await expect(card.locator('.card-stage[data-delay]')).toHaveCount(0);
+  const reminder = card.getByTestId('watering-needed');
+  await expect(reminder).toContainText('26 %');
+  await expect(reminder).toHaveAttribute('data-delay', late ? 'danger' : 'warning');
+  if (late) await expect(reminder).toContainText('4 j de retard');
+  else await expect(reminder).not.toContainText('retard');
+ }
 });
 
 test('expected plant actions share lifecycle and watering cues while post-drying plants omit watering', async ({ page }) => {
@@ -1224,7 +1650,7 @@ test('dashboard galleries cap each zone at ten cards and open the complete locat
  await expect(home.locator('.collection-pagination')).toHaveCount(0);
  await gallery.evaluate(element => { element.scrollLeft = element.scrollWidth; });
  await expect.poll(() => gallery.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
- const complete = home.getByRole('button', { name: 'Voir toutes les plantes de Fictional Zone (12)', exact: true });
+ const complete = home.getByRole('button', { name: 'Tout voir (12) · Fictional Zone', exact: true });
  await gallery.scrollIntoViewIfNeeded();
  await complete.click();
  await expect(home).toHaveCount(0);
@@ -1262,7 +1688,7 @@ test('file explorer keeps long filenames and their actions usable on narrow scre
   if (process.env.PLAYWRIGHT_EXPLORER_REVIEW) await page.locator('.document-list').screenshot({ path: test.info().outputPath(`canabicultarr-file-layout-${width}.png`), animations: 'disabled' });
   expect(await row.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(160);
   expect(await page.locator('.document-list').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const action = row.getByRole('button', { name: `Modifier ${title}`, exact: true });
+  const action = row.getByRole('button', { name: `${width <= 700 ? 'Actions pour' : 'Modifier'} ${title}`, exact: true });
   await expect(action).toBeVisible();
   expect(await action.evaluate(el => el.getBoundingClientRect().right <= innerWidth)).toBe(true);
  }
@@ -1298,6 +1724,27 @@ test('record URLs restore dashboard and registry dialogs through refresh and bro
  await page.goBack(); await expect(page).toHaveURL(/\/plants$/);
  expect(requests.some(path => path.includes('/strains/strain-one'))).toBe(true);
  expect(errors).toEqual([]);
+});
+
+test('maturation remains searchable outside active plants on both the dashboard and the list', async ({ page }) => {
+ await session(page);
+ for (const [selector, endpoint] of [['#dashboard-phase', '/plant-dashboard'], ['#plant-phase', '/plants']]) {
+  if (selector === '#plant-phase') await openModule(page, 'plants');
+  const request = page.waitForRequest(req => {
+   const url = new URL(req.url());
+   return url.pathname.endsWith(endpoint) && url.searchParams.get('phase') === 'maturation';
+  });
+  await page.locator(selector).selectOption('maturation');
+  expect(new URL((await request).url()).searchParams.get('status')).toBe('all');
+  if (selector === '#dashboard-phase') {
+   await page.getByRole('button', { name: 'Afficher les plantes actives' }).click();
+   await expect(page.locator(selector)).toHaveValue('');
+  } else {
+   await expect(page.locator('#plant-status')).toHaveValue('all');
+   await page.locator('#plant-status').selectOption('active');
+   await expect(page.locator(selector)).toHaveValue('');
+  }
+ }
 });
 
 test('direct plant lists resolve authorized location scopes and reject missing scopes', async ({ page }) => {
@@ -1841,6 +2288,10 @@ test('batch dashboard watering reviews eligibility, protects drafts and retries 
  await selectAll.click();
  await expect(page.locator('.page-actions').getByRole('button', { name: 'Tout désélectionner' })).toHaveAttribute('aria-pressed', 'true');
  await expect(toolbar).toContainText('3 plantes sélectionnées');
+ await expect(toolbar.getByRole('button', { name: 'Vider la sélection' })).toHaveCount(0);
+ await page.locator('.page-actions').getByRole('button', { name: 'Tout désélectionner' }).click();
+ await expect(toolbar).toHaveCount(0);
+ await selectAll.click();
  for (const width of [1440, 1024, 768, 390]) {
   await page.setViewportSize({ width, height: 1000 });
   const heights = await toolbar.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
@@ -2154,21 +2605,31 @@ test('pump control starts once, resumes unfinished watering, stops manually and 
  expect(starts).toBe(1); expect(errors).toEqual([]);
 });
 
-test('pump configuration selects an integration control and timer duration', async ({ page }) => {
+for (const imported of [false, true]) {
+test(imported ? 'pump configuration opens the imported valve controls directly' : 'pump configuration selects an integration control and timer duration', async ({ page }) => {
  const { errors } = await session(page);
  await page.route('**/api/v1/auth/user', route => route.fulfill({ json: { data: { id: 'reader', name: 'Fictional User', email: 'reader@example.test', permissions: ['administration.view', 'assets.manage', 'sensors.manage'], isActive: true, oidcLinked: false } } }));
  await page.reload(); await expect(page.getByTestId('plant-home')).toBeVisible();
- const asset = { id: 'pump-one', category: 'pump', name: 'Synthetic pump', status: 'active', assetTag: null, manufacturer: null, model: null, serialNumber: null, description: null, location: null, plants: [], channelsCount: 0, enabledChannelsCount: 0, pumpControl: null };
+ const entity = imported ? 'valve.synthetic_pump' : 'switch.synthetic_pump';
+ const asset = { id: 'pump-one', importedControlProvider: imported ? 'home_assistant' : null, category: 'pump', name: 'Synthetic pump', status: 'active', assetTag: null, manufacturer: null, model: null, serialNumber: null, description: null, location: null, plants: [], channelsCount: 0, enabledChannelsCount: 0, pumpControl: null };
  const writes: any[] = [];
  await page.route('**/api/v1/assets**', route => {
   if (route.request().method() === 'PATCH') { const input = route.request().postDataJSON(); writes.push(input); return route.fulfill({ json: { data: { ...asset, pumpControl: input.pump_control } } }); }
   return route.fulfill({ json: { data: [asset], meta: { current_page: 1, last_page: 1, total: 1, per_page: 20 } } });
  });
- await page.route('**/api/v1/pump-targets?**', route => route.fulfill({ json: { data: [{ id: 'switch.synthetic_pump', name: 'Synthetic pump switch', disabled: false }] } }));
- await openModule(page, 'assets'); await page.getByRole('button', { name: 'Modifier Synthetic pump', exact: true }).click();
- const dialog = page.locator('.form-dialog'); await dialog.getByRole('tab', { name: 'Commandes', exact: true }).click(); const settings = dialog.getByTestId('pump-settings');
- await settings.getByLabel('Connexion', { exact: true }).and(settings.locator('select')).selectOption('home_assistant');
- await settings.getByLabel('Commande', { exact: true }).and(settings.locator('select')).selectOption('switch.synthetic_pump');
+ await page.route('**/api/v1/pump-targets?**', route => route.fulfill({ json: { data: [{ id: entity, name: 'Synthetic pump control', disabled: false }] } }));
+ await openModule(page, 'assets');
+ const dialog = page.locator('.form-dialog');
+ const settings = dialog.getByTestId('pump-settings');
+ if (imported) {
+  await page.getByRole('button', { name: 'Configurer la commande de Synthetic pump', exact: true }).click();
+  await expect(settings.getByLabel('Connexion', { exact: true })).toHaveValue('Home Assistant');
+ } else {
+  await page.getByRole('button', { name: 'Modifier Synthetic pump', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Commandes', exact: true }).click();
+  await settings.getByLabel('Connexion', { exact: true }).and(settings.locator('select')).selectOption('home_assistant');
+ }
+ await settings.getByLabel('Commande', { exact: true }).and(settings.locator('select')).selectOption(entity);
  await settings.getByLabel('Mode de fonctionnement').and(settings.locator('select')).selectOption('timer');
  await settings.getByLabel('Durée (secondes)').fill('45');
  if (process.env.PUMP_VISUAL_REVIEW) {
@@ -2176,8 +2637,9 @@ test('pump configuration selects an integration control and timer duration', asy
  }
  await dialog.getByRole('button', { name: /^(?:Enregistrer la fiche|Créer)$/, exact: true }).click();
  await expect.poll(() => writes.length).toBe(1);
- expect(writes[0].pump_control).toEqual({ provider: 'home_assistant', entity: 'switch.synthetic_pump', mode: 'timer', seconds: 45 }); expect(errors).toEqual([]);
+ expect(writes[0].pump_control).toEqual({ provider: 'home_assistant', entity, mode: 'timer', seconds: 45 }); expect(errors).toEqual([]);
 });
+}
 
 test('plant history retains its disclosure state and displays typed historical actions with linked hardware', async ({ page }) => {
  const { errors } = await session(page, true, false, { devices: [
@@ -2210,17 +2672,20 @@ test('plant history retains its disclosure state and displays typed historical a
   expect(layout.every(row => row.markerInside && row.headingInside && row.gap >= 8)).toBe(true);
  }
 
- await detail.locator('.plant-hardware-details > summary').click();
+ await expect(detail.locator('.plant-hardware-details')).toHaveAttribute('open', '');
  await expect(detail.locator('.plant-hardware-list')).toContainText('Soil moisture sensor');
  await expect(detail.locator('.plant-hardware-list')).toContainText('Circulation fan');
- await expect(detail.locator('.plant-hardware-measurements')).toHaveText('1 mesure disponible');
+ const probe = detail.getByRole('listitem', { name: 'Soil moisture sensor' });
+ await expect(probe.locator('.plant-reading')).toHaveCount(2);
+ await expect(probe).toContainText('Battery');
+ await expect(detail.getByRole('listitem', { name: 'Circulation fan' }).locator('.plant-reading')).toHaveCount(0);
  await expect(detail.locator('.plant-hardware-control button')).toBeEnabled();
  for (const width of [1440, 390]) {
   await page.setViewportSize({ width, height: 1000 });
   const hardware = detail.locator('.plant-hardware-details');
   const sections = await detail.locator('.plant-detail').evaluate(node => Array.from(node.children).filter(child => child.matches('.record-overview,.plant-readings,.plant-hardware-details,.plant-strain-details,.plant-history-details')).map(child => child.classList.contains('plant-readings') ? 'measurements' : child.classList.contains('record-overview') ? 'upcoming' : child.classList.contains('plant-hardware-details') ? 'hardware' : child.classList.contains('plant-strain-details') ? 'strain' : 'history'));
-  expect(sections).toEqual(['upcoming', 'measurements', 'hardware', 'strain', 'history']);
-  const widths = await detail.locator('.plant-detail').evaluate(node => ({ overview: node.querySelector('.record-overview')!.getBoundingClientRect().width, readings: node.querySelector(':scope > .plant-readings')!.getBoundingClientRect().width }));
+  expect(sections).toEqual(['upcoming', 'hardware', 'strain', 'history']);
+  const widths = await detail.locator('.plant-detail').evaluate(node => ({ overview: node.querySelector('.record-overview')!.getBoundingClientRect().width, readings: node.querySelector(':scope > .plant-hardware-details')!.getBoundingClientRect().width }));
   expect(Math.abs(widths.overview - widths.readings)).toBeLessThanOrEqual(1);
   expect(await hardware.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   if (process.env.PLANT_HARDWARE_REVIEW) await hardware.screenshot({ path: test.info().outputPath(`plant-hardware-${width}.png`) });
@@ -2273,7 +2738,7 @@ test('mobile location catalogs restore off-page choices and retain disabled navi
  await page.getByTestId('plant-card-plant-one').locator('.plant-edit').click();
  const editor = page.getByRole('dialog', { name: 'Modifier la plante', exact: true });
  const select = editor.getByTestId('plant-location');
- await expect(select).toHaveText('Fictional Site / Fictional Room / ZZ Stored Zone');
+ await expect(select).toHaveText('ZZ Stored Zone');
  expect(calls).toHaveLength(2);
  expect(calls.at(-1)?.searchParams.get('search')).toBe('zone:zone-one');
  await select.click();
@@ -2283,7 +2748,7 @@ test('mobile location catalogs restore off-page choices and retain disabled navi
  await expect(panel.getByRole('treeitem', { name: 'Fictional Room', exact: true })).toHaveAttribute('aria-disabled', 'true');
  await panel.getByRole('textbox').fill('Zone 1999');
  await panel.getByRole('treeitem', { name: 'Zone 1999', exact: true }).getByText('Zone 1999', { exact: true }).click();
- await expect(select).toHaveText('Fictional Site / Fictional Room / Zone 1999');
+ await expect(select).toHaveText('Zone 1999');
  expect(errors).toEqual([]);
 });
 
@@ -2477,6 +2942,52 @@ test('nested catalogs keep their view controls only in the settings header', asy
  expect(errors).toEqual([]);
 });
 
+test('icon-only actions show their label on hover and keyboard focus', async ({ page }) => {
+ await session(page);
+ await openModule(page, 'catalog');
+ const add = page.getByRole('button', { name: 'Ajouter une variété', exact: true });
+ const tooltip = page.getByRole('tooltip');
+ await add.hover();
+ await expect(tooltip).toHaveText('Ajouter une variété');
+ await tooltip.hover();
+ await expect(tooltip).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(tooltip).toHaveCount(0);
+ await page.mouse.move(0, 0);
+ await page.keyboard.press('Tab');
+ await add.focus();
+ await expect(tooltip).toHaveText('Ajouter une variété');
+ await page.keyboard.press('Enter');
+ const editor = page.getByRole('dialog', { name: 'Nouvelle variété', exact: true });
+ await expect(editor).toBeVisible();
+ await editor.getByRole('button', { name: 'Créer', exact: true }).hover();
+ await expect(tooltip).toHaveCount(0);
+});
+
+test('strain editor persists independent triploid and F1 flags and seed type', async ({ page }) => {
+ const { mutations } = await session(page);
+ await openModule(page, 'catalog');
+ await page.getByRole('button', { name: 'Ouvrir Fictional Strain', exact: true }).click();
+ const detail = page.getByRole('dialog', { name: 'Fictional Strain', exact: true });
+ const badges = detail.locator('.record-badges');
+ await expect(badges.getByText('F1', { exact: true })).toHaveCount(0);
+ await expect(detail.locator('.record-metric').getByText('Triploïde', { exact: true })).toHaveCount(0);
+ await detail.getByRole('button', { name: 'Modifier Fictional Strain', exact: true }).click();
+ const editor = page.getByRole('dialog', { name: 'Modifier la variété', exact: true });
+ await expect(editor.locator('.strain-characteristics label')).toHaveText([
+  'Génétique', 'Type de graine', 'Triploïde', 'F1', 'THC', 'CBD', 'Rendement théorique (g/m²)', 'Parents', 'Odeur et saveur', 'Effets décrits', 'Lien de référence',
+ ]);
+ await editor.locator('#strain-seed-type').selectOption('auto');
+ await editor.getByRole('switch', { name: 'Triploïde' }).click();
+ await editor.getByRole('switch', { name: 'F1' }).click();
+ await editor.getByRole('button', { name: 'Enregistrer la variété', exact: true }).click();
+ await expect(badges.locator('.strain-badges > span')).toHaveText(['Hybride', 'Triploïde', 'F1', 'Auto']);
+ expect(mutations[0]?.input).toMatchObject({ is_triploid: true, is_f1: true, seed_type: 'auto' });
+ await detail.getByRole('button', { name: 'Fermer la fiche variété', exact: true }).click();
+ await expect(page.locator('.strain-photo-card .record-card-title-row .card-reference')).toHaveText('#strain-o');
+ await expect(page.locator('.strain-photo-card .record-card-title-row + .strain-badges > span')).toHaveText(['10 semaines', 'Hybride', 'Triploïde', 'F1', 'Auto']);
+});
+
 test.describe('single-line strain parentage', () => {
  test.use({ hasTouch: true });
 
@@ -2496,7 +3007,7 @@ test('strain parentage stays on one line with complete keyboard and mobile acces
  const read = detail.getByRole('button', { name: 'Lire les parents en entier', exact: true });
  await expect(read).toHaveAttribute('title', lineage); expect(await read.locator('span').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
  await read.focus(); await page.keyboard.press('Space');
- const full = page.getByRole('dialog', { name: 'Parents / lignée', exact: true });
+ const full = page.getByRole('dialog', { name: 'Parents', exact: true });
  await expect(full).toBeVisible(); await expect(full).toContainText(lineage);
  await page.keyboard.press('Escape'); await expect(full).toHaveCount(0); await expect(detail).toBeVisible(); await expect(read).toBeFocused();
  await page.setViewportSize({ width: 390, height: 844 });
@@ -2535,9 +3046,18 @@ test('strain cards omit photos while table photos and safe deletion remain avail
    const photo = (await photoButton.boundingBox())!;
    const edit = (await editButton.boundingBox())!;
    const icon = (await photoButton.locator('svg').boundingBox())!;
+   const actionColumn = (await row.locator('.table-row-actions').boundingBox())!;
    expect(photo.width).toBe(edit.width);
+   expect(photo.width).toBeCloseTo(actionColumn.width, 0);
    expect(photo.height).toBe(edit.height);
-   expect(Math.abs((photo.x + photo.width / 2) - (icon.x + icon.width / 2))).toBeLessThan(1);
+   const label = photoButton.locator('.list-action-label');
+   await expect(label).toBeVisible();
+   const labelBounds = (await label.boundingBox())!;
+   const paddingEnd = await photoButton.evaluate(button => parseFloat(getComputedStyle(button).paddingInlineEnd) + parseFloat(getComputedStyle(button).borderInlineEndWidth));
+   expect(icon.x + icon.width).toBeLessThan(labelBounds.x);
+   expect(labelBounds.x + labelBounds.width).toBeCloseTo(photo.x + photo.width - paddingEnd, 0);
+   expect(photo.y + photo.height).toBeLessThan(edit.y);
+   expect(Math.abs(photo.x + photo.width - (edit.x + edit.width))).toBeLessThan(1);
    expect(Math.abs((photo.y + photo.height / 2) - (icon.y + icon.height / 2))).toBeLessThan(1);
    if (process.env.RECORD_CARD_REVIEW) await photoButton.locator('..').screenshot({ path: test.info().outputPath(`strain-table-actions-${width}.png`) });
   }
@@ -2603,6 +3123,43 @@ test('strain cards create plants with a preselected strain without requiring str
 });
 
 
+test('plant history pages and stage duration edits stay local to the selected record', async ({ page }) => {
+ const { errors, mutations } = await session(page);
+ await page.route('**/api/v1/plants/plant-one/events?*', route => {
+  const current = Number(new URL(route.request().url()).searchParams.get('page'));
+  const time = '2026-11-02T10:00:00Z';
+  return route.fulfill({ json: { data: [{ id: String(current), kind: 'updated', fromPhase: 'growth', toPhase: 'growth', occurredAt: time, recordedAt: time, comment: null, attachments: [], snapshot: { duration_changes: { growth: { from: 21, to: current === 1 ? 28 : 23 } } } }], meta: { current_page: current, last_page: 2, total: 2, per_page: 1 } } });
+ });
+ await page.getByTestId('plant-card-plant-one').locator('.open-plant').click();
+ const detail = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
+ const nav = detail.getByRole('navigation', { name: 'Pages de l’historique' });
+ for (const width of [1280, 375]) {
+  await page.setViewportSize({ width, height: 850 });
+  await expect(nav).toBeVisible();
+  if (process.env.PLANT_HARDWARE_REVIEW) {
+   await nav.screenshot({ path: test.info().outputPath(`pagination-${width}.png`), animations: 'disabled' });
+   await detail.locator('.plant-watering').screenshot({ path: test.info().outputPath(`watering-${width}.png`), animations: 'disabled' });
+  }
+  expect(await nav.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+ }
+ await nav.getByRole('button', { name: 'Suivant' }).click();
+ await expect(detail.locator('.timeline-event')).toContainText('21 jours → 23 jours');
+ await expect(nav.getByRole('button', { name: 'Suivant' })).toBeDisabled();
+ await nav.getByRole('button', { name: 'Précédent' }).click();
+ await expect(detail.locator('.timeline-event')).toContainText('21 jours → 28 jours');
+ await detail.locator('.plant-strain-details > summary').click();
+ await detail.getByRole('button', { name: 'Modifier les durées' }).click();
+ const editor = page.getByRole('dialog', { name: 'Modifier la plante', exact: true });
+ const flowering = editor.locator('#plant-duration-flowering');
+ await expect(flowering).toHaveValue('8');
+ await flowering.fill('9');
+ if (process.env.PLANT_HARDWARE_REVIEW) await editor.screenshot({ path: test.info().outputPath('duration-edit.png'), animations: 'disabled' });
+ await editor.getByRole('button', { name: 'Enregistrer la plante', exact: true }).click();
+ await expect(editor).toHaveCount(0);
+ expect(mutations[0]?.input.duration_overrides).toEqual({ flowering: 63 });
+ expect(errors).toEqual([]);
+});
+
 test('strain correction requires a reason, preserves the edit draft and displays its immutable history', async ({ page }) => {
  const { errors, mutations } = await session(page);
  await page.route('**/api/v1/strains?*', route => route.fulfill({ json: { data: [{ id: 'strain-one', name: 'Fictional Strain' }, { id: 'strain-corrected', name: 'Corrected Strain' }], meta: { current_page: 1, last_page: 1, total: 2, per_page: 20 } } }));
@@ -2647,6 +3204,31 @@ test('retired generic maintenance remains readable in existing plant history', a
 });
 
 
+test('watering waits for the inventory request before accepting a submission', async ({ page }) => {
+ const { errors, mutations } = await session(page);
+ let release!: () => void;
+ const pending = new Promise<void>(resolve => { release = resolve; });
+ await page.route('**/api/v1/plants/*/consumables*', async route => {
+  await pending;
+  await route.fallback();
+ });
+ await page.getByTestId('plant-card-plant-one').locator('button[data-action-icon="water"]').click();
+ const form = page.getByTestId('watering-form');
+ const save = page.getByRole('button', { name: 'Enregistrer l’arrosage', exact: true });
+ await (await revealTabbedControl(form.locator('#plant-watering-choice'))).selectOption('without');
+ try {
+  await expect(form.getByTestId('watering-fertilizers').getByRole('status')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await form.evaluate(element => (element as HTMLFormElement).requestSubmit());
+  expect(mutations).toHaveLength(0);
+ } finally { release(); }
+ await expect(save).toBeEnabled();
+ await save.click();
+ await expect(form).toHaveCount(0);
+ expect(mutations).toHaveLength(1);
+ expect(errors).toEqual([]);
+});
+
 test('watering dates refresh untouched suggestions and preserve manual fertilizer corrections', async ({ page }) => {
  const { errors } = await session(page);
  const dates: (string | null)[] = [];
@@ -2682,17 +3264,17 @@ for (const canManage of [false, true]) test(`dashboard separates rooms from filt
  await expect(toolbar).toHaveCount(canManage ? 1 : 0);
  for (const width of [1440, 390]) {
   await page.setViewportSize({ width, height: 1000 });
-  const previous = canManage ? toolbar : dashboard.locator('.dashboard-tools');
-  const gap = await dashboard.locator('.home-room').first().evaluate((room, selector) => {
-   const before = document.querySelector(selector)!;
-   return room.getBoundingClientRect().top - before.getBoundingClientRect().bottom;
-  }, canManage ? '.plant-home .batch-toolbar' : '.plant-home .dashboard-tools');
-  await expect(previous).toBeVisible();
+  const filters = dashboard.locator('.dashboard-tools');
+  await expect(filters).toBeVisible();
+  const gap = await dashboard.locator('.home-room').first().evaluate(
+   room => room.getBoundingClientRect().top - document.querySelector('.dashboard-tools')!.getBoundingClientRect().bottom,
+  );
   expect(gap).toBeCloseTo(12, 0);
-  const metricsGap = await dashboard.locator('.dashboard-tools').evaluate(filters => filters.getBoundingClientRect().top - document.querySelector('.home-metrics')!.getBoundingClientRect().bottom);
+  const metricsGap = await filters.evaluate(node => node.getBoundingClientRect().top - document.querySelector('.home-metrics')!.getBoundingClientRect().bottom);
   expect(metricsGap).toBeCloseTo(12, 0);
   if (canManage) {
-   const selectionGap = await toolbar.evaluate(bar => bar.getBoundingClientRect().top - document.querySelector('.dashboard-tools')!.getBoundingClientRect().bottom);
+   await expect(toolbar).toBeVisible();
+   const selectionGap = await toolbar.evaluate(bar => document.querySelector('.home-metrics')!.getBoundingClientRect().top - bar.getBoundingClientRect().bottom);
    expect(selectionGap).toBeCloseTo(12, 0);
   }
  }
@@ -2916,6 +3498,39 @@ test('plant summary tiles show known dates and container above its overview', as
  expect(errors).toEqual([]);
 });
 
+test('mobile plant details keep archiving and management actions on one row', async ({ page }) => {
+ await page.emulateMedia({ colorScheme: 'dark' });
+ await page.setViewportSize({ width: 390, height: 844 });
+ await session(page, true, false, {
+  phase: 'maturation', nextAction: 'archive', harvestWeightGrams: '50',
+  watering: { status: 'unavailable', last: null, nextWithProducts: null, flushStartsAt: null, flushDays: 14 },
+ });
+ await page.getByTestId('plant-card-plant-one').locator('.open-plant').click();
+ const actions = page.getByRole('dialog', { name: 'Fictional Plant', exact: true }).locator('.record-actions');
+ await expect(actions.getByRole('button', { name: 'Archiver — Fictional Plant' })).toBeVisible();
+ const buttons = actions.getByRole('button');
+ await expect(actions.getByRole('button', { name: 'Analyseur', exact: true })).toBeVisible();
+ await expect(buttons).toHaveCount(5);
+ for (const width of [390, 320]) {
+  await page.setViewportSize({ width, height: 844 });
+  await expect.poll(() => buttons.evaluateAll(elements => {
+   const rectangles = elements.map(element => element.getBoundingClientRect());
+   const first = rectangles[0]!;
+   return rectangles.every((rectangle, index) => {
+    const previous = rectangles[index - 1];
+    return rectangle.height > 0 && Math.abs(rectangle.top - first.top) < 1 && (!previous || previous.right <= rectangle.left);
+   });
+  })).toBe(true);
+  if (process.env.PLANT_ACTIONS_REVIEW) await actions.screenshot({ path: test.info().outputPath(`plant-actions-${width}.png`) });
+ }
+ await expect(actions.getByRole('button', { name: 'QR code' })).toBeVisible();
+ await expect(actions.getByRole('button', { name: 'Modifier Fictional Plant' })).toBeVisible();
+ await expect(actions.getByRole('button', { name: 'Supprimer Fictional Plant' })).toBeVisible();
+ await page.setViewportSize({ width: 1280, height: 900 });
+ await expect(actions.getByText('Modifier', { exact: true })).toBeVisible();
+ await expect(actions.getByText('Supprimer', { exact: true })).toBeVisible();
+});
+
 test('plant summary omits unknown dates and maturation deadlines while preserving harvest weight', async ({ page }) => {
  const { errors } = await session(page, false, false, { phase: 'maturation', startedAt: null, phaseStartedAt: null, phaseDueAt: '2026-11-22T12:00:00Z', day: null, week: null, harvestWeightGrams: '125.5' });
  await page.getByTestId('plant-card-plant-one').locator('.open-plant').click();
@@ -2928,10 +3543,20 @@ test('plant summary omits unknown dates and maturation deadlines while preservin
 
 test('location plant tables keep complete rows readable inside their own horizontal scroll area', async ({ page }) => {
  const reading: PlantMeasurement = { sensorId: 'sensor-0', sensorName: 'Moisture', device: { id: 'device-0', name: 'Fictional probe' }, measurementType: { name: 'Moisture', nature: 'substrate_moisture', decimalPlaces: 1 }, value: '25', unit: '%', observedAt: '2026-11-09T11:00:00Z', isEnabled: true, isStale: false };
- const { errors, plants } = await session(page, true, true, { measurements: [reading] });
+ await page.clock.setFixedTime(new Date('2026-11-25T12:00:00Z'));
+ const { errors, plants } = await session(page, true, true, {
+  measurements: [reading], isOverdue: true, phaseDueAt: '2026-11-04T12:00:00Z',
+  watering: {
+   status: 'alternate', last: null, nextWithProducts: true, flushStartsAt: null, flushDays: 14,
+   need: { needed: true, reason: 'elapsed', alertDays: 3, timerDueAt: '2026-11-08T12:00:00Z' },
+  },
+ });
  const site = { id: 'site-one', kind: 'site', name: 'Fictional Site', description: null, parentId: null, childrenCount: 0, canSelect: true };
  await page.route('**/api/v1/locations/site/site-one', route => route.fulfill({ json: { data: site } }));
- await page.route('**/api/v1/locations/site/site-one/plants?*', route => route.fulfill({ json: { data: plants, meta: { current_page: 1, last_page: 1, total: plants.length, per_page: 20 } } }));
+ const locatedPlants = plants.map(plant => ({
+  ...plant, location: { ...plant.location, zone: { id: 'zone-one', name: 'ExperimentalObservatory North Wing' } },
+ }));
+ await page.route('**/api/v1/locations/site/site-one/plants?*', route => route.fulfill({ json: { data: locatedPlants, meta: { current_page: 1, last_page: 1, total: locatedPlants.length, per_page: 20 } } }));
  await openModule(page, 'locations');
  await page.getByRole('button', { name: 'Photos et informations de Fictional Site', exact: true }).click();
  const dialog = page.getByRole('dialog', { name: 'Fictional Site', exact: true });
@@ -2941,6 +3566,8 @@ test('location plant tables keep complete rows readable inside their own horizon
  await expect(list.locator('.page-actions').getByRole('button', { name: 'Tout sélectionner sur cette vue' })).toBeEnabled();
  await expect(table).toContainText('Fictional Plant'); await expect(table).toContainText('Fictional Strain');
  await expect(table).toContainText('25'); await expect(table.getByTestId('watering-needed')).toBeVisible();
+ await expect(table.locator('td.collection-column-action')).toContainText('21 j de retard');
+ await expect(table.getByTestId('watering-needed')).toContainText('17 j de retard');
  for (const width of [1440, 390]) {
   await page.setViewportSize({ width, height: 1000 });
   await expect(table).toBeVisible();
@@ -2948,11 +3575,31 @@ test('location plant tables keep complete rows readable inside their own horizon
    const cells = [...el.querySelectorAll('tbody tr:first-child td')];
    const bounds = cells.map(cell => cell.getBoundingClientRect());
    const actions = cells.at(-1)!;
-   return { widths: bounds.map(rect => rect.width), actionOverflow: actions.scrollWidth - actions.clientWidth,
+   const clippedHeader = [...el.querySelectorAll('thead th')].some(header => {
+    const range = document.createRange();
+    range.selectNodeContents(header);
+    const label = range.getBoundingClientRect();
+    const cell = header.getBoundingClientRect();
+    return label.left < cell.left - 1 || label.right > cell.right + 1;
+   });
+   const splitWord = [...el.querySelectorAll('.collection-table-location .location-trail-link > span, .expected-action-content > strong, .expected-action-content > small')].some(label => {
+    const text = label.firstChild!;
+    return [...(text.textContent ?? '').matchAll(/\S+/g)].some(word => {
+     const range = document.createRange();
+     range.setStart(text, word.index);
+     range.setEnd(text, word.index + word[0].length);
+     return range.getClientRects().length > 1;
+    });
+   });
+   const channel = el.querySelector('.reading-name')!.getBoundingClientRect();
+   const value = el.querySelector('.reading-value')!.getBoundingClientRect();
+   return { clippedHeader, splitWord, channelOverlap: channel.right > value.left + 1, actionOverflow: actions.scrollWidth - actions.clientWidth,
     overlaps: bounds.slice(0, -1).some((rect, i) => rect.right > bounds[i + 1]!.left + 1) };
   });
   expect(geometry.overlaps).toBe(false);
-  expect(geometry.widths.slice(1).every(value => value >= 100)).toBe(true);
+  expect(geometry.clippedHeader).toBe(false);
+  expect(geometry.splitWord).toBe(false);
+  expect(geometry.channelOverlap).toBe(false);
   expect(geometry.actionOverflow).toBeLessThanOrEqual(2);
   expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await list.screenshot({ path: test.info().outputPath(`location-plant-table-${width}.png`) });
@@ -3029,17 +3676,21 @@ test('button subtabs keep readable labels, separated targets and bounded rows on
   await expect(tabs.getByRole('tab').first()).toBeVisible();
   for (const width of [1440, 390]) {
    await page.setViewportSize({ width, height: 1000 });
+   await expect(tabs.getByRole('tab').first()).toBeVisible();
    const layout = await tabs.getByRole('tab').evaluateAll(nodes => nodes.map(node => {
     const rect = node.getBoundingClientRect(); const style = getComputedStyle(node);
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, clipped: node.scrollWidth > node.clientWidth + 1, hiddenText: style.color === style.backgroundColor, label: node.textContent?.trim() };
    }));
+   expect(layout.length).toBeGreaterThan(1);
    expect(layout.every(tab => !!tab.label && !tab.clipped && !tab.hiddenText)).toBe(true);
    for (let i = 1; i < layout.length; i++) {
     const current = layout[i]!; const previous = layout[i - 1]!;
     expect(Math.abs(current.top - previous.top) < 1 ? current.left - previous.right : current.top - previous.bottom).toBeGreaterThanOrEqual(4);
    }
    expect(await tabs.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-   await tabs.locator(':scope > .n-tabs-nav').screenshot({ path: test.info().outputPath(`button-subtabs-${section}-${width}.png`), animations: 'disabled' });
+   if (process.env.BUTTON_SUBTABS_REVIEW) {
+    await tabs.screenshot({ path: test.info().outputPath(`button-subtabs-${section}-${width}.png`), animations: 'disabled' });
+   }
   }
  }
  expect(errors).toEqual([]);
@@ -3115,14 +3766,373 @@ test('device assignment trails navigate to exact location and plant records', as
  expect(mutations).toEqual([]); expect(errors).toEqual([]);
 });
 
-test('plant card location links remain independently clickable above the card opener', async ({ page }) => {
+test('long card titles truncate beside their arrows while keeping the open action accessible', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const { plants } = await session(page, true, false, {}, 3);
+ const siteName = 'Fictional site with a long name '.repeat(3).trim();
+ await page.route('**/api/v1/sites?*', route => route.fulfill({ json: {
+  data: [{ id: 'site-one', kind: 'site', name: siteName, parentId: null, childrenCount: 0, canSelect: true }],
+  meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+ } }));
+ for (const [module, name] of [
+  ['plants', plants[2]!.name.trim()],
+  ['catalog', `Fictional Strain 2 ${'Long name '.repeat(8).trim()}`],
+  ['locations', siteName],
+ ] as const) {
+  await openModule(page, module);
+  const open = page.getByRole('button', { name: `Ouvrir ${name}`, exact: true });
+  await expect(open).toBeVisible();
+  const title = page.locator('.record-card-title-text').and(page.getByText(name, { exact: true }));
+  await expect(title).toBeVisible();
+  await expect.poll(() => title.evaluate(element => {
+   const row = element.closest('.record-card-title-row')!;
+   const arrow = row.querySelector('svg')!.getBoundingClientRect();
+   const text = element.getBoundingClientRect();
+   return element.scrollWidth > element.clientWidth
+    && arrow.left >= text.right
+    && arrow.top < text.bottom && arrow.bottom > text.top;
+  })).toBe(true);
+ }
+});
+
+for (const view of ['home', 'plants'] as const) test(`plant card location links open independently in ${view}`, async ({ page }) => {
  const { errors, requests, mutations } = await session(page);
  await page.route('**/api/v1/locations/room/room-one', route => route.fulfill({ json: { data: { id: 'room-one', kind: 'room', name: 'Fictional Room', parentId: 'site-one', description: null, childrenCount: 1 } } }));
- await openModule(page, 'plants');
+ if (view === 'plants') await openModule(page, 'plants');
  const card = page.locator('.photo-plant').first();
+ await expect(card.getByRole('link')).toHaveText(['Fictional Site', 'Fictional Room', 'Fictional Zone']);
  await card.getByRole('link', { name: 'Fictional Room', exact: true }).click();
  await expect(page.getByRole('dialog', { name: 'Fictional Room', exact: true })).toBeVisible();
  await expect(page.getByRole('dialog', { name: 'Fictional Plant', exact: true })).toHaveCount(0);
  expect(requests.filter(path => path === 'GET /api/v1/plants/plant-one')).toHaveLength(0);
  expect(mutations).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('live trichomes stay temporary until a plant is linked and the user explicitly saves', async ({ page }) => {
+ await page.setViewportSize({ width: 390, height: 844 });
+ const { errors, mutations } = await session(page);
+ await page.evaluate(() => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 480;
+  const ctx = canvas.getContext('2d')!;
+  const paint = () => {
+   ctx.fillStyle = '#244b2f';
+   ctx.fillRect(0, 0, canvas.width, canvas.height);
+   ctx.fillStyle = '#d7dad2';
+   for (let i = 0; i < 12; i++) {
+    ctx.beginPath();
+    ctx.arc(80 + i % 4 * 160, 80 + Math.floor(i / 4) * 160, 14, 0, 2 * Math.PI);
+    ctx.fill();
+   }
+  };
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => {
+   const stream = canvas.captureStream(10);
+   const timer = setInterval(() => {
+    if (!stream.active) { clearInterval(timer); document.body.dataset.cameraStopped = 'true'; }
+    else paint();
+   }, 100);
+   return stream;
+  } } });
+ });
+ await openModule(page, 'trichomes');
+ await expect(page).toHaveURL(/\/trichomes$/);
+ const save = page.getByRole('button', { name: 'Enregistrer l’observation' });
+ await expect(page.getByText('En maturation · surtout laiteux', { exact: true })).toBeVisible();
+ await expect(save).toHaveCount(0);
+ await page.getByRole('button', { name: 'Figer l’image' }).click();
+ await expect(page.locator('body')).toHaveAttribute('data-camera-stopped', 'true');
+ await expect(page.getByRole('img', { name: 'Gros plan analysé' })).toBeVisible();
+ await expect(page.getByText('Sans plante, aucun résultat n’est enregistré.')).toBeVisible();
+ await expect(save).toHaveCount(0);
+ expect(await page.evaluate(async () => (await indexedDB.databases()).map(row => row.name))).not.toContain('canabicultarr-trichomes');
+ await page.getByRole('button', { name: 'Rattacher à une plante' }).click();
+ await selectOptionByText(page, '#trichome-plant', 'Fictional Plant');
+ await expect(save).toBeDisabled();
+ await page.getByRole('button', { name: 'Détacher' }).click();
+ await expect(save).toHaveCount(0);
+ await page.getByRole('button', { name: 'Rattacher à une plante' }).click();
+ await selectOptionByText(page, '#trichome-plant', 'Fictional Plant');
+ const phrase = 'fictional sample phrase';
+ await page.getByLabel('Phrase secrète (12 caractères minimum)').fill(phrase);
+ await page.getByLabel('Confirmer la phrase secrète').fill(phrase);
+ await expect(page.getByText('Observation enregistrée sur cet appareil.')).toHaveCount(0);
+ await page.context().setOffline(true);
+ await save.click();
+ await expect(page.getByText('Observation enregistrée sur cet appareil.')).toBeVisible();
+ expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+ await page.context().setOffline(false);
+ await openModule(page, 'plants');
+ await page.getByRole('button', { name: 'Ouvrir Fictional Plant', exact: true }).click();
+ await page.getByRole('dialog', { name: 'Fictional Plant', exact: true }).getByRole('button', { name: 'Analyseur', exact: true }).click();
+ await expect(page.getByRole('img', { name: 'Gros plan analysé' })).toHaveCount(0);
+ await page.getByLabel('Phrase secrète (12 caractères minimum)').fill(phrase);
+ await page.getByRole('button', { name: 'Déverrouiller le suivi' }).click();
+ await expect(page.getByText('En maturation · surtout laiteux', { exact: true })).toBeVisible();
+ await expect(page.getByRole('button', { name: 'Rattacher à une plante' })).toHaveCount(0);
+ await page.getByRole('button', { name: 'Démarrer la caméra' }).click();
+ await page.getByRole('button', { name: 'Figer l’image' }).click();
+ await save.click();
+ const trend = page.getByRole('img', { name: /Évolution de la répartition/ });
+ await expect(trend).toBeVisible();
+ await expect(page.getByRole('img', { name: 'Gros plan analysé' })).toHaveCount(1);
+ await page.getByRole('button', { name: 'Supprimer cette observation' }).click();
+ await page.getByRole('button', { name: 'Confirmer la suppression' }).click();
+ await expect(trend).toHaveCount(0);
+ await page.getByRole('button', { name: 'Supprimer cette observation' }).click();
+ await page.getByRole('button', { name: 'Confirmer la suppression' }).click();
+ await expect(page.getByText(/Aucune observation enregistrée/)).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('dialog', { name: 'Fictional Plant', exact: true })).toBeVisible();
+ expect(mutations).toEqual([]);
+ expect(errors).toEqual([]);
+});
+
+test('trichome photo import works offline on a plant and refuses invalid or uninformative images', async ({ page }) => {
+ const { errors, mutations } = await session(page);
+ await openModule(page, 'plants');
+ await page.getByRole('button', { name: 'Ouvrir Fictional Plant', exact: true }).click();
+ const ready = page.waitForEvent('worker', worker => worker.url().includes('trichome-worker'));
+ await page.getByRole('dialog', { name: 'Fictional Plant', exact: true }).getByRole('button', { name: 'Analyseur', exact: true }).click();
+ await ready;
+ const lab = page.getByRole('dialog', { name: 'Analyseur · Fictional Plant' });
+ await expect(lab.getByText(/Aucune observation enregistrée/)).toBeVisible();
+ await page.context().setOffline(true);
+ const picker = lab.locator('input[type=file]:not([capture])');
+ const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+ await picker.setInputFiles({ name: 'blank.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+ await expect(lab.getByText('Maturité indéterminée')).toBeVisible();
+ await expect(lab.getByText(/Image trop sombre/)).toBeVisible();
+ await picker.setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('not a photo') });
+ await expect(lab.getByText(/Impossible d’ouvrir cette photo/)).toBeVisible();
+ await expect(lab.getByRole('img', { name: 'Gros plan analysé' })).toHaveCount(0);
+ await expect(lab.getByText(/Aucune observation enregistrée/)).toBeVisible();
+ expect(mutations).toEqual([]);
+ expect(errors).toEqual([]);
+});
+
+test('strain batch edits preserve selection across views and only submit chosen traits', async ({ page }) => {
+ const { errors } = await session(page, true, false, {}, 2);
+ const updates: unknown[] = [];
+ await page.route('**/api/v1/strains/batch', route => {
+  updates.push(route.request().postDataJSON());
+  return route.fulfill({ status: 204 });
+ });
+ await openModule(page, 'catalog');
+ const edit = page.getByRole('button', { name: 'Modifier les caractéristiques', exact: true });
+ await page.getByRole('button', { name: 'Sélectionner toutes les cartes visibles' }).click();
+ await edit.click();
+ const dialog = page.getByRole('dialog', { name: 'Modifier 2 variétés' });
+ const apply = dialog.getByRole('button', { name: 'Appliquer', exact: true });
+ await expect(apply).toBeDisabled();
+ await dialog.locator('#batch-is_f1').selectOption('1');
+ await dialog.getByRole('button', { name: 'Annuler', exact: true }).click();
+ await expect(dialog).toHaveCount(0);
+ await page.getByRole('button', { name: 'Tableau', exact: true }).click();
+ await edit.click();
+ await expect(apply).toBeDisabled();
+ await dialog.locator('#batch-is_triploid').selectOption('0');
+ await dialog.locator('#batch-seed_type').selectOption('regular');
+ await dialog.locator('#batch-cbd').fill('1%');
+ await expect(dialog.getByRole('status')).toContainText('2 variétés');
+ await expect(dialog.getByRole('status')).toContainText('Triploïde');
+ await apply.click();
+ await expect(dialog).toHaveCount(0);
+ await expect(edit).toHaveCount(0);
+ expect(updates).toEqual([{
+  strains: [{ id: 'strain-one', version: 1 }, { id: 'strain-1', version: 1 }],
+  changes: { is_triploid: false, seed_type: 'regular', cbd: '1%' },
+ }]);
+ expect(errors).toEqual([]);
+});
+
+test('quick access opens a plant dialog and leaves keyboard focus inside it', async ({ page }) => {
+ const { errors, plants: [plant] } = await session(page, false);
+ await page.keyboard.press('Meta+k');
+ const search = page.getByRole('dialog', { name: 'Rechercher' });
+ await search.getByRole('searchbox').fill(plant.name);
+ await search.getByRole('button', { name: plant.name + ' Plantes' }).first().click();
+ const record = page.getByRole('dialog', { name: plant.name, exact: true });
+ await expect(record).toBeVisible();
+ await expect.poll(() => record.evaluate(dialog => dialog.contains(document.activeElement))).toBe(true);
+ await page.keyboard.press('Control+k');
+ await expect(search).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await expect(record).toHaveCount(0);
+ await expect(page).toHaveURL(/\/plants$/);
+ expect(errors).toEqual([]);
+});
+
+test('mobile notification rounds explain reminders, cross pages, and advance only after confirmation or snoozing', async ({ page }) => {
+ const { errors, mutations, plants: [plant] } = await session(page, true, true);
+ const observedAt = '2026-11-25T10:00:00Z';
+ const reminders = [
+  { ...plant, wateringDue: true, wateringReason: { type: 'moisture', percent: 31.5, threshold: 35, observedAt }, lifecycle: null },
+  { ...plant, id: 'plant-two', name: 'Fictional Cypress', wateringDue: true, wateringReason: { type: 'elapsed', days: 3, dueAt: observedAt }, lifecycle: null },
+  { ...plant, id: 'plant-three', name: 'Fictional Maple', canManage: false, wateringDue: false, wateringReason: null, lifecycle: { dueAt: observedAt, action: { id: 'repot_flowering', name: null, icon: 'pot' } } },
+ ];
+ let snoozed = '';
+ await page.route('**/api/v1/notifications/inbox?*', route => {
+  const params = new URL(route.request().url()).searchParams;
+  const pending = reminders.filter(item => item.id !== snoozed && (item.id !== plant.id || !mutations.length));
+  const lastPage = Math.ceil(pending.length / 2);
+  const current = Math.min(Number(params.get('action_page')), lastPage);
+  const offset = (current - 1) * 2;
+  return route.fulfill({ json: { data: {
+   unreadCount: 0, page: 1, lastPage: 1, items: [],
+   actions: { total: pending.length, page: current, offset, lastPage, items: pending.slice(offset, offset + 2) },
+  } } });
+ });
+ await page.route('**/api/v1/notifications/inbox/snooze', route => {
+  snoozed = route.request().postDataJSON().plant_id;
+  return route.fulfill({ status: 204 });
+ });
+ await page.setViewportSize({ width: 375, height: 812 });
+ await page.getByRole('button', { name: 'Ouvrir le menu', exact: true }).click();
+ await page.getByTestId('notification-bell').click();
+ const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
+ await inbox.getByRole('button', { name: 'Démarrer la tournée' }).click();
+ await expect(inbox.getByText('Plante 1 sur 3')).toBeVisible();
+ await expect(inbox.getByText(/31,5 %.*35 %/)).toBeVisible();
+ await expect(inbox.getByText(/Mesure ·/)).toBeVisible();
+ await expect(inbox.getByText(/Échéance ·/)).toHaveCount(0);
+ const next = inbox.getByRole('button', { name: 'Plante suivante' });
+ const previous = inbox.getByRole('button', { name: 'Plante précédente' });
+ await expect(previous).toBeDisabled();
+ await next.click();
+ await expect(inbox.getByText(/Délai d’arrosage · 3 jours/)).toBeVisible();
+ await expect(inbox.getByText(/Échéance ·/)).toBeVisible();
+ await next.click();
+ await expect(inbox.getByText('Plante 3 sur 3')).toBeVisible();
+ await expect(inbox.getByText('Fictional Maple', { exact: true })).toBeVisible();
+ await expect(next).toBeDisabled();
+ await previous.click();
+ await expect(inbox.getByText('Plante 2 sur 3')).toBeVisible();
+ await previous.click();
+ const water = inbox.getByRole('button', { name: 'Arrosage — Fictional Plant' });
+ await water.click();
+ await expect(page.getByTestId('watering-form')).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(water).toBeEnabled();
+ expect(mutations).toHaveLength(0);
+ await water.click();
+ await page.locator('#plant-watering-choice').selectOption('without');
+ await page.getByRole('button', { name: 'Enregistrer l’arrosage', exact: true }).click();
+ await expect(inbox.getByText('Plante 1 sur 2')).toBeVisible();
+ await inbox.getByRole('button', { name: /Reporter les rappels de Fictional Cypress/ }).click();
+ await expect(inbox.getByText('Plante 1 sur 1')).toBeVisible();
+ await inbox.getByRole('button', { name: 'Retour à la liste' }).click();
+ await expect(inbox.getByText('Fictional Maple', { exact: true })).toBeVisible();
+ await expect(inbox.getByRole('button', { name: 'Démarrer la tournée' })).toBeVisible();
+ expect(snoozed).toBe('plant-two');
+ expect(mutations.map(m => m.path)).toEqual(['/api/v1/plants/plant-one/waterings']);
+ expect(errors).toEqual([]);
+});
+
+test('plant action corrections require a reason and leave immutable history available', async ({ page }) => {
+ await page.setViewportSize({ width: 375, height: 812 });
+ const { errors, plants } = await session(page);
+ await page.route('**/api/v1/plants/plant-one', route => route.fulfill({ json: { data: { ...plants[0], canConsume: true } } }));
+ const changes: Record<string, unknown>[] = [];
+ const meta = { current_page: 1, last_page: 1, total: 1, per_page: 20 };
+ const original = { comment: 'Original', watering: { water_liters: '2', with_products: true }, substrates: [], maintenance: null };
+ await page.route('**/api/v1/plants/plant-one/events?*', route => route.fulfill({ json: { data: [{
+  id: 'water', kind: 'watered', comment: changes.length ? 'Updated' : 'Original', revision: changes.length ? 2 : null,
+  snapshot: { location: plants[0].location }, toPhase: 'growth', occurredAt: '2026-11-08T12:00:00Z', recordedAt: '2026-11-08T12:00:00Z',
+  watering: { waterLiters: changes.length ? '1.5' : '2', withProducts: true, fertilizers: [
+   { inventoryItemId: 'item', movementId: 'movement', name: 'Fictional', unit: 'ml', dosePerLiter: '3.000', quantity: changes.length ? '4.500' : '6.000' },
+  ] }, attachments: [],
+ }], meta } }));
+ await page.route('**/api/v1/plants/plant-one/events/water/revisions*', route => {
+  if (route.request().method() === 'POST') {
+   changes.push(route.request().postDataJSON());
+   return route.fulfill({ status: 204 });
+  }
+  return route.fulfill({ json: { data: [{ version: 2, actorId: 'test', recordedAt: '2026-11-09T12:00:00Z', reason: 'Wrong volume',
+   previous: original, corrected: { ...original, comment: 'Updated', watering: { water_liters: '1.5', with_products: true } } }], meta } });
+ });
+ await openModule(page, 'plants');
+ await page.getByRole('button', { name: 'Ouvrir Fictional Plant', exact: true }).click();
+ const edit = page.getByRole('button', { name: 'Corriger l’action' });
+ await edit.click();
+ const form = page.getByRole('dialog', { name: 'Corriger l’action' });
+ const save = form.getByRole('button', { name: 'Enregistrer' });
+ await expect(save).toBeDisabled();
+ await form.getByLabel('Volume d’eau').fill('1.5');
+ await form.getByLabel('Commentaire').fill('Updated');
+ await form.getByLabel('Motif de la correction').fill('Wrong volume');
+ await save.click();
+ await expect(form).toBeHidden();
+ await expect(page.locator('.timeline-event')).toContainText('Updated');
+ expect(changes).toEqual([{ version: plants[0].version, reason: 'Wrong volume', water_liters: '1.5', comment: 'Updated' }]);
+ await edit.click();
+ await form.getByRole('button', { name: 'Consulter les corrections' }).click();
+ await expect(form.getByRole('article')).toContainText('Original');
+ await expect(form.getByRole('article')).toContainText('Updated');
+ expect(errors).toEqual([]);
+});
+
+test('navigate records in list order with a keyboard and reset only the plant history page', async ({ page }) => {
+ const { errors, plants } = await session(page, false, false, {}, 2);
+ const second = plants[1];
+ await page.route('**/api/v1/plants/plant-1', route => route.fulfill({ json: { data: second } }));
+ await page.route('**/api/v1/plants/plant-1/events?*', route => route.fulfill({ json: { data: [], meta: { current_page: 1, total: 0, last_page: 1, per_page: 20 } } }));
+ await openModule(page, 'plants');
+ await page.getByRole('button', { name: 'Ouvrir Fictional Plant', exact: true }).click();
+ const previous = page.getByRole('button', { name: 'Fiche précédente', exact: true });
+ const next = page.getByRole('button', { name: 'Fiche suivante', exact: true });
+ await expect(previous).toBeDisabled();
+ await page.getByRole('navigation', { name: 'Pages de l’historique' }).getByRole('button', { name: 'Suivant', exact: true }).click();
+ await expect(page).toHaveURL(/plantHistory\.page=2/);
+ await expect(next).toBeEnabled();
+ await next.press('Enter');
+ await expect(page.getByRole('dialog', { name: /Fictional Plant 1/ })).toBeVisible();
+ await expect(next).toBeDisabled();
+ await expect(page).toHaveURL(/plant=plant-1/);
+ await expect(page).not.toHaveURL(/plantHistory/);
+ await previous.press('Enter');
+ await expect(page.getByRole('dialog', { name: 'Fictional Plant', exact: true })).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ await expect(page).not.toHaveURL(/plant=/);
+ expect(errors).toEqual([]);
+});
+
+test('records from the dashboard retain the same modal when moving to the next visible plant', async ({ page }) => {
+ const { errors, plants } = await session(page, false, false, {}, 2);
+ await page.route('**/api/v1/plants/plant-1', route => route.fulfill({ json: { data: plants[1] } }));
+ await page.route('**/api/v1/plants/plant-1/events?*', route => route.fulfill({ json: { data: [], meta: { current_page: 1, total: 0, last_page: 1, per_page: 20 } } }));
+ await page.getByTestId('plant-card-plant-one').locator('.open-plant').click();
+ const first = await page.getByRole('dialog', { name: 'Fictional Plant', exact: true }).elementHandle();
+ await page.getByRole('button', { name: 'Fiche suivante', exact: true }).click();
+ await expect(page.getByRole('dialog', { name: /Fictional Plant 1/ })).toBeVisible();
+ expect(await first.evaluate(el => el.isConnected)).toBe(true);
+ await page.getByRole('button', { name: 'Fermer la fiche', exact: true }).click();
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ await expect(page).not.toHaveURL(/plant=/);
+ expect(errors).toEqual([]);
+});
+
+test('archived plant loads lineage and recorded supplies on demand without treating missing water as zero', async ({ page }) => {
+ await page.setViewportSize({ width: 375, height: 812 });
+ const { errors } = await session(page, true, false, { phase: 'archived', isCutting: true });
+ let summaries = 0;
+ await page.route('**/plants/plant-one/archive-summary', route => {
+  summaries++;
+  return route.fulfill({ json: { data: { stages: [], events: 3, waterings: 1, knownVolumes: 0, liters: null, weightGrams: '0.00', maintenance: 1, consumption: [{ name: 'Supply', quantity: '2', unit: 'ml' }] } } });
+ });
+ await page.route('**/plants/plant-one/lineage', route => route.fulfill({ json: { data: {
+  parents: [{ id: 'one-parent', name: 'Parent One', depth: 1 }], children: [], depth: 4, missing: true, partial: false,
+ } } }));
+ await openModule(page, 'plants');
+ await page.getByRole('button', { name: 'Ouvrir Fictional Plant', exact: true }).click();
+ const dialog = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
+ await dialog.getByText('Filiation', { exact: true }).click();
+ await expect(dialog.getByRole('button', { name: /Parent One/ })).toBeVisible();
+ expect(summaries).toBe(0);
+ await dialog.getByText('Bilan de la plante', { exact: true }).click();
+ await expect(dialog.getByText('Supply · 2 ml')).toBeVisible();
+ await expect(dialog.locator('.review').getByText('Non renseigné', { exact: true })).toBeVisible();
+ await expect(dialog.locator('.review').getByText('0 g', { exact: true })).toBeVisible();
+ expect(errors).toEqual([]);
 });

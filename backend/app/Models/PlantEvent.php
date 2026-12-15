@@ -20,6 +20,26 @@ class PlantEvent extends Model
         return ['snapshot' => 'array', 'fields' => 'array', 'occurred_at' => 'immutable_datetime', 'recorded_at' => 'immutable_datetime'];
     }
 
+    public function revisions()
+    {
+        return $this->hasMany(PlantEventRevision::class);
+    }
+
+    public function latestRevision()
+    {
+        return $this->hasOne(PlantEventRevision::class)->latestOfMany();
+    }
+
+    public function currentValues(): array
+    {
+        return $this->latestRevision?->corrected ?? [
+            'comment' => $this->comment,
+            'watering' => $this->snapshot['watering'] ?? null,
+            'maintenance' => $this->snapshot['maintenance'] ?? null,
+            'substrates' => $this->snapshot['substrates'] ?? [],
+        ];
+    }
+
     public function documents()
     {
         return $this->belongsToMany(Document::class, 'plant_event_documents')->orderBy('documents.id');

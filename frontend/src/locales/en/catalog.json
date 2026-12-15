@@ -14,6 +14,18 @@
   "open": "Open {name}",
   "closeDetail": "Close strain details",
   "edit": "Edit {name}",
+  "batch": {
+    "edit": "Edit traits",
+    "title": "Edit one strain | Edit {count} strains",
+    "help": "Only the fields you fill in will be applied to the selection.",
+    "keep": "Keep unchanged",
+    "clear": "Clear value",
+    "yes": "Yes",
+    "no": "No",
+    "summary": "1 strain · {fields} | {count} strains · {fields}",
+    "success": "Changes applied to one strain. | Changes applied to {count} strains.",
+    "conflict": "A strain changed or was deleted. No changes were applied. Close this window and reload the catalog."
+  },
   "createTitle": "New strain",
   "editTitle": "Edit strain",
   "save": "Save strain",
@@ -22,10 +34,11 @@
   "sourceUrl": "Reference URL",
   "unspecified": "Not specified",
   "genetics": "Genetics",
-  "lineage": "Parents / lineage",
+  "triploid": "Triploid",
+  "lineage": "Parents",
   "thc": "THC",
   "cbd": "CBD",
-  "aroma": "Smell and aroma",
+  "aroma": "Aroma and flavor",
   "reportedEffects": "Reported effects",
   "notes": "Notes",
   "classificationValues": {
@@ -41,7 +54,7 @@
   "overrideHelp": "Choose days or weeks for each duration. Leave blank to use the default; set flush to 0 to disable it.",
   "days": "days",
   "dayCount": "{count} days",
-  "inherited": "Global default",
+  "inherited": "Default",
   "customized": "Customized",
   "indefinite": "Maturation has no fixed duration.",
   "stages": {
@@ -54,7 +67,6 @@
     "curing": "Curing",
     "flush": "Flush"
   },
-  "durationInput": "{stage} — override",
   "defaultInput": "{stage} — default",
   "globalTitle": "Plant lifecycle",
   "globalHelp": "Default durations apply unless a strain has its own values. Choose days or weeks; changing units keeps the same duration. These settings do not advance plants or control hardware.",
@@ -110,6 +122,13 @@
   "chooseNamed": "Choose {name}",
   "wateringTitle": "Watering alerts",
   "wateringHelp": "A recent soil moisture reading takes priority. Without one, use the watering delay set for the location.",
+  "wateringMode": {
+    "label": "Default watering",
+    "water": "Water only",
+    "fertilizer": "With fertilizer",
+    "alternate": "Alternate",
+    "help": "The with or without fertilizer hint appears only in Alternate mode."
+  },
   "wateringDays": "Default alert delay (days)",
   "wateringMoisture": "Low soil moisture threshold (%)",
   "weekCount": "{count} weeks",
@@ -128,7 +147,8 @@
   "yieldValue": "{count} g/m²",
   "workflow": {
     "help": "Stages, durations and available actions.",
-    "scheduleHelp": "New durations apply to new plants and added stages. Existing due dates stay unchanged. A stage in use cannot be removed. Awaiting sowing and Archived remain the start and end. Weeks advance automatically; actions confirm stage changes.",
+    "schedule": "How the lifecycle works",
+    "scheduleHelp": "New durations affect new plants and added stages. Existing deadlines stay the same. Awaiting sowing and Archived are fixed endpoints. Stages in use cannot be removed. Weeks advance automatically. Actions confirm stage changes.",
     "addStage": "Add stage",
     "newStage": "New stage",
     "advance": "Next stage",
@@ -184,7 +204,7 @@
       "arrow": "Arrow"
     },
     "automaticRelocation": "Move plants automatically",
-    "automaticRelocationHelp": "Move plants to their configured destination when entering a stage. Destinations may be in another site. Without a destination, keep the current location.",
+    "automaticRelocationHelp": "On entry, move the plant to the stage destination, even at another site. Without a destination, it stays in place.",
     "targetLocation": "Stage destination",
     "loadingDestination": "Loading destination…",
     "unavailableDestination": "Destination unavailable",

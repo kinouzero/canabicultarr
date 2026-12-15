@@ -27,6 +27,8 @@ class LocationResource extends LocationAwareResource
             'canSelect' => $accessible,
             'canManage' => $request->user()->can('update', $this->resource),
             'parentId' => $this->site_id ?? $this->room_id,
+            'plantCount' => $this->when($accessible && isset($this->plants_count), fn () => (int) $this->plants_count),
+            'zoneCount' => $this->when($this->resource instanceof Site && isset($this->zones_count), fn () => (int) $this->zones_count),
             'childrenCount' => $relation ? (int) $this->resource->getAttribute($relation.'_count') : 0,
         ];
     }
