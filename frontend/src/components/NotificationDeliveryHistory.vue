@@ -44,7 +44,7 @@ defineExpose({ reload: () => load(), loading });
 onMounted(() => load(page.value)); onUnmounted(() => { sequence++; });
 </script>
 <template><section class="notification-history" data-testid="notification-history" :aria-label="t('notifications.historyTitle')"><Message v-if="error" type="error" closable role="alert">{{ t(error) }}</Message>
-          <p>{{ t('notifications.historyHelp') }}</p><p v-if="loading" role="status">{{ t('notifications.loadingHistory') }}</p><p v-else-if="!deliveries.length" class="operational-empty" role="status">{{ t('notifications.noDeliveries') }}</p>
+          <p>{{ t('notifications.historyHelp') }}</p><p v-if="loading" role="status">{{ t('notifications.loadingHistory') }}</p><div v-else-if="!error && !deliveries.length" class="resource-empty" role="status"><AppIcon name="notification" /><span>{{ t('notifications.noDeliveries') }}</span></div>
           <CollectionTable v-if="deliveries.length" :rows="deliveries" :columns="columns"><template #event="{ row }"><strong>{{ t(`notifications.events.${row.event}`) }}</strong></template>
            <template #channel="{ row }"><span class="delivery-channel"><AppIcon :name="channelIcons[row.channel]" />{{ t(`notifications.channels.${row.channel}`) }}</span></template>
            <template #status="{ row }"><div class="delivery-outcome"><Tag :type="row.status === 'failed' ? 'error' : row.status === 'sent' ? 'success' : 'default'">{{ t(`notifications.statuses.${row.status}`) }}</Tag><small>{{ t('notifications.attempts', { count: row.attempts }) }}</small><small v-if="row.errorCode" class="operational-warning">{{ t(key(row.errorCode)) }}</small><small v-if="row.status === 'pending'">{{ t('notifications.nextAttempt', { date: date(row.nextAttemptAt) }) }}</small></div></template>

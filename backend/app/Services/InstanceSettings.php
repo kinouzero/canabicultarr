@@ -75,6 +75,7 @@ class InstanceSettings
             if ($changed) {
                 $settings->version++;
                 $settings->save();
+                SettingsHistory::record('instance', $actor, $settings->version);
             }
 
             return [$settings, $changed];

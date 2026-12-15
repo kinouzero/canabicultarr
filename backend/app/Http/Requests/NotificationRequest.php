@@ -31,6 +31,10 @@ class NotificationRequest extends FormRequest
             return ['endpoint' => ['required', 'string', 'max:2048']];
         }
 
+        if ($this->routeIs('notifications.inbox.snooze')) {
+            return ['plant_id' => ['required', 'uuid'], 'version' => ['required', 'integer', 'min:1']];
+        }
+
         if ($this->routeIs('notifications.inbox.read')) {
             return ['read_through' => ['required', 'date', 'regex:/(?:Z|[+-]\d{2}:\d{2})$/D']];
         }
@@ -39,7 +43,7 @@ class NotificationRequest extends FormRequest
             return ['page' => ['sometimes', 'integer', 'min:1'], 'per_page' => CollectionPagination::rules()];
         }
 
-        return ['page' => ['sometimes', 'integer', 'min:1'], 'summary' => ['sometimes', 'boolean']];
+        return ['page' => ['sometimes', 'integer', 'min:1'], 'action_page' => ['sometimes', 'integer', 'min:1'], 'action_group' => ['sometimes', Rule::in(['urgency', 'location'])], 'summary' => ['sometimes', 'boolean']];
     }
 
     public function messages(): array

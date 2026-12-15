@@ -41,7 +41,7 @@ onUnmounted(() => window.removeEventListener('scroll', updateVisibility));
  height: 2.75rem;
  border: 1px solid var(--theme-border);
  color: var(--theme-text);
- background: var(--theme-surface);
+ background: var(--app-neutral-button-fill);
  box-shadow: 0 .2rem .7rem color-mix(in srgb, var(--theme-shadow) 12%, transparent);
 }
 .back-to-top:is(:hover, :focus-visible) { color: var(--theme-focus); border-color: var(--theme-focus); }

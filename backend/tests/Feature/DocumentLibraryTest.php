@@ -292,6 +292,34 @@ class DocumentLibraryTest extends TestCase
         $this->assertDatabaseCount('documents', 0);
     }
 
+    public function test_transfer_releases_locks_and_revoked_access_cleans_up_the_uploaded_file(): void
+    {
+        $user = User::factory()->create();
+        $level = DB::transactionLevel();
+        $disk = Mockery::mock();
+        $path = null;
+        $duringTransfer = null;
+        $disk->shouldReceive('put')->once()->andReturnUsing(function ($key) use ($user, &$path, &$duringTransfer) {
+            $duringTransfer = DB::transactionLevel();
+            $path = $key;
+            $user->fresh()->forceFill(['is_active' => false])->save();
+
+            return true;
+        });
+        $disk->shouldReceive('delete')->once()->withArgs(function ($key) use (&$path) {
+            return $key === $path;
+        })->andReturn(true);
+        Storage::shouldReceive('disk')->with('documents')->andReturn($disk);
+
+        try {
+            $this->upload($user);
+            $this->fail('Upload accepted after access was revoked');
+        } catch (AuthorizationException) {
+            $this->assertSame($level, $duringTransfer);
+            $this->assertDatabaseCount('documents', 0);
+        }
+    }
+
     public function test_database_failure_cleans_only_the_new_blob(): void
     {
         $user = User::factory()->create();

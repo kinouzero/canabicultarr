@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRowSelection } from '../lib/row-selection';
 import { queryField, useCollectionQuery } from '../lib/collection-query';
 import { queryString, useRecordQuery } from '../lib/route-query';
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, useId, watch } from 'vue';
@@ -26,10 +27,7 @@ const props = defineProps<{ location: LocationNode }>();
 const emit = defineEmits<{ accessLost: [error: ApiError] }>();
 const { t, mergeLocaleMessage } = useI18n();
 registerModuleMessages(mergeLocaleMessage, { en: { plants: en }, fr: { plants: fr } });
-const batchSelection = ref<string[]>([]);
-function selectPlant(id: string, checked: boolean) {
- batchSelection.value = checked ? [...new Set([...batchSelection.value, id])] : batchSelection.value.filter(value => value !== id);
-}
+const { selected: batchSelection, select: selectPlant } = useRowSelection();
 const rows = ref<LocationPlant[]>([]); const page = ref(1); const lastPage = ref(1); const total = ref(0);
 const pageSize = useCollectionPageSize('location-plants');
 const id = useId();
@@ -63,15 +61,15 @@ watch(() => plantRoute.route.query.plant, value => { if (!plantAction.value) pla
 onMounted(() => { void load(page.value); });
 const selectionHeader = ref<HTMLElement | null>(null);
 </script>
-<template><section class="location-plants" :aria-label="t('locations.currentPlants')"><header><h4><AppIcon name="leaf" />{{ t('locations.currentPlants') }}</h4><div ref="selectionHeader" class="page-actions"><ListActionButton icon="refresh" :label="t('actions.refresh')" :disabled="loading" @click="load()" /></div></header>
+<template><section class="location-plants" :aria-label="t('locations.currentPlants')"><header><h4><AppIcon name="leaf" />{{ t('locations.currentPlants') }}</h4><div ref="selectionHeader" class="page-actions" /></header>
   <div class="location-plants-controls"><div class="field"><label :for="`${id}-status`">{{ t('plants.status') }}</label><select :id="`${id}-status`" v-model="status" v-app-select="{ filter: t('selectControl.filter'), empty: t('selectControl.empty') }"><option value="all">{{ t('plants.all') }}</option><option value="active">{{ t('plants.active') }}</option><option value="planned">{{ t('plants.phases.planned') }}</option></select></div><ResetFilters :disabled="status === 'all'" @reset="status = 'all'" /></div>
-  <Message v-if="error" type="error" closable role="alert">{{ t('auth.errors.requestFailed') }}</Message>
+  <Message v-if="error" type="error" closable role="alert">{{ t('auth.errors.requestFailed') }} <ListActionButton icon="refresh" :label="t('actions.retry')" :disabled="loading" @click="load()" /></Message>
   <p v-else-if="loading" role="status">{{ t('plants.loading') }}</p>
   <p v-else-if="!rows.length">{{ t(status === 'all' ? 'locations.noPlants' : 'locations.noMatchingPlants') }}</p>
   <PlantBatchActions :selection-target="selectionHeader" v-model="batchSelection" :plants="rows" :disabled="loading" @changed="load()" @access-lost="emit('accessLost', $event)" />
   <PlantTable v-if="!error && !loading && rows.length" :rows="rows" :selectable="rows.some(row => row.canManage || row.canDelete)" :selected-ids="batchSelection" @select="selectPlant" :loading="loading" @open="openPlant($event)" @edit="openPlant($event, 'edit')" @maintenance="openPlant($event, 'maintenance')" @water="waterTarget = $event" @lifecycle="lifecycleTarget = $event" @changed="load()" @access-lost="emit('accessLost', $event)" />
   <CollectionPagination v-if="!error && !loading" v-model:page-size="pageSize" :page="page" :last-page="lastPage" :total="total" @page="collectionQuery.go($event)" />
-  <PlantRegistry v-if="plantId" :key="plantId" detail-only :can-manage="false" :initial-plant-id="plantId" :initial-action="plantAction" @close="closePlant()" @changed="load()" @access-lost="emit('accessLost', $event)" />
+  <PlantRegistry v-if="plantId" :siblings="rows" detail-only :can-manage="false" :initial-plant-id="plantId" :initial-action="plantAction" @close="closePlant()" @changed="load()" @access-lost="emit('accessLost', $event)" />
   <PlantWateringDialog v-if="waterTarget" :plant-id="waterTarget.id" :name="waterTarget.name" @close="waterTarget = null; load()" @changed="load()" @access-lost="emit('accessLost', $event)" />
   <PlantLifecycleDialog v-if="lifecycleTarget?.nextAction" :plant-id="lifecycleTarget.id" :name="lifecycleTarget.name" :action="lifecycleTarget.nextAction" @close="lifecycleTarget = null; load()" @changed="load()" @access-lost="emit('accessLost', $event)" /></section></template>
 <style scoped>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VisualJournal from '../../components/VisualJournal.vue';
 import { journalTabs as journalPaths } from '../../tab-paths';
 import AppTabs from '../../components/AppTabs.vue';
 import RecordQrButton from '../../components/RecordQrButton.vue';
@@ -19,6 +20,7 @@ import { useFieldErrors } from '../../lib/field-errors';
 import { useCollectionPageSize } from '../../lib/collection-page-size';
 import CollectionPagination from '../../components/CollectionPagination.vue';
 import { useRememberDisclosure } from '../../lib/disclosure-preferences';
+import FilterPanel from '../../components/FilterPanel.vue';
 import ResetFilters from '../../components/ResetFilters.vue';
 import { useCollectionSort, sortOptions } from '../../lib/collection-sorting';
 import SortSelect from '../../components/SortSelect.vue';
@@ -28,7 +30,7 @@ import AppIcon from '../../components/AppIcon.vue';
 import { locationLabel } from '../../lib/location';
 import DetailDialog from '../../components/DetailDialog.vue';
 import ListActionButton from '../../components/ListActionButton.vue';
-import { formatDateTime } from '../../lib/date-time';
+import { formatDateTime, instanceDate, instanceDateInput } from '../../lib/date-time';
 import FormDialog from '../../components/FormDialog.vue';
 import { computed, watch, useId, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -106,10 +108,10 @@ function showError(cause: unknown, editor = true) {
  if (cause.status === 422) error.value = 'auth.errors.validationFailed';
 }
 function localTime(iso = new Date().toISOString()): string {
-  const date = new Date(iso); return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+  return instanceDateInput(new Date(iso)).slice(0, 19);
 }
 function isoTime(value: string): string {
-  const date = new Date(value);
+  const date = instanceDate(value);
   if (!value || Number.isNaN(date.getTime())) throw new ApiError(422, 'events.validation.timeInvalid');
   return date.toISOString();
 }
@@ -160,7 +162,7 @@ async function save() {
   const changedSubject = subject.value?.id !== editing.value?.subject?.id || subject.value?.type !== editing.value?.subject?.type;
   if (form.category === 'custom' && typeContexts.value && (!editing.value || changedType || changedSubject) && !typeContexts.value.includes(subject.value?.type ?? 'none')) validation.set('subject', 'eventTypes.validation.scope');
   if (!severities.includes(form.severity)) validation.set('severity');
-  if (!form.time || Number.isNaN(new Date(form.time).getTime())) validation.set('occurred_at');
+  if (!form.time || Number.isNaN(instanceDate(form.time).getTime())) validation.set('occurred_at');
   if (form.group !== 'none' && !subject.value) validation.set('subject');
   if (Object.keys(fields.value).length) { error.value = 'auth.errors.validationFailed'; void validation.focus(); return; }
   try {
@@ -203,24 +205,33 @@ const applyFilters = collectionQuery.apply;
 const revisionQuery = useCollectionQuery({ paths: Object.values(journalPaths), prefix: 'eventHistory.', fields: {}, page: historyPage, load: target => detail.value && loadRevisions(detail.value, target) });
 
 
+const filterChips = computed(() => {
+ const chips = [];
+ if (filters.category) chips.push({ label: categories.includes(filters.category as EventCategory) ? t(`events.categories.${filters.category}`) : t('events.category'), clear: () => { filters.category = ''; } });
+ if (filters.severity) chips.push({ label: t(`events.severities.${filters.severity}`), clear: () => { filters.severity = ''; } });
+ if (filters.group !== 'none') chips.push({ label: filterSubject.value ? context(filterSubject.value) : t(`events.contextKinds.${filters.group}`), clear: () => { filters.group = 'none'; subjectQuery.clear(); } });
+ return chips;
+});
 </script>
 
 <template><DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
-  <Card class="events-card"><template #header><div class="card-heading-block"><div class="page-heading"><div class="events-heading"><PageTitle icon="journal">{{ t('events.title') }}</PageTitle><Button v-if="!embedded" :aria-label="t('events.back')" type="default" :disabled="busy" @click="leave" :title="t('events.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button></div><div class="page-actions"><Button v-if="activeTab === 'events'" attr-type="button" :aria-label="t('events.add')" :disabled="busy" @click="open()" data-action-icon="plus" :title="t('events.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button><ListActionButton icon="refresh" :label="t(activeTab === 'events' ? 'collection.refresh' : 'notifications.refreshHistory')" :loading="activeTab === 'events' ? loading : deliveryHistory?.loading" :disabled="busy || (activeTab === 'notifications' && !deliveryHistory)" @click="activeTab === 'events' ? load(page) : deliveryHistory?.reload()" /></div></div><div class="card-subtitle">{{ t(activeTab === 'events' ? 'events.description' : 'notifications.historyTitle') }}</div></div></template>
+  <Card class="events-card"><template #header><div class="card-heading-block"><div class="page-heading"><div class="events-heading"><PageTitle icon="journal">{{ t('events.title') }}</PageTitle><Button v-if="!embedded" :aria-label="t('events.back')" type="default" :disabled="busy" @click="leave" :title="t('events.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button></div><div class="page-actions"><VisualJournal v-if="activeTab === 'events'" /><Button v-if="activeTab === 'events'" attr-type="button" :aria-label="t('events.add')" :disabled="busy" @click="open()" data-action-icon="plus" :title="t('events.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button><ListActionButton icon="refresh" :label="t(activeTab === 'events' ? 'collection.refresh' : 'notifications.refreshHistory')" :loading="activeTab === 'events' ? loading : deliveryHistory?.loading" :disabled="busy || (activeTab === 'notifications' && !deliveryHistory)" @click="activeTab === 'events' ? load(page) : deliveryHistory?.reload()" /></div></div><div class="card-subtitle">{{ t(activeTab === 'events' ? 'events.description' : 'notifications.historyTitle') }}</div></div></template>
 
-    <template #default><AppTabs :value="journalTabs.value.value" @update:value="journalTabs.change" class="journal-tabs" animated><NTab name="events" :id="`${dialogId}-events-tab`"><AppIcon name="journal" />{{ t('events.entries') }}</NTab><NTab name="notifications" :id="`${dialogId}-notifications-tab`"><AppIcon name="notification" />{{ t('notifications.historyTitle') }}</NTab></AppTabs>
+    <template #default><AppTabs sections :value="journalTabs.value.value" @update:value="journalTabs.change" class="journal-tabs" animated><NTab name="events" :id="`${dialogId}-events-tab`"><AppIcon name="journal" />{{ t('events.entries') }}</NTab><NTab name="notifications" :id="`${dialogId}-notifications-tab`"><AppIcon name="notification" />{{ t('notifications.historyTitle') }}</NTab></AppTabs>
       <div v-if="historyVisited" v-show="activeTab === 'notifications'" :id="`${dialogId}-notifications-panel`" role="tabpanel" :aria-labelledby="`${dialogId}-notifications-tab`"><NotificationDeliveryHistory ref="deliveryHistory" @access-lost="emit('accessLost', $event)" /></div>
       <div v-show="activeTab === 'events'" :id="`${dialogId}-events-panel`" role="tabpanel" :aria-labelledby="`${dialogId}-events-tab`"><Message v-if="error && !(formOpen)" type="error" closable role="alert">{{ t(error) }}</Message>
       <Message v-if="success" type="success" closable role="status">{{ t(success) }}</Message>
 
    <form class="events-filters search-filters" @submit.prevent="applyFilters"><div class="filter-primary"><div class="filter-field"><label for="events-search">{{ t('events.search') }}</label><InputText placeholder="" v-model:value="filters.search" maxlength="160" :disabled="busy" :input-props="{ 'id': 'events-search' }"></InputText></div>
      <SortSelect v-model="sort" :options="sortOptions.events" :disabled="busy" /></div>
-    <div class="filter-secondary"><div class="filter-field"><label for="events-category-filter">{{ t('events.category') }}</label><EventTypeSelect hide-label id="events-category-filter" v-model="filters.category" :label="t('events.category')" :empty-label="t('events.allCategories')" include-archived :disabled="busy" @access-lost="showError" /></div>
-     <div class="filter-field"><label for="events-severity-filter">{{ t('events.severity') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="events-severity-filter" v-model="filters.severity" :disabled="busy"><option value="">{{ t('events.allSeverities') }}</option><option v-for="value in severities" :key="value" :value="value">{{ t(`events.severities.${value}`) }}</option></select></div>
+    <div class="filter-primary event-dates">
      <div class="filter-field"><label for="events-from">{{ t('events.dateFrom') }}</label><InputText placeholder="" v-model:value="filters.from" step="1" :disabled="busy" :input-props="{ 'id': 'events-from', type: 'datetime-local' }"></InputText></div>
      <div class="filter-field"><label for="events-to">{{ t('events.dateTo') }}</label><InputText placeholder="" v-model:value="filters.to" step="1" :disabled="busy" :status="!!fields.date_to ? 'error' : undefined" :input-props="{ 'id': 'events-to', type: 'datetime-local' }"></InputText></div>
+    </div>
+    <FilterPanel scope="events" :chips="filterChips" :disabled="busy"><div class="filter-field"><label for="events-category-filter">{{ t('events.category') }}</label><EventTypeSelect hide-label id="events-category-filter" v-model="filters.category" :label="t('events.category')" :empty-label="t('events.allCategories')" include-archived :disabled="busy" @access-lost="showError" /></div>
+     <div class="filter-field"><label for="events-severity-filter">{{ t('events.severity') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="events-severity-filter" v-model="filters.severity" :disabled="busy"><option value="">{{ t('events.allSeverities') }}</option><option v-for="value in severities" :key="value" :value="value">{{ t(`events.severities.${value}`) }}</option></select></div>
      <div class="filter-field"><label for="events-context-filter">{{ t('events.filterContext') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="events-context-filter" v-model="filters.group" :disabled="busy" @change="subjectQuery.clear()"><option value="none">{{ t('events.allContexts') }}</option><option value="location">{{ t('events.contextKinds.location') }}</option><option value="asset">{{ t('events.contextKinds.asset') }}</option><option value="sensor">{{ t('events.contextKinds.sensor') }}</option></select></div>
-     <SubjectSelect v-if="filters.group !== 'none'" :model-value="filterSubject" @update:model-value="filterSubject = $event as EventSubject | null" id="events-subject-filter" :label="t('events.chooseFilter')" :placeholder="t('events.allContexts')" :kind="filters.group" :disabled="busy" @access-lost="showError" /></div>
+     <SubjectSelect v-if="filters.group !== 'none'" :model-value="filterSubject" @update:model-value="filterSubject = $event as EventSubject | null" id="events-subject-filter" :label="t('events.chooseFilter')" :placeholder="t('events.allContexts')" :kind="filters.group" :disabled="busy" @access-lost="showError" /></FilterPanel>
     <ResetFilters :disabled="busy" @reset="Object.assign(filters, { search: '', category: '', severity: '', from: '', to: '', group: 'none' }); subjectQuery.clear(); sort = 'occurred_desc'" /></form>
       <p v-if="filterSubject" class="events-selected-context">{{ context(filterSubject) }}</p>
       <FormDialog icon="journal" v-if="formOpen" :visible="true" :title="t(editing ? 'events.editTitle' : 'events.createTitle')" :close-label="t('events.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && closeForm()"><template #feedback><div v-if="fields.version" id="event-version" tabindex="-1" v-bind="validation.attrs('version')"><small id="event-version-error" role="alert" class="field-error">{{ t(fields.version) }}</small></div><Button v-if="conflict && editing" :aria-label="t('events.reloadCurrent')" type="default" :loading="saving" @click="reloadEdit"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button></template>
@@ -243,8 +254,8 @@ const revisionQuery = useCollectionQuery({ paths: Object.values(journalPaths), p
           <ol class="event-revisions"><li v-for="revision in revisions" :key="revision.id"><details v-remember-disclosure="`${detail.id}:${revision.id}`"><DisclosureSummary :level="3" icon="journal">{{ t('events.version', { count: revision.version }) }} · {{ date(revision.recordedAt) }} · {{ revision.editor.name ?? t('events.authorUnavailable') }}</DisclosureSummary><h4>{{ revision.snapshot.title }}</h4><p><AppIcon :name="typeIcon(revision.snapshot)" />{{ typeName(revision.snapshot) }} · {{ t(`events.severities.${revision.snapshot.severity}`) }}</p><p><time :datetime="revision.snapshot.occurredAt">{{ date(revision.snapshot.occurredAt) }}</time></p><p>{{ context(revision.snapshot.subject) }}</p><p class="event-body">{{ revision.snapshot.body }}</p></details></li></ol>
           <nav v-if="historyLast > 1" class="events-pagination" :aria-label="t('events.historyPagination')"><Button :disabled="detailLoading || historyPage <= 1" @click="revisionQuery.go(historyPage - 1)" type="primary"><template #icon><AppIcon name="arrowLeft" /></template><span>{{ t('events.previous') }}</span></Button><span>{{ t('events.page', { current: historyPage, total: historyLast }) }}</span><Button :disabled="detailLoading || historyPage >= historyLast" @click="revisionQuery.go(historyPage + 1)" type="primary"><template #icon><AppIcon name="arrow" /></template><span>{{ t('events.next') }}</span></Button></nav></template></section></DetailDialog>
 
-      <p v-if="loading" role="status">{{ t('events.loading') }}</p><p v-else-if="!entries.length">{{ t('events.empty') }}</p>
-      <ul v-else class="event-list" :aria-busy="loading"><li v-for="entry in entries" :key="entry.id" class="event-node"><div class="event-labels"><span><AppIcon :name="typeIcon(entry)" />{{ typeName(entry) }}</span><span class="event-severity" :data-severity="entry.severity">{{ t(`events.severities.${entry.severity}`) }}</span></div><h3><button class="event-title" type="button" :aria-label="t('events.viewNamed', { title: entry.title })" :disabled="busy" @click="showDetails(entry)">{{ entry.title }}</button></h3>
+      <p v-if="loading" role="status">{{ t('events.loading') }}</p><div v-else-if="!error && !entries.length" class="resource-empty" role="status"><AppIcon name="journal" /><span>{{ t('events.empty') }}</span></div>
+      <ul v-else-if="entries.length" class="event-list" :aria-busy="loading"><li v-for="entry in entries" :key="entry.id" class="event-node"><div class="event-labels"><span><AppIcon :name="typeIcon(entry)" />{{ typeName(entry) }}</span><span class="event-severity" :data-severity="entry.severity">{{ t(`events.severities.${entry.severity}`) }}</span></div><h3><button class="event-title" type="button" :aria-label="t('events.viewNamed', { title: entry.title })" :disabled="busy" @click="showDetails(entry)">{{ entry.title }}</button></h3>
         <p class="event-meta"><time :datetime="entry.occurredAt">{{ date(entry.occurredAt) }}</time> · {{ entry.author.name ?? t('events.authorUnavailable') }}</p>
         <p class="event-context-label">{{ context(entry.subject) }}</p><p class="event-body event-preview">{{ entry.body }}</p>
         <div class="event-actions card-management-actions"><ListActionButton icon="edit" v-if="entry.canEdit" :label="t('events.correctNamed', { title: entry.title })"  severity="secondary" :disabled="busy" @click="open(entry)" /></div></li></ul>

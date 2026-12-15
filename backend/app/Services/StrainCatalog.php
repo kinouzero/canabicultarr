@@ -38,6 +38,18 @@ class StrainCatalog
         return $current;
     }
 
+    public static function traitFilters(array $criteria): array
+    {
+        $filters = Arr::only($criteria, ['is_triploid', 'is_f1', 'seed_type']);
+        foreach (['is_triploid', 'is_f1'] as $flag) {
+            if (isset($filters[$flag])) {
+                $filters[$flag] = (bool) $filters[$flag];
+            }
+        }
+
+        return $filters;
+    }
+
     public function search(array $criteria)
     {
         $query = Strain::query()->withSeedStock();
@@ -45,6 +57,7 @@ class StrainCatalog
         if ($status !== 'all') {
             $query->where('is_archived', $status === 'archived');
         }
+        $query->where(self::traitFilters($criteria));
         if (filled($criteria['search'] ?? null)) {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Str::lower(trim($criteria['search']))).'%';
             $query->whereRaw("name_key LIKE ? ESCAPE '!'", [$pattern]);
@@ -93,7 +106,7 @@ class StrainCatalog
             $settings->automatic_relocation = $automatic;
             $settings->stages = $stages;
             $settings->durations = $durations;
-            foreach (['watering_alert_days', 'watering_moisture_threshold'] as $key) {
+            foreach (['watering_alert_days', 'watering_moisture_threshold', 'watering_default_mode'] as $key) {
                 if (array_key_exists($key, $data)) {
                     $settings->$key = $data[$key];
                 }
@@ -103,13 +116,14 @@ class StrainCatalog
                 $settings->durations = $durations;
                 $settings->version++;
                 $settings->save();
+                SettingsHistory::record('lifecycle', $actor, $settings->version);
             }
 
             return [$settings, $changed];
         });
         Log::notice('lifecycle_settings.updated', ['actor_uuid' => $actor->uuid, 'changed' => $changed]);
 
-        request()->attributes->remove('lifecycle.stages');
+        request()->attributes->remove('lifecycle.settings');
 
         return $settings;
     }
@@ -129,6 +143,35 @@ class StrainCatalog
             $record->delete();
         });
         Log::notice('strain.deleted', ['actor_uuid' => $actor->uuid, 'strain_uuid' => $target->id]);
+    }
+
+    public function updateTraits(User $actor, array $strains, array $changes): void
+    {
+        $changed = DB::transaction(function () use ($actor, $strains, $changes) {
+            $gate = Gate::forUser($this->lockActor($actor));
+            $versions = array_change_key_case(array_column($strains, 'version', 'id'));
+            $records = Strain::whereKey(array_keys($versions))->orderBy('id')->lockForUpdate()->get();
+            if ($records->count() !== count($strains)) {
+                throw new CatalogException('catalog.errors.conflict');
+            }
+
+            $changed = [];
+            foreach ($records as $record) {
+                $gate->authorize('update', $record);
+                if ($record->version !== (int) $versions[$record->id]) {
+                    throw new CatalogException('catalog.errors.conflict');
+                }
+                if ($record->fill($changes)->isDirty()) {
+                    $changed[] = $record->id;
+                }
+            }
+            if ($changed !== []) {
+                Strain::whereKey($changed)->increment('version', 1, $changes);
+            }
+
+            return $changed;
+        });
+        Log::notice('strain.traits_updated', ['actor_uuid' => $actor->uuid, 'strain_uuids' => $changed, 'fields' => array_keys($changes)]);
     }
 
     public function save(User $actor, array $data, ?Strain $target = null): Strain

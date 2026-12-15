@@ -43,7 +43,7 @@ class LocationOptionController extends Controller
         if (($criteria['status'] ?? 'all') === 'planned') {
             $query->where('phase', 'planned');
         } elseif (($criteria['status'] ?? 'all') === 'active') {
-            $query->where('phase', '!=', 'planned');
+            $query->whereNotIn('phase', Plant::INACTIVE_PHASES);
         }
         $query->where(function ($plants) use ($kind, $id) {
             $plants->where($kind.'_id', $id);

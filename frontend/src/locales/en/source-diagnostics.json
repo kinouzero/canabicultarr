@@ -6,6 +6,9 @@
   "refresh": "Refresh diagnostics",
   "loading": "Loading source diagnostics…",
   "summary": "All registered sources",
+  "details": "Collection details",
+  "overview": "Breakdown by integration and status",
+  "noIssues": "No sources need attention for these filters.",
   "total": "Total sources",
   "homeAssistant": "Home Assistant",
   "http": "HTTP",
@@ -14,7 +17,7 @@
   "summaryHelp": "Counts cover all your accessible locations, regardless of filters. Readings include enabled sources and sensors, hardware still in service and valid HTTP/MQTT settings.",
   "freshnessHelp": "A reading is recent for at least 120 seconds, or twice the sensor’s expected interval if longer. Without an interval, freshness is unknown. This does not confirm that the device or provider is online.",
   "asOf": "Freshness evaluated at {date}",
-  "search": "Sensor or device name",
+  "search": "Sensor or device",
   "kind": "Source type",
   "state": "Configuration",
   "freshness": "Reading age",
@@ -52,6 +55,7 @@
     "source_unavailable": "Broker configuration unavailable"
   },
   "freshnesses": {
+    "silent": "Active channels without recent readings",
     "fresh": "Recent reading",
     "stale": "Old reading",
     "missing": "No reading",

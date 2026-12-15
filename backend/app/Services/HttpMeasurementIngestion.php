@@ -56,6 +56,7 @@ class HttpMeasurementIngestion
                 if (! $existing) {
                     Measurement::create(['sensor_id' => $sensor->id, 'home_assistant_link_id' => null, 'http_measurement_source_id' => $source->id, 'quality' => $quality, 'value' => $value, 'unit' => $data['unit'], 'observed_at' => $observed, 'received_at' => now(), ...app(MeasurementProvenance::class)->attributes($asset, $sensor, $observed, $source, 'http')]);
                 }
+                SourceInterruptions::observe('http', $source->id, $sensor, null);
                 $source->last_received_at = now();
                 $source->save();
 

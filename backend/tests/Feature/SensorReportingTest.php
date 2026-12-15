@@ -80,6 +80,19 @@ class SensorReportingTest extends TestCase
         $this->actingAs($member)->getJson($this->url($sensor))->assertUnauthorized();
     }
 
+    public function test_current_thresholds_use_the_tightest_enabled_bounds_of_this_sensor(): void
+    {
+        [$admin, $sensor] = $this->graph();
+        $rule = ['sensor_id' => $sensor->id, 'kind' => 'threshold', 'severity' => 'warning', 'activated_at' => now()];
+        AlertRule::create([...$rule, 'name' => 'Disabled', 'is_enabled' => false, 'minimum' => '15', 'maximum' => '16']);
+        $this->actingAs($admin)->getJson($this->url($sensor))->assertOk()->assertJsonPath('data.thresholds', ['minimum' => null, 'maximum' => null]);
+        AlertRule::create([...$rule, 'name' => 'Minimum', 'minimum' => '10.5']);
+        AlertRule::create([...$rule, 'name' => 'Range', 'minimum' => '9', 'maximum' => '23.5']);
+        $limits = $this->getJson($this->url($sensor))->assertOk()->json('data.thresholds');
+        $this->assertSame(10.5, (float) $limits['minimum']);
+        $this->assertSame(23.5, (float) $limits['maximum']);
+    }
+
     public function test_exact_statistics_and_utc_buckets_include_empty_intervals(): void
     {
         [$admin,$sensor,$link] = $this->graph();

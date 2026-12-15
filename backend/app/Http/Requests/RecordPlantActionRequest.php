@@ -26,9 +26,10 @@ class RecordPlantActionRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['container' => ['sometimes', 'nullable', 'array:inventory_item_id,balance_id,previous'],
-            'container.inventory_item_id' => ['required_with:container', 'uuid'],
-            'container.balance_id' => ['required_with:container', 'uuid'],
+        return ['container' => ['sometimes', 'nullable', 'array:inventory_item_id,balance_id,previous,remove'],
+            'container.remove' => ['sometimes', 'boolean'],
+            'container.inventory_item_id' => [Rule::prohibitedIf($this->boolean('container.remove')), Rule::requiredIf(fn () => $this->filled('container') && ! $this->boolean('container.remove')), 'uuid'],
+            'container.balance_id' => [Rule::prohibitedIf($this->boolean('container.remove')), Rule::requiredIf(fn () => $this->filled('container') && ! $this->boolean('container.remove')), 'uuid'],
             'container.previous' => [Rule::excludeIf(fn () => $this->input('container') === null), 'present_with:container', 'nullable', Rule::in(['recover', 'discard'])],
             'substrates' => ['sometimes', 'array', 'max:20'],
             'substrates.*' => ['required', 'array:inventory_item_id,balance_id,quantity,unit'],

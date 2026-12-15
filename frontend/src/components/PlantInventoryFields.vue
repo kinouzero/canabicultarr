@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { instanceDate } from '../lib/date-time.ts';
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { NButton as Button } from 'naive-ui';
-import Message from './AppMessage.vue';
+import { NButton as Button, NAlert as Message } from 'naive-ui';
+import AppSwitch from './AppSwitch.vue';
 import AppIcon from './AppIcon.vue';
 import ListActionButton from './ListActionButton.vue';
 import ReferenceSelect from './ReferenceSelect.vue';
@@ -32,11 +33,13 @@ onUnmounted(() => { active = false; sequence++; });
 async function load() {
  const current = ++sequence; loading.value = true; loadError.value = false;
  try {
-  const result = await plantsApi.consumables(props.plant.id, props.action, props.at && !Number.isNaN(new Date(props.at).getTime()) ? new Date(props.at).toISOString() : undefined);
+  const at = props.at ? instanceDate(props.at) : null;
+  const result = await plantsApi.consumables(props.plant.id, props.action, at && Number.isFinite(+at) ? at.toISOString() : undefined);
   if (!active || current !== sequence) return;
   canConsume.value = result.canConsume; schedule.value = result.schedule ?? null; outdated.value = false;
   if (!model.value.waterLiters) model.value.waterLiters = result.waterLiters ?? '';
   model.value.rows = result.products.map(product => ({ product, quantity: product.quantity, balanceId: product.balances.length === 1 ? product.balances[0].id : '' }));
+  model.value.removeContainer = false;
   model.value.currentContainer = result.currentContainer;
   model.value.container = result.container ? { product: result.container, balanceId: result.container.balances.length === 1 ? result.container.balances[0].id : '', previous: '' } : undefined;
   baseline = JSON.stringify(model.value);
@@ -82,7 +85,7 @@ function validate() {
   else if (Number(used) > Number(balance.quantity)) error.value = 'plants.stock.insufficientStock';
   if (error.value) break;
  }
- const container = model.value.container;
+ const container = model.value.removeContainer ? undefined : model.value.container;
  if (container) {
   const balance = container.product.balances.find(row => row.id === container.balanceId);
   if (!canConsume.value) error.value = 'plants.stock.permission';
@@ -94,7 +97,7 @@ function validate() {
  if (error.value) { void nextTick(() => document.getElementById(`${id}-section`)?.focus()); return false; }
  return true;
 }
-defineExpose({ validate });
+defineExpose({ validate, loading });
 </script>
 <template>
  <DiscardChangesDialog v-if="suggestionGuard.pending.value" @decision="suggestionGuard.finish" />
@@ -155,8 +158,9 @@ defineExpose({ validate });
      <h4><AppIcon name="pot" />{{ t('plants.containers.title') }}</h4>
      <p v-if="model.currentContainer" class="record-note">{{ t('plants.containers.current', { name: model.currentContainer.name, capacity: Number(model.currentContainer.capacityLiters) }) }}</p>
     </div>
-    <ReferenceSelect :label="t('plants.containers.choose')" :fetch-page="fetchPots" :disabled="disabled || loading || !canConsume" @select="choosePot" />
-    <div v-if="model.container" class="stock-item" data-testid="repot-container">
+    <AppSwitch v-if="model.currentContainer" :id="`${id}-return-pot`" :model-value="!!model.removeContainer" @update:model-value="model.removeContainer = $event" :disabled="disabled || loading || !canConsume">{{ t('plants.containers.returnOnly') }}</AppSwitch>
+    <ReferenceSelect v-if="!model.removeContainer" :label="t('plants.containers.choose')" :fetch-page="fetchPots" :disabled="disabled || loading || !canConsume" @select="choosePot" />
+    <div v-if="model.container && !model.removeContainer" class="stock-item" data-testid="repot-container">
      <header>
       <strong>{{ model.container.product.name }} · {{ Number(model.container.product.capacityLiters) }} L</strong>
       <ListActionButton type="button" icon="trash" severity="danger" :label="t('plants.containers.remove')" :disabled="disabled" @click="model.container = undefined" />

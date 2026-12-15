@@ -31,10 +31,11 @@ export const catalogTabs = {
  eventTypes: `${catalogs}/event-types`,
 } as const;
 
-export const hardwareTabs = { devices: '/hardware', channels: '/hardware/channels' } as const;
+export const cultureTabs = { overview: '/culture', planning: '/culture/planning' } as const;
+export const hardwareTabs = { devices: '/hardware', channels: '/hardware/channels', schedules: '/hardware/schedules' } as const;
 export const journalTabs = { events: '/journal', notifications: '/journal/notifications' } as const;
 export const alertTabs = { episodes: '/alerts', rules: '/alerts/rules' } as const;
-export const inventoryTabs = { items: '/inventory', storage: '/inventory/storage-locations' } as const;
+export const inventoryTabs = { items: '/inventory', storage: '/inventory/storage-locations', analysis: '/inventory/analysis' } as const;
 
 export function tabAtPath<T extends string>(tabs: Record<T, string>, path: string): T | undefined {
  return (Object.keys(tabs) as T[]).find(tab => tabs[tab] === path);

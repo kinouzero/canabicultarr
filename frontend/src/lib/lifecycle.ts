@@ -6,7 +6,20 @@ export interface LifecycleStage { target_location?: Pick<LocationContext, 'type'
 export const lifecycleStages = shallowRef<LifecycleStage[]>([]);
 export const phaseKeys = computed(() => lifecycleStages.value.map(stage => stage.id));
 export function phaseDefinition(id: string) { return lifecycleStages.value.find(stage => stage.id === id); }
+// Cuttings have their own entry point, even when the cycle is reordered.
+export function nextRegularStage(stages: LifecycleStage[], index: number) {
+ return stages.slice(index + 1).find(stage => stage.id !== 'cutting');
+}
+export function availablePlantActions(plant: { phase: string; isMother?: boolean; availableActions?: LifecycleAction[] } | null): LifecycleAction[] {
+ if (!plant) return [];
+ // An empty server list is authoritative, even if the global stage has actions.
+ return plant.availableActions ?? (plant.isMother ? [] : phaseDefinition(plant.phase)?.actions ?? []);
+}
 export function actionDefinition(id: string | null | undefined) { return lifecycleStages.value.flatMap(stage => stage.actions).find(action => action.id === id); }
+export function durationLabel(days: number | null | undefined, t: (key: string, count?: number) => string) {
+ if (days == null) return t('plants.indefinite');
+ return days > 0 && days % 7 === 0 ? t('plants.durationWeeks', days / 7) : t('plants.durationDays', days);
+}
 export function phaseLabel(id: string, t: (key: string) => string, snapshot?: { name: string | null } | null) {
  const name = snapshot ? snapshot.name : phaseDefinition(id)?.name;
  if (name) return name;

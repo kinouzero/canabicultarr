@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Strain;
 use App\Rules\StockQuantity;
 use App\Services\InventoryLocations;
 use Illuminate\Http\Request;
@@ -9,6 +10,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class StrainResource extends JsonResource
 {
+    public static function summary(Strain $strain): array
+    {
+        return [
+            'id' => $strain->id, 'name' => $strain->name,
+            'classification' => $strain->classification, 'genetics' => $strain->genetics,
+            'isTriploid' => $strain->is_triploid, 'isF1' => $strain->is_f1, 'seedType' => $strain->seed_type,
+        ];
+    }
+
     public function toArray(Request $request): array
     {
         $this->resource->loadMissing(['seedInventoryItem' => fn ($items) => $items->withSum('balances', 'quantity_units')]);
@@ -19,8 +29,8 @@ class StrainResource extends JsonResource
         return [
             'seedStock' => $stock ? ['id' => $stock->id, 'name' => $stock->name, 'quantity' => StockQuantity::format($quantity), 'isArchived' => $stock->is_archived, 'scoped' => $restricted] : null,
             'theoreticalYield' => $this->theoretical_yield,
-            'id' => $this->id, 'name' => $this->name, 'sourceUrl' => $this->source_url,
-            'classification' => $this->classification, 'genetics' => $this->genetics,
+            ...self::summary($this->resource),
+            'sourceUrl' => $this->source_url,
             'lineage' => $this->lineage, 'thc' => $this->thc, 'cbd' => $this->cbd,
             'aroma' => $this->aroma, 'reportedEffects' => $this->reported_effects, 'notes' => $this->notes,
             'durationOverrides' => (object) ($this->duration_overrides ?? []),

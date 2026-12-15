@@ -15,7 +15,7 @@ class MeasurementRetentionRequest extends FormRequest
     public function rules(): array
     {
         return match ($this->route()->getActionMethod()) {
-            'preview' => ['days' => ['required', 'integer', 'min:1', 'max:36500'], 'mode' => ['required', Rule::in(['manual', 'policy'])], 'version' => ['required', 'integer', 'min:1']],
+            'preview' => ['invalid_only' => ['sometimes', 'boolean', 'prohibited_unless:mode,manual'], 'days' => ['required', 'integer', $this->boolean('invalid_only') ? 'min:0' : 'min:1', 'max:36500'], 'mode' => ['required', Rule::in(['manual', 'policy'])], 'version' => ['required', 'integer', 'min:1']],
             'confirm' => ['token' => ['required', 'string', 'size:64', 'alpha_num:ascii'], 'confirmed' => ['required', 'accepted']],
             'disable' => ['version' => ['required', 'integer', 'min:1']],
             default => [],

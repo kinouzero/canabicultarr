@@ -1,4 +1,13 @@
 {
+  "labels": "Labels",
+  "sheetTitle": "QR label sheet",
+  "sheetFormat": "Sheet format",
+  "sheetSize": "{paper} · {count} labels ({columns} × {rows})",
+  "sheetCount": "{count} label to print | {count} labels to print",
+  "sheetHelp": "Check the paper size and print at 100% without headers or footers. All pages will print.",
+  "previousSheet": "Previous sheet",
+  "nextSheet": "Next sheet",
+  "sheetError": "Unable to prepare every label. Check your selection and try again.",
   "open": "QR code",
   "title": "QR label",
   "close": "Close QR label",

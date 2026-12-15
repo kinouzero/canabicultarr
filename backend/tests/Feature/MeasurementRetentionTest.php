@@ -64,6 +64,20 @@ class MeasurementRetentionTest extends TestCase
         DB::table('measurements')->insert(['id' => $id ?? (string) Str::uuid(), 'sensor_id' => $this->sensor->id, 'observed_at' => $observed->utc()->format('Y-m-d H:i:s.u'), 'received_at' => $received->utc()->format('Y-m-d H:i:s.u'), 'value' => '20', 'unit' => '°C']);
     }
 
+    public function test_invalid_only_preview_is_enforced_by_the_worker(): void
+    {
+        $this->reading(now()->subYears(2), now()->subYears(2));
+        $this->reading(now()->subMinute(), now()->subMinute(), $id = (string) Str::uuid());
+        DB::table('measurements')->where('id', $id)->update(['quality' => 'invalid']);
+        $input = ['days' => 0, 'version' => 1, 'invalid_only' => true];
+        $this->actingAs($this->admin)->postJson(self::ROOT.'/preview', $input + ['mode' => 'policy'])->assertUnprocessable();
+        $token = $this->postJson(self::ROOT.'/preview', $input + ['mode' => 'manual'])->assertOk()->assertJsonPath('data.count', 1)->json('data.token');
+        $run = $this->postJson(self::ROOT.'/confirm', ['token' => $token, 'confirmed' => true])->assertAccepted()->assertJsonPath('data.invalidOnly', true)->json('data.id');
+        app(MeasurementRetention::class)->batch($run);
+        $this->assertDatabaseMissing('measurements', ['id' => $id]);
+        $this->assertDatabaseCount('measurements', 1);
+    }
+
     private function confirm(string $mode = 'manual'): MeasurementPurgeRun
     {
         $token = $this->actingAs($this->admin)->postJson(self::ROOT.'/preview', ['days' => 30, 'mode' => $mode, 'version' => MeasurementRetentionPolicy::findOrFail(1)->version])->assertOk()->json('data.token');

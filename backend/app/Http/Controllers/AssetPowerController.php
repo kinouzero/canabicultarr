@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Enums\DelegatedPermission;
 use App\Models\Asset;
+use App\Services\AssetCommandHistory;
 use App\Services\AssetPowerControl;
+use App\Services\CollectionPagination;
 use App\Services\DeviceControlClient;
 use App\Services\LocationAccess;
 use Illuminate\Http\Request;
@@ -26,6 +28,13 @@ class AssetPowerController extends Controller
         }
 
         return ['data' => $client->targets($data['provider'], asset: $asset)];
+    }
+
+    public function history(Request $request, Asset $asset, AssetCommandHistory $history)
+    {
+        $filters = $request->validate(['page' => ['sometimes', 'integer', 'between:1,1000000'], 'per_page' => CollectionPagination::rules()]);
+
+        return response()->json($history->read($request->user(), $asset, $filters))->header('Cache-Control', 'private, no-store');
     }
 
     public function show(Request $request, Asset $asset, AssetPowerControl $power)

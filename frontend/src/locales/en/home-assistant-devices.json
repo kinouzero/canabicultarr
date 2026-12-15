@@ -1,0 +1,16 @@
+{
+  "missing": "Missing from Home Assistant",
+  "unavailable": "Unavailable in Home Assistant",
+  "offline": "The device is still registered, but none of its entities are reporting.",
+  "blocked": "Removal requires access to all assignments and a device linked exclusively to Home Assistant.",
+  "remove": "Remove device",
+  "removeNamed": "Remove {name} from Canabicultarr",
+  "channels": "{count} entity | {count} entities",
+  "plants": "One plant will be unlinked. | {count} plants will be unlinked.",
+  "confirm": "Remove “{name}” and all its entities from Canabicultarr?",
+  "effects": "All entities will be disconnected, including paused ones. Assignments and controls will be removed. The device and its readings will be archived. Home Assistant will remain unchanged.",
+  "removed": "Device and all its entities removed.",
+  "checkFailed": "Could not check the Home Assistant registry. Refresh the page to try again.",
+  "changed": "The device has returned or its assignments or entities have changed. Check its status before trying again.",
+  "failed": "Could not remove the device. Check its settings and the Home Assistant connection."
+}

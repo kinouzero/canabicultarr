@@ -57,6 +57,7 @@ class MqttMeasurementIngestion
                     }
                 } catch (\Throwable) {
                     $source->last_error = 'mqtt.errors.invalidSample';
+                    SourceInterruptions::observe('mqtt', $source->id, $sensor, $source->last_error);
                     $source->save();
 
                     return 'rejected';
@@ -65,6 +66,7 @@ class MqttMeasurementIngestion
                 $existing = Measurement::where('sensor_id', $sensor->id)->where('observed_at', $observed)->first();
                 if ($existing && ($existing->quality !== $quality || $existing->value !== $value || $existing->unit !== $data['unit'] || $existing->mqtt_measurement_source_id !== $source->id)) {
                     $source->last_error = 'mqtt.errors.sampleConflict';
+                    SourceInterruptions::observe('mqtt', $source->id, $sensor, $source->last_error);
                     $source->save();
 
                     return 'conflict';
@@ -74,6 +76,7 @@ class MqttMeasurementIngestion
                 }
                 $source->last_error = null;
                 $source->last_received_at = now();
+                SourceInterruptions::observe('mqtt', $source->id, $sensor, $source->last_error);
                 $source->save();
 
                 return $existing ? 'duplicate' : 'stored';

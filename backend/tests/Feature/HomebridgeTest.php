@@ -361,6 +361,7 @@ class HomebridgeTest extends TestCase
         $discovered = $this->getJson(self::ROOT.'/entities?search=flowering')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $key)
             ->assertJsonPath('data.0.category', 'pump')->assertJsonPath('data.0.entityCount', 6)->assertJsonCount(5, 'data.0.entities');
         Http::assertSentCount(1);
+        $this->getJson(self::ROOT.'/entities?search=flowering&include_channels=1')->assertOk()->assertJsonCount(6, 'data.0.entities');
         $this->assertDatabaseCount('assets', 0);
         $this->postJson(self::ROOT.'/import', ['device_ids' => [$key]])->assertCreated()->assertJsonPath('data.devicesCreated', 1)->assertJsonPath('data.sensorsCreated', 6);
         $this->assertDatabaseCount('assets', 1);

@@ -48,6 +48,8 @@
     "queueUnavailable": "Configurez une file d’attente asynchrone avant de lancer une purge."
   },
   "policyHelp": "Supprime chaque jour les mesures plus anciennes que la durée choisie. Activer ou modifier cette règle lance aussi une purge immédiate.",
+  "invalid": "Mesures invalides uniquement",
+  "invalidHint": "Indiquez 0 jour pour inclure les mesures invalides récentes. Les mesures suspectes et de qualité inconnue sont conservées.",
   "manualHelp": "Supprime les anciennes mesures une seule fois, après vérification de l’aperçu. La règle de conservation automatique reste inchangée.",
   "enable": "Configurer",
   "edit": "Modifier la règle"

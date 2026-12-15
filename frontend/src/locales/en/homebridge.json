@@ -7,7 +7,7 @@
   "entitySelector": "Homebridge device selector",
   "search": "Search a device or channel",
   "noLinks": "No Homebridge readings imported yet.",
-  "importHelp": "Import complete accessories with all compatible channels, then rename or disable channels in Hardware.",
+  "importHelp": "Select devices and choose the channels to add. Existing channels are kept.",
   "noMatches": "No compatible devices. Check accessory access in Homebridge UI.",
   "errors": {
     "notConfigured": "Homebridge configuration is missing or invalid.",

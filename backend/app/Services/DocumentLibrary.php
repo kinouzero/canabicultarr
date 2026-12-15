@@ -6,6 +6,7 @@ use App\Exceptions\DocumentException;
 use App\Models\Document;
 use App\Models\User;
 use App\Rules\DocumentFile;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
@@ -51,7 +52,7 @@ class DocumentLibrary
         return $query->orderByDesc('id')->paginate(CollectionPagination::size($criteria), ['*'], 'page', $criteria['page'] ?? 1);
     }
 
-    public function upload(User $actor, array $data, UploadedFile $file): Document
+    public function upload(User $actor, array $data, UploadedFile $file, ?MobileAttachmentUpload $mobile = null): Document
     {
         // Service callers must enforce the same boundary as HTTP uploads.
         [$format, $extension, $mime] = DocumentFile::validatedMetadata($file);
@@ -59,56 +60,95 @@ class DocumentLibrary
         if (! in_array($disk, app(DocumentStorage::class)->disks(), true)) {
             throw new DocumentException('documents.errors.storageUnavailable', 503);
         }
+        $sha = hash_file('sha256', $file->getRealPath());
+        if ($sha === false) {
+            throw new DocumentException('documents.errors.storageUnavailable', 503);
+        }
+        $name = $this->filename($file->getClientOriginalName());
+        $prepare = fn () => $this->prepareUpload($actor, $data, $mobile, $sha, $name);
+        [, $candidate] = DB::transaction($prepare);
+        if ($candidate->exists) {
+            return $candidate->load('uploader:id,uuid,name');
+        }
+
+        // A private object has no public URL or database reference until the final commit.
         $id = (string) Str::uuid();
         $path = $id.'/original.'.$extension;
-        $attempted = false;
+        $stream = fopen($file->getRealPath(), 'rb');
+        if ($stream === false) {
+            throw new DocumentException('documents.errors.storageUnavailable', 503);
+        }
+        $metadata = ['id' => $id, 'disk' => $disk, 'path' => $path, 'original_name' => $name,
+            'format' => $format, 'media_type' => $mime, 'size_bytes' => $file->getSize(), 'sha256' => $sha];
         try {
-            $document = DB::transaction(function () use ($actor, $data, $file, $format, $mime, $disk, $id, $path, &$attempted) {
-                $current = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
-                Gate::forUser($current)->authorize('create', Document::class);
-                $context = $this->context->resolve($data['subject'] ?? null);
-                $this->context->authorize($current, $context['subject_snapshot']);
-                $sha = hash_file('sha256', $file->getRealPath());
-                if ($sha === false) {
+            try {
+                if (! Storage::disk($disk)->put($path, $stream, ['visibility' => 'private', 'ContentType' => $mime])) {
                     throw new DocumentException('documents.errors.storageUnavailable', 503);
                 }
-                $document = new Document(Arr::only($data, ['title', 'description']));
-                $document->folder_id = app(DocumentFolders::class)->resolve($data['folder_id'] ?? null);
-                $document->forceFill(['id' => $id, 'disk' => $disk, 'path' => $path, 'original_name' => $this->filename($file->getClientOriginalName()), 'format' => $format, 'media_type' => $mime, 'size_bytes' => $file->getSize(), 'sha256' => $sha,
-                    'uploaded_by' => $current->id, 'uploader_uuid' => $current->uuid, ...$context]);
-                $stream = fopen($file->getRealPath(), 'rb');
-                if ($stream === false) {
-                    throw new DocumentException('documents.errors.storageUnavailable', 503);
+            } catch (Throwable) {
+                throw new DocumentException('documents.errors.storageUnavailable', 503);
+            } finally {
+                fclose($stream);
+            }
+
+            // Permissions, folder, subject and mobile receipt may have changed during the transfer.
+            $document = DB::transaction(function () use ($prepare, $metadata, $mobile, $sha, $name) {
+                [$current, $document] = $prepare();
+                if (! $document->exists) {
+                    $document->forceFill($metadata)->save();
+                    $mobile?->record($current, $document, $sha, $name);
                 }
-                try {
-                    $attempted = true;
-                    if (! Storage::disk($disk)->put($path, $stream, ['visibility' => 'private', 'ContentType' => $mime])) {
-                        throw new DocumentException('documents.errors.storageUnavailable', 503);
-                    }
-                } catch (Throwable) {
-                    throw new DocumentException('documents.errors.storageUnavailable', 503);
-                } finally {
-                    fclose($stream);
-                }
-                $document->save();
 
                 return $document;
             });
-        } catch (Throwable $exception) {
-            if ($attempted) {
-                try {
-                    if (! Storage::disk($disk)->delete($path)) {
-                        Log::warning('document.cleanup_failed', ['document_uuid' => $id]);
-                    }
-                } catch (Throwable) {
-                    Log::warning('document.cleanup_failed', ['document_uuid' => $id]);
-                }
+        } finally {
+            if (! isset($document) || $document->id !== $id) {
+                $this->discardUpload($disk, $path, $id);
             }
-            throw $exception;
         }
-        Log::notice('document.uploaded', ['actor_uuid' => $actor->uuid, 'document_uuid' => $id]);
+        if ($document->id === $id) {
+            Log::notice('document.uploaded', ['actor_uuid' => $actor->uuid, 'document_uuid' => $id]);
+        }
 
         return $document->load('uploader:id,uuid,name');
+    }
+
+    /** @return array{User, Document} */
+    private function prepareUpload(User $actor, array $data, ?MobileAttachmentUpload $mobile, string $sha, string $name): array
+    {
+        $current = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+        Gate::forUser($current)->authorize('create', Document::class);
+        if ($current->session_version !== $actor->session_version) {
+            throw new AuthenticationException;
+        }
+
+        return app(LocationAccess::class)->run($current, function () use ($current, $data, $mobile, $sha, $name) {
+            if ($mobile) {
+                $data = $mobile->prepare($current, $sha, $name);
+                if ($data instanceof Document) {
+                    return [$current, $data];
+                }
+            }
+            $context = $this->context->resolve($data['subject'] ?? null);
+            $this->context->authorize($current, $context['subject_snapshot']);
+            $document = new Document(Arr::only($data, ['title', 'description']));
+            $document->folder_id = app(DocumentFolders::class)->resolve($data['folder_id'] ?? null);
+            $document->forceFill(['uploaded_by' => $current->id, 'uploader_uuid' => $current->uuid, ...$context]);
+
+            return [$current, $document];
+        });
+    }
+
+    private function discardUpload(string $disk, string $path, string $id): void
+    {
+        try {
+            $deleted = Storage::disk($disk)->delete($path);
+        } catch (Throwable) {
+            $deleted = false;
+        }
+        if (! $deleted) {
+            Log::warning('document.cleanup_failed', ['document_uuid' => $id]);
+        }
     }
 
     private function filename(string $name): string

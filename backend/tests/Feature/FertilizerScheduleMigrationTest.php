@@ -55,7 +55,8 @@ class FertilizerScheduleMigrationTest extends TestCase
         $settings = LifecycleSetting::findOrFail(1);
         $stages = $settings->stages;
         $period = ['id' => (string) Str::uuid(), 'name' => 'First week', 'unit' => 'days', 'start' => 0, 'end' => 7, 'products' => [['inventory_item_id' => (string) Str::uuid(), 'dose_per_liter' => '1']]];
-        $stages[3]['fertilizer_periods'] = [$period];
+        $growth = array_search('growth', array_column($stages, 'id'), true);
+        $stages[$growth]['fertilizer_periods'] = [$period];
         $settings->update(['stages' => $stages]);
         $migration = require database_path('migrations/2026_11_15_130000_add_timed_fertilizer_periods.php');
         try {
@@ -64,6 +65,6 @@ class FertilizerScheduleMigrationTest extends TestCase
         } catch (\RuntimeException $error) {
             $this->assertStringContainsString('Retain timed fertilizer', $error->getMessage());
         }
-        $this->assertSame($period, $settings->fresh()->stages[3]['fertilizer_periods'][0]);
+        $this->assertSame($period, $settings->fresh()->stages[$growth]['fertilizer_periods'][0]);
     }
 }

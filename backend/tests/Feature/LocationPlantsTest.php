@@ -48,6 +48,14 @@ class LocationPlantsTest extends TestCase
         $nested = $this->plant('zone', $zone->id);
         $archived = $this->plant('zone', $zone->id, 'Archived plant');
         $archived->forceFill(['phase' => 'archived'])->save();
+        $room->zones()->create(['name' => 'Unused zone']);
+        $this->plant('site', Site::create(['name' => 'Other site'])->id, 'Other plant');
+        $this->getJson('/api/v1/sites?search='.$site->id)->assertOk()
+            ->assertJsonPath('data.0.childrenCount', 1)->assertJsonPath('data.0.zoneCount', 2)->assertJsonPath('data.0.plantCount', 3);
+        $this->getJson("/api/v1/sites/$site->id/rooms")->assertOk()
+            ->assertJsonPath('data.0.childrenCount', 2)->assertJsonPath('data.0.plantCount', 2);
+        $this->getJson("/api/v1/sites/$site->id/rooms/$room->id/zones")->assertOk()
+            ->assertJsonPath('data.0.plantCount', 1)->assertJsonPath('data.1.plantCount', 0);
         $this->getJson('/api/v1/locations/site/'.$site->id.'/plants')->assertOk()->assertJsonCount(3, 'data')->assertJsonPath('meta.total', 3);
         $this->getJson('/api/v1/locations/site/'.$site->id.'/plants?status=active')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $growing->id);
         $this->getJson('/api/v1/locations/site/'.$site->id.'/plants?status=planned')->assertOk()->assertJsonCount(2, 'data');
@@ -58,6 +66,10 @@ class LocationPlantsTest extends TestCase
         $this->getJson('/api/v1/locations/zone/'.$zone->id.'/plants')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/api/v1/locations/site/'.$site->id.'/plants')->assertOk()->assertJsonPath('meta.total', 3);
         $this->assertSame($site->id, $direct->fresh()->site_id);
+        $growing->forceFill(['phase' => 'maturation'])->save();
+        $this->getJson('/api/v1/locations/site/'.$site->id.'/plants?status=active')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/locations/room/'.$room->id.'/plants')->assertOk()->assertJsonPath('data.0.id', $growing->id);
+        $this->getJson("/api/v1/sites/$site->id/rooms")->assertOk()->assertJsonPath('data.0.plantCount', 1);
     }
 
     public function test_navigation_ancestors_and_hidden_locations_never_expose_their_plant_list(): void
@@ -70,6 +82,9 @@ class LocationPlantsTest extends TestCase
         $this->plant('zone', $hidden->id, 'Secret plant');
         $reader = User::factory()->create(['location_access' => [['type' => 'zone', 'id' => $zone->id]]]);
         $this->actingAs($reader)->getJson('/api/v1/locations/zone/'.$zone->id.'/plants')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $plant->id);
+        $this->getJson('/api/v1/sites')->assertOk()->assertJsonPath('data.0.zoneCount', 1)->assertJsonMissingPath('data.0.plantCount');
+        $this->getJson("/api/v1/sites/$site->id/rooms")->assertOk()->assertJsonMissingPath('data.0.plantCount');
+        $this->getJson("/api/v1/sites/$site->id/rooms/$room->id/zones")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.plantCount', 1);
         foreach ([['site', $site->id], ['room', $room->id], ['zone', $hidden->id], ['zone', (string) Str::uuid()]] as [$kind, $id]) {
             $this->getJson('/api/v1/locations/'.$kind.'/'.$id.'/plants')->assertNotFound();
         }

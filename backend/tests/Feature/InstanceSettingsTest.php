@@ -26,10 +26,11 @@ class InstanceSettingsTest extends TestCase
 
     public function test_active_members_read_instance_defaults_but_guests_and_inactive_users_cannot(): void
     {
+        config(['app.display_timezone' => 'America/Toronto']);
         $this->getJson('/api/v1/instance-settings')->assertUnauthorized();
         $this->actingAs(User::factory()->create())->getJson('/api/v1/instance-settings')->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertJsonPath('data.dateFormat', 'd/m/Y')->assertJsonPath('data.timeFormat', '24')
+            ->assertJsonPath('data.timezone', 'America/Toronto')->assertJsonPath('data.dateFormat', 'd/m/Y')->assertJsonPath('data.timeFormat', '24')
             ->assertJsonPath('data.version', 1)->assertJsonPath('data.canManage', false);
         $this->actingAs(User::factory()->create(['is_active' => false]))->getJson('/api/v1/instance-settings')->assertUnauthorized();
     }

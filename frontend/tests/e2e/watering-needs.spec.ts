@@ -52,12 +52,20 @@ test('watering action queue uses moisture priority, configurable defaults and pe
  await page.getByRole('dialog').getByRole('button', { name: /^(?:Enregistrer le lieu|Créer)$/, exact: true }).click();
  await expect(page.getByRole('dialog')).toHaveCount(0);
  expect(JSON.parse(php(String.raw`echo json_encode(['days'=>App\Models\Site::findOrFail('` + fixture.site + String.raw`')->watering_alert_days,'threshold'=>App\Models\LifecycleSetting::findOrFail(1)->watering_moisture_threshold]);`))).toEqual({ days: 5, threshold: 40 });
- await openModule(page, 'home'); await home.getByRole('button', { name: 'Afficher les plantes avec des actions attendues', exact: true }).click();
- await expect(home.locator('.photo-plant')).toHaveCount(0);
+ await openModule(page, 'home');
  const dueCounter = home.getByRole('button', { name: 'Afficher les plantes avec des actions attendues', exact: true });
- await dueCounter.focus(); await page.keyboard.press('Space');
+ // The dashboard restores the filter selected before opening the settings.
+ await expect(dueCounter).toBeEnabled();
+ await expect(dueCounter).toHaveAttribute('aria-pressed', 'true');
+ await expect(home.getByTestId('home-due')).toHaveText('0');
+ await expect(home.locator('.photo-plant')).toHaveCount(0);
+ await dueCounter.press('Space');
+ await expect(dueCounter).toHaveAttribute('aria-pressed', 'false');
  await expect(home.locator('.photo-plant')).toHaveCount(3);
- await dueCounter.focus(); await page.keyboard.press('Enter');
+ await expect(dueCounter).toBeEnabled();
+ await dueCounter.press('Enter');
+ await expect(dueCounter).toHaveAttribute('aria-pressed', 'true');
+ await expect(dueCounter).toBeEnabled();
  await expect(home.locator('.photo-plant')).toHaveCount(0);
  await home.getByRole('button', { name: 'Afficher les plantes actives', exact: true }).click();
  await expect(home.locator('.photo-plant')).toHaveCount(3);

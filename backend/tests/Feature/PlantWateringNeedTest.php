@@ -86,6 +86,30 @@ class PlantWateringNeedTest extends TestCase
         return $response;
     }
 
+    public function test_individual_duration_moves_harvest_and_restores_watering_until_due(): void
+    {
+        $plant = $this->plant(70);
+        $other = $this->plant();
+        $days = $plant->duration_snapshot['durations']['flowering'];
+        $plant->forceFill(['phase' => 'flowering', 'phase_started_at' => now()->subDays($days), 'phase_due_at' => now()])->save();
+        $this->reading($this->sensor($plant), 12, 10);
+        $this->plantResponse($plant)->assertJsonPath('data.watering.status', 'unavailable')->assertJsonPath('data.watering.need.needed', false);
+        $url = '/api/v1/plants/'.$plant->id;
+        foreach ([['flush' => 7], ['unknown' => 4], ['growth' => 0], ['growth' => 3651]] as $invalid) {
+            $this->patchJson($url, ['version' => 1, 'duration_overrides' => $invalid])->assertUnprocessable();
+        }
+        $this->patchJson($url, ['version' => 1, 'duration_overrides' => ['flowering' => $days + 7]])->assertOk()
+            ->assertJsonPath('data.phaseDueAt', now()->addWeek()->toISOString())
+            ->assertJsonPath('data.durationSnapshot.original_durations.flowering', $days);
+        $this->plantResponse($plant)->assertJsonPath('data.watering.need.reason', 'moisture');
+        $this->assertSame($days, $other->fresh()->duration_snapshot['durations']['flowering']);
+        $this->assertSame($this->strain->duration_overrides, $this->strain->fresh()->duration_overrides);
+        $this->getJson($url.'/events')->assertOk()->assertJsonPath('data.0.snapshot.duration_changes.flowering.to', $days + 7);
+        $this->patchJson($url, ['version' => 2, 'duration_overrides' => ['flowering' => null]])->assertOk()
+            ->assertJsonPath('data.phaseDueAt', now()->toISOString())->assertJsonMissingPath('data.durationSnapshot.original_durations');
+        $this->plantResponse($plant)->assertJsonPath('data.watering.need.needed', false);
+    }
+
     public function test_default_delay_starts_from_actual_watering_or_tracking_start_and_resets(): void
     {
         $plant = $this->plant(3);
@@ -105,6 +129,11 @@ class PlantWateringNeedTest extends TestCase
         $sensor = $this->sensor($early);
         $this->reading($sensor, 34.9, 10);
         $this->plantResponse($early)->assertJsonPath('data.watering.need.needed', true)->assertJsonPath('data.watering.need.reason', 'moisture');
+        $this->getJson('/api/v1/notifications/inbox')->assertOk()
+            ->assertJsonPath('data.actions.items.0.id', $early->id)
+            ->assertJsonPath('data.actions.items.0.wateringReason', [
+                'type' => 'moisture', 'threshold' => 35, 'percent' => 34.9, 'observedAt' => now()->subSeconds(10)->toISOString(),
+            ]);
         $old = $this->plant(10);
         $wet = $this->sensor($old);
         $this->reading($wet, 35, 10);
@@ -113,6 +142,25 @@ class PlantWateringNeedTest extends TestCase
         $this->plantResponse($old)->assertJsonPath('data.watering.need.needed', false)->assertJsonPath('data.watering.need.measurement.percent', 90);
         $this->reading($sensor, 70);
         $this->plantResponse($early)->assertJsonPath('data.watering.need.needed', false);
+    }
+
+    public function test_imported_moisture_sensor_triggers_a_reminder_between_reports(): void
+    {
+        $plant = $this->plant(1);
+        $sensor = $this->sensor($plant);
+        $sensor->update(['expected_interval_seconds' => 60]);
+        $this->reading($sensor, 34, 1800);
+
+        $this->plantResponse($plant)
+            ->assertJsonPath('data.watering.need.needed', true)
+            ->assertJsonPath('data.watering.need.reason', 'moisture')
+            ->assertJsonPath('data.measurements.0.isStale', false);
+
+        $this->getJson('/api/v1/sites/'.$this->site->id.'/plant-dashboard?due_only=1')
+            ->assertOk()
+            ->assertJsonPath('summary.due', 1)
+            ->assertJsonPath('data.0.id', $plant->id)
+            ->assertJsonPath('data.0.watering.need.reason', 'moisture');
     }
 
     public function test_stale_disabled_ambient_unlinked_unknown_interval_and_invalid_measurements_fall_back(): void
@@ -195,7 +243,7 @@ class PlantWateringNeedTest extends TestCase
         $plant = $this->plant(10);
         $sensor = $this->sensor($plant);
         $sensor->update(['expected_interval_seconds' => 10]);
-        $this->reading($sensor, 80, 120);
+        $this->reading($sensor, 80, 3600);
         $this->plantResponse($plant)->assertJsonPath('data.watering.need.needed', false);
         $this->travelTo(now()->addMicrosecond());
         $this->plantResponse($plant)->assertJsonPath('data.watering.need.reason', 'elapsed');

@@ -13,11 +13,13 @@ class Plant extends Model
 {
     use HasAssetLocation, HasUuids;
 
+    public const INACTIVE_PHASES = ['planned', 'maturation', 'archived'];
+
     protected $guarded = ['id'];
 
     protected $hidden = ['creation_key', 'creation_hash', 'name_key'];
 
-    protected $attributes = ['version' => 1];
+    protected $attributes = ['version' => 1, 'is_mother' => false, 'is_cutting' => false];
 
     protected static function booted(): void
     {
@@ -51,12 +53,22 @@ class Plant extends Model
 
     protected function casts(): array
     {
-        return ['summary_sensor_ids' => 'array', 'harvest_weight_grams' => 'decimal:2', 'started_at' => 'immutable_datetime', 'phase_started_at' => 'immutable_datetime', 'phase_due_at' => 'immutable_datetime', 'container_snapshot' => 'array', 'duration_snapshot' => 'array', 'version' => 'integer'];
+        return ['is_mother' => 'boolean', 'is_cutting' => 'boolean', 'summary_sensor_ids' => 'array', 'harvest_weight_grams' => 'decimal:2', 'started_at' => 'immutable_datetime', 'phase_started_at' => 'immutable_datetime', 'phase_due_at' => 'immutable_datetime', 'container_snapshot' => 'array', 'duration_snapshot' => 'array', 'version' => 'integer'];
     }
 
     public function photoDocument()
     {
         return $this->belongsTo(Document::class, 'photo_document_id');
+    }
+
+    public function sourcePlant()
+    {
+        return $this->belongsTo(self::class, 'source_plant_id');
+    }
+
+    public function cuttings()
+    {
+        return $this->hasMany(self::class, 'source_plant_id');
     }
 
     public function strain()
@@ -71,7 +83,7 @@ class Plant extends Model
 
     public function recentWaterings()
     {
-        return $this->hasMany(PlantEvent::class)->where('kind', 'watered')->orderByDesc('occurred_at')->orderByDesc('plant_version')->limit(1);
+        return $this->hasMany(PlantEvent::class)->where('kind', 'watered')->with('latestRevision')->orderByDesc('occurred_at')->orderByDesc('plant_version')->limit(1);
     }
 
     public function events()

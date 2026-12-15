@@ -68,7 +68,7 @@ class FertilizerSchedule
         $at ??= CarbonImmutable::now('UTC');
         $start = $plant->phase_started_at;
         $due = $plant->phase_due_at;
-        $days = $plant->duration_snapshot['durations'][$plant->phase] ?? null;
+        $days = $plant->is_mother ? null : ($plant->duration_snapshot['durations'][$plant->phase] ?? null);
         $duration = $start && $due ? max(0, (int) $start->diffInMicroseconds($due, false)) : ($days === null ? null : $days * self::DAY_MICROSECONDS);
         $flush = PlantWatering::flushStart($plant);
         $limit = $duration;

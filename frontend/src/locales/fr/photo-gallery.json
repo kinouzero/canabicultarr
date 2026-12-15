@@ -1,0 +1,12 @@
+{
+  "compare": "Comparer",
+  "title": "Comparer deux photos",
+  "before": "Avant",
+  "after": "Après",
+  "divider": "Séparation entre les photos",
+  "position": "Avant {left} %, après {right} %",
+  "help": "Faites glisser la séparation ou utilisez les flèches du clavier.",
+  "added": "Ajoutée le {date}",
+  "undated": "Sans date",
+  "order": "Photos par date d’ajout, de la plus récente à la plus ancienne"
+}

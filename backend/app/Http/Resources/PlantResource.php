@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\AssetCategory;
 use App\Enums\AssetStatus;
+use App\Models\InventoryItem;
 use App\Models\Plant;
 use App\Models\User;
 use App\Services\LifecycleDefinition;
@@ -16,10 +17,15 @@ class PlantResource extends LocationAwareResource
 {
     public function toArray(Request $request): array
     {
+        $source = $this->sourcePlant;
+        $canEdit = $request->user()->can('update', $this->resource);
+
         return [
             ...self::phaseData($this->resource),
+            'sourcePlant' => $source ? ['id' => $source->id, 'name' => $source->displayName()] : null,
+            'cuttingsCount' => $this->cuttings_count ?? $this->cuttings()->count(),
             'container' => $this->container_snapshot, 'id' => $this->id, 'name' => $this->resource->displayName(), 'givenName' => $this->name, 'notes' => $this->notes,
-            'strain' => ['id' => $this->strain->id, 'name' => $this->strain->name, 'classification' => $this->strain->classification, 'genetics' => $this->strain->genetics],
+            'strain' => StrainResource::summary($this->strain),
             'harvestWeightGrams' => $this->harvest_weight_grams,
             'startedAt' => $this->started_at?->toISOString(),
             'durationSnapshot' => $this->duration_snapshot,
@@ -30,7 +36,9 @@ class PlantResource extends LocationAwareResource
             'photoUrl' => self::photoUrl($this->resource, $request->user()),
             'hasOwnPhoto' => app(RecordPhotoGallery::class)->primaryPhoto($this->resource, $request->user()) !== null,
             'devices' => $this->devices->map(fn ($asset) => ['id' => $asset->id, 'name' => $asset->name, 'status' => $asset->status->value, 'category' => $asset->category->value, 'canActivate' => $asset->category === AssetCategory::Pump && $asset->status === AssetStatus::Active && $asset->pump_control !== null && $request->user()->can('update', $asset)])->values()->all(),
-            'version' => $this->version, 'canDelete' => $request->user()->can('delete', $this->resource), 'canManage' => $this->phase !== 'archived' && $request->user()->can('update', $this->resource),
+            'version' => $this->version, 'canDelete' => $request->user()->can('delete', $this->resource), 'canManage' => $this->phase !== 'archived' && $canEdit,
+            'canReviewCorrections' => $canEdit,
+            'canConsume' => $canEdit && $request->user()->can('create', InventoryItem::class),
         ];
     }
 
@@ -47,14 +55,18 @@ class PlantResource extends LocationAwareResource
 
     public static function phaseData(Plant $plant): array
     {
-        $elapsed = $plant->phase_started_at ? max(0, now()->timestamp - $plant->phase_started_at->timestamp) : null;
-        $actions = LifecycleDefinition::actions($plant->phase);
-        $action = collect($actions)->first(fn ($action) => $action['target'] !== $plant->phase)['id'] ?? null;
+        $zone = config('app.display_timezone') ?? 'UTC';
+        $start = $plant->phase_started_at?->toImmutable()->setTimezone($zone)->startOfDay();
+        $day = $start ? max(1, (int) $start->diffInDays(now($zone)->startOfDay(), false)) : null;
+        $stage = LifecycleDefinition::stageForPlant($plant);
+        $actions = $stage['actions'] ?? [];
+        $action = $plant->is_mother ? null : (LifecycleDefinition::nextAction($plant->phase)['id'] ?? null);
 
         return [
-            'phase' => $plant->phase, 'availableActions' => $actions, 'stageDefinition' => LifecycleDefinition::stage($plant->phase),
+            'isMother' => $plant->is_mother, 'isCutting' => $plant->is_cutting,
+            'phase' => $plant->phase, 'availableActions' => $actions, 'stageDefinition' => $stage,
             'phaseStartedAt' => $plant->phase_started_at?->toISOString(), 'phaseDueAt' => $plant->phase_due_at?->toISOString(),
-            'day' => $elapsed === null ? null : intdiv($elapsed, 86400) + 1, 'week' => $elapsed !== null && $plant->phase_due_at ? intdiv($elapsed, 604800) + 1 : null,
+            'day' => $day, 'week' => $day !== null && $plant->phase_due_at ? intdiv($day - 1, 7) + 1 : null,
             'isOverdue' => $plant->phase_due_at !== null && $plant->phase_due_at->isPast(),
             'nextAction' => $action,
         ];

@@ -81,6 +81,9 @@ class MeasurementReportExports
         if (! $sensor && ! empty($data['site_id'])) {
             app(LocationAccess::class)->run($actor, fn () => Site::findOrFail($data['site_id']));
         }
+        if (! $sensor) {
+            $data['timezone'] = config('app.display_timezone') ?? $data['timezone'];
+        }
         $data['request_key'] = strtolower($data['request_key']);
         $criteria = $sensor ? app(SensorReporting::class)->normalizeCriteria($data) : ['kind' => 'culture', 'site_id' => $data['site_id'] ?? null, 'days' => $data['days'], 'sections' => $data['sections']];
         $disk = config('documents.disk');

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\LifecycleSetting;
 use App\Rules\StockQuantity;
 use App\Services\LifecycleDefinition;
 use App\Services\PlantInventory;
@@ -21,6 +22,7 @@ class SaveLifecycleSettingsRequest extends FormRequest
             'automatic_relocation' => ['sometimes', 'required', 'boolean'],
             'watering_alert_days' => ['sometimes', 'required', 'integer', 'between:1,3650'],
             'watering_moisture_threshold' => ['sometimes', 'required', 'numeric', 'between:0,100', 'decimal:0,2'],
+            'watering_default_mode' => ['sometimes', 'required', Rule::in(LifecycleSetting::WATERING_MODES)],
             'version' => ['required', 'integer', 'min:1'], 'durations' => ['required', 'array', 'max:33'],
             'durations.*' => ['required', 'integer', 'between:1,3650'], 'durations.flush' => ['required', 'integer', 'between:0,3650'],
             'stages' => ['sometimes', 'required', 'array', 'min:3', 'max:32'],

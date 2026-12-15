@@ -31,6 +31,54 @@ class InventoryTest extends TestCase
         Cache::flush();
     }
 
+    public function test_inventory_analysis_excludes_non_consumption_and_respects_storage_scope(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 8)->setTime(12, 0));
+        $admin = $this->admin();
+        $visible = $this->location('Visible storage');
+        $hidden = $this->location('Hidden storage');
+        $feed = $this->item($admin, ['name' => 'Supply', 'unit' => 'kg', 'threshold' => '9']);
+        $other = $this->item($admin, ['name' => 'Hidden supply', 'unit' => 'kg']);
+        $this->move($admin, $feed, $visible);
+        $this->move($admin, $other, $hidden);
+        app(Inventory::class)->record($admin, $feed, ['kind' => 'issue', 'quantity' => '2.5', 'version' => $feed->fresh()->version, 'request_id' => (string) Str::uuid(), 'source' => $visible]);
+        app(Inventory::class)->record($admin, $other, ['kind' => 'issue', 'quantity' => '3', 'version' => $other->fresh()->version, 'request_id' => (string) Str::uuid(), 'source' => $hidden]);
+        $this->move($admin, $feed, $visible, ['kind' => 'count', 'quantity' => '8']);
+        $url = '/api/v1/inventory/analysis?days=7';
+        $this->actingAs($admin)->getJson($url)->assertOk()->assertJsonPath('data.lowStockTotal', 1)
+            ->assertJsonPath('data.lowStock.0.quantity', '8.000')->assertJsonCount(2, 'data.consumption')
+            ->assertJsonPath('data.consumption.0.id', $other->id)->assertJsonPath('data.consumption.1.quantity', '2.500');
+
+        $restricted = User::factory()->create(['permission_grants' => ['inventory.manage'], 'inventory_location_access' => [$visible['id']]]);
+        $this->actingAs($restricted)->getJson($url)->assertOk()->assertJsonCount(1, 'data.consumption')
+            ->assertJsonPath('data.consumption.0.id', $feed->id)->assertJsonPath('data.lowStockTotal', null)->assertJsonCount(0, 'data.lowStock');
+        $this->getJson('/api/v1/inventory/analysis?days=5')->assertUnprocessable();
+    }
+
+    public function test_stock_forecast_needs_consumption_on_distinct_days_and_uses_visible_balance(): void
+    {
+        $admin = $this->admin();
+        $visible = $this->location('Forecast storage');
+        $hidden = $this->location('Other storage');
+        $item = $this->item($admin);
+        $this->travelTo(now()->setDate(2026, 12, 6)->setTime(12, 0));
+        $this->move($admin, $item, $visible, ['quantity' => '9']);
+        $this->move($admin, $item, $hidden, ['quantity' => '20']);
+        $issue = function () use ($admin, $item, $visible) {
+            app(Inventory::class)->record($admin, $item, ['kind' => 'issue', 'quantity' => '1', 'version' => $item->fresh()->version,
+                'request_id' => (string) Str::uuid(), 'source' => $visible]);
+        };
+        $issue();
+        $issue();
+        $url = '/api/v1/inventory/analysis?days=7';
+        $this->actingAs($admin)->getJson($url)->assertOk()->assertJsonPath('data.consumption.0.remainingDays', null);
+        $this->travel(1)->days();
+        $issue();
+        $reader = User::factory()->create(['permission_grants' => ['inventory.manage'], 'inventory_location_access' => [$visible['id']]]);
+        $this->actingAs($reader)->getJson($url)->assertOk()->assertJsonPath('data.consumption.0.dailyAverage', '0.428571')
+            ->assertJsonPath('data.consumption.0.remainingDays', 14);
+    }
+
     public function test_fertilizer_default_dose_is_editable_validated_and_authorized(): void
     {
         $this->actingAs($this->admin());
@@ -93,6 +141,25 @@ class InventoryTest extends TestCase
     private function move(User $actor, InventoryItem $item, array $destination, array $data = [])
     {
         return app(Inventory::class)->record($actor, $item, $this->input($item, $destination, $data));
+    }
+
+    public function test_a_movement_without_a_reason_is_recorded_and_blank_retries_are_idempotent(): void
+    {
+        $admin = $this->admin();
+        $item = $this->item($admin);
+        $url = '/api/v1/inventory/items/'.$item->id.'/movements';
+        $input = $this->input($item, $this->location(), ['kind' => 'count', 'quantity' => '7']);
+        unset($input['reason']);
+
+        $id = $this->actingAs($admin)->postJson($url, $input)->assertCreated()
+            ->assertJsonPath('data.reason', '')->assertJsonPath('data.totalAfter', '7.000')->json('data.id');
+        foreach ([null, '', '   '] as $reason) {
+            $this->postJson($url, [...$input, 'reason' => $reason])->assertCreated()->assertJsonPath('data.id', $id);
+        }
+        $this->getJson($url)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.reason', '');
+        $this->assertSame(7000, $item->fresh()->total_units);
+        $this->postJson($url, [...$input, 'reason' => str_repeat('a', 501)])
+            ->assertUnprocessable()->assertJsonValidationErrors('reason');
     }
 
     public function test_display_precision_defaults_persists_and_never_changes_exact_stock(): void

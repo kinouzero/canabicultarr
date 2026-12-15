@@ -7,7 +7,7 @@
   "entitySelector": "Sélecteur d’appareils Homebridge",
   "search": "Rechercher un appareil ou un canal",
   "noLinks": "Aucune mesure Homebridge importée pour le moment.",
-  "importHelp": "Importez les accessoires avec tous leurs canaux compatibles, puis renommez ou désactivez les canaux dans Matériels.",
+  "importHelp": "Sélectionnez les appareils et les canaux à ajouter. Les canaux existants sont conservés.",
   "noMatches": "Aucun appareil compatible. Vérifiez l’accès aux accessoires dans Homebridge UI.",
   "errors": {
     "notConfigured": "La configuration Homebridge est absente ou invalide.",

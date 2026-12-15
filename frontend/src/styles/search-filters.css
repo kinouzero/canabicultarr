@@ -31,11 +31,22 @@
  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 :is(#workspace-content.workspace-pages, .n-card.app-dialog) .search-filters > .filter-secondary:not(:has(> *)) { display: none; }
-@media (max-width: 480px) {
- :is(#workspace-content.workspace-pages, .n-card.app-dialog) .search-filters > .filter-primary { grid-template-columns: minmax(0, 1fr); }
+#workspace-content.workspace-pages .n-card-header + .n-card-content > .search-filters:first-child { margin-block-start: 0; }
+#workspace-content.workspace-pages .search-filters > .event-dates { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+/* Keep short filters paired on phones. Date fields and modal toolbars need more room. */
+@media (min-width: 360px) and (max-width: 700px) {
+ #workspace-content.workspace-pages .search-filters > .filter-secondary:not(:has(input[type="date"], input[type="datetime-local"])) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+ }
 }
-@media (max-width: 700px) {
- :is(#workspace-content.workspace-pages, .n-card.app-dialog) .search-filters { padding: var(--search-panel-padding, var(--ui-panel-inset)); gap: var(--space-2); }
+@media (min-width: 360px) and (max-width: 500px) {
+ #workspace-content.workspace-pages .search-filters > .filter-secondary > .filter-field:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 359px) {
+ #workspace-content.workspace-pages .search-filters > .filter-primary { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+ .n-card.app-dialog .search-filters > .filter-primary { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Inherit the enclosing surface instead of drawing a second frame. */
@@ -47,3 +58,12 @@
  --search-panel-radius: 0;
  --search-panel-background: transparent;
 }
+
+/* Search and sort stay visible while the compact controls share a single row. */
+#workspace-content.workspace-pages .search-filters:has(> .filter-toggle) {
+ grid-template-columns: minmax(0, 1fr) auto;
+}
+#workspace-content.workspace-pages .search-filters > .filter-toggle ~ .filter-reset-row {
+ grid-column: 2; align-self: center;
+}
+#workspace-content.workspace-pages .search-filters > .filter-toggle ~ .filter-secondary { order: 1; }

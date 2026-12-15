@@ -1,0 +1,120 @@
+{
+  "location": "Emplacement",
+  "period": "Période",
+  "planning": {
+    "title": "Planning",
+    "allLocations": "Tous les emplacements",
+    "nextDays": "Prochain jour | {count} prochains jours",
+    "action": "Action",
+    "all": "Toutes les actions",
+    "watering": "Arrosage attendu",
+    "lifecycle": "Échéance du cycle",
+    "today": "Aujourd’hui",
+    "overdue": "En retard",
+    "empty": "Aucune action à effectuer sur cette période.",
+    "view": "Affichage du planning",
+    "list": "Liste",
+    "week": "Semaine",
+    "previousWeek": "Semaine précédente",
+    "nextWeek": "Semaine suivante",
+    "previousMonth": "Mois précédent",
+    "nextMonth": "Mois suivant",
+    "weekSummary": "Actions par jour de la semaine",
+    "weekExpected": "Aucune action prévue | {count} action prévue | {count} actions prévues",
+    "weekCompleted": "{count} action enregistrée | {count} actions enregistrées",
+    "actionCount": "{count} action | {count} actions",
+    "calendar": "Calendrier",
+    "calendarActions": "Actions du calendrier",
+    "calendarMore": "+ {count} autre action | + {count} autres actions",
+    "selectPlant": "Sélectionner {name}",
+    "selectPlace": "Sélectionner les plantes de {name}",
+    "completed": "Enregistrée",
+    "expected": "Prévue",
+    "calendarIndicator": "{kind} · {status} · {count}",
+    "kinds": {
+      "watering": "Arrosage",
+      "maintenance": "Entretien",
+      "lifecycle": "Cycle"
+    }
+  },
+  "commandHistory": {
+    "title": "Historique des commandes",
+    "empty": "Aucune commande à afficher.",
+    "requested": "Demandé",
+    "observed": "Constaté",
+    "unknown": "Inconnu",
+    "submitted": "Envoyée",
+    "origin": {
+      "manual": "Commande manuelle",
+      "channel": "Canal",
+      "scheduled": "Programmation",
+      "pump": "Démarrage de la pompe",
+      "timer": "Arrêt par minuterie",
+      "stop": "Arrêt manuel"
+    },
+    "diagnostic": {
+      "verified": "L’intégration a confirmé l’état demandé.",
+      "unchanged": "L’appareil était déjà dans cet état. Aucun ordre envoyé.",
+      "mismatch": "L’intégration indiquait encore l’état inverse après la commande.",
+      "unavailable": "L’intégration ne fournit pas d’état exploitable. Vérifiez le matériel.",
+      "submitted": "Démarrage transmis à la pompe à arrêt automatique. État final inconnu.",
+      "legacy": "L’état constaté n’a pas été enregistré pour cette commande.",
+      "pending": "En attente de confirmation.",
+      "unconfirmed": "Confirmation impossible. Vérifiez le matériel avant de réessayer."
+    }
+  },
+  "schedules": {
+    "title": "Programmations",
+    "search": "Nom du matériel",
+    "all": "Tous les états",
+    "hours": "Horaires quotidiens",
+    "next": "Prochaine commande prévue",
+    "last": "Dernière commande programmée enregistrée",
+    "never": "Aucune commande enregistrée",
+    "empty": "Aucune programmation ne correspond à ces filtres.",
+    "provider": "Intégration",
+    "results": {
+      "pending": "En attente",
+      "confirmed": "Confirmée",
+      "uncertain": "Non confirmée"
+    }
+  },
+  "stock": {
+    "title": "Analyse des stocks",
+    "lastDays": "{count} derniers jours",
+    "consumption": "Articles les plus consommés par unité",
+    "noConsumption": "Aucune consommation sur cette période.",
+    "low": "Stocks bas",
+    "noLow": "Aucun article n’a atteint son seuil de stock.",
+    "restricted": "Les seuils globaux sont visibles avec un accès à tous les lieux de stockage.",
+    "balance": "{quantity} {unit} · seuil {threshold}",
+    "viewLow": "Voir tous les stocks bas",
+    "dailyAverage": "{quantity}/jour",
+    "remainingDays": "Moins d’un jour | Environ {count} jour restant | Environ {count} jours restants"
+  },
+  "diagnostics": {
+    "issuesOnly": "Sources à vérifier",
+    "next": "Point à vérifier",
+    "openIntegration": "Ouvrir l’intégration",
+    "steps": {
+      "paused": "Cette source est en pause. Vérifie si elle doit reprendre la collecte.",
+      "sensorDisabled": "Active le canal dans la fiche matériel si tu attends des mesures.",
+      "deviceRetired": "Vérifie l’état du matériel avant de reprendre la collecte.",
+      "credential": "Vérifie que l’application qui envoie les mesures utilise un identifiant actif pour cette source HTTP.",
+      "mqtt": "Vérifie le broker et l’abonnement, puis compare le topic configuré avec celui des messages publiés.",
+      "entity": "Vérifie que l’entité existe toujours sur l’instance connectée et que le canal pointe vers elle.",
+      "payload": "Vérifie la valeur, l’unité et l’horodatage envoyés pour ce canal.",
+      "conflict": "Vérifie si des valeurs différentes sont envoyées pour le même horodatage.",
+      "collection": "Vérifie la connexion à l’intégration et le résultat de la dernière tentative de collecte.",
+      "sender": "Vérifie que l’application émettrice tourne et que sa dernière requête HTTP a été acceptée.",
+      "reading": "Vérifie l’horodatage communiqué par l’entité et l’intervalle de remontée attendu du canal."
+    },
+    "incidentFor": "Incident · {name}",
+    "latestReading": "Dernière mesure exploitable",
+    "relatedAlerts": "Alertes associées",
+    "noAlerts": "Aucune alerte enregistrée pour ce canal.",
+    "active": "Ouverte",
+    "resolved": "Résolue",
+    "openHistory": "Ouvrir l’historique des mesures"
+  }
+}

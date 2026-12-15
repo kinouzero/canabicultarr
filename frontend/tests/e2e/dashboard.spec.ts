@@ -23,6 +23,6 @@ test('members read culture insights from the real API and lose access after revo
   await view.getByRole('button', { name: 'Recharger', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Se connecter', exact: true })).toBeVisible(); await expect(view).toHaveCount(0);
  } finally {
-  php(String.raw`DB::transaction(function(){$plants=App\Models\Plant::where('name','like','E2E Culture %')->pluck('id');App\Models\PlantEvent::whereIn('plant_id',$plants)->delete();App\Models\Plant::whereIn('id',$plants)->delete();App\Models\Strain::where('name','E2E Culture Strain')->delete();App\Models\Site::where('name','E2E Culture Site')->delete();App\Models\User::whereIn('email',['dashboard-admin@example.test','dashboard-member@example.test'])->delete();});`);
+  php(String.raw`DB::transaction(function(){$plants=App\Models\Plant::where('name','like','E2E Culture %')->pluck('id');App\Models\PlantEvent::whereIn('plant_id',$plants)->forceDelete();App\Models\Plant::whereIn('id',$plants)->delete();App\Models\Strain::where('name','E2E Culture Strain')->delete();App\Models\Site::where('name','E2E Culture Site')->delete();App\Models\User::whereIn('email',['dashboard-admin@example.test','dashboard-member@example.test'])->delete();});`);
  }
 });

@@ -10,7 +10,6 @@ use App\Models\InventoryBalance;
 use App\Models\InventoryItem;
 use App\Models\LifecycleSetting;
 use App\Models\Plant;
-use App\Models\PlantEvent;
 use App\Models\Room;
 use App\Models\Sensor;
 use App\Models\Site;
@@ -18,29 +17,32 @@ use App\Models\Strain;
 use App\Models\User;
 use App\Models\Zone;
 use Carbon\CarbonImmutable;
-use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Ramsey\Uuid\Uuid;
 
 class PlantTracking
 {
     public const SORT_COLUMNS = ['name' => 'name_key', 'created' => 'created_at', 'started' => 'started_at', 'due' => 'phase_due_at'];
 
+    public function __construct(private PlantChanges $changes, private PlantActions $actions) {}
+
     public function relations(): array
     {
-        return [...Plant::locationRelations(), 'strain', 'devices', 'photoDocument', 'recentWaterings'];
+        return [...Plant::locationRelations(), 'strain', 'devices', 'photoDocument', 'recentWaterings', 'sourcePlant:id,name,strain_id', 'sourcePlant.strain:id,name'];
     }
 
     public function search(array $criteria)
     {
-        $query = Plant::with($this->relations());
+        $query = Plant::with($this->relations())->withCount('cuttings');
         $status = $criteria['status'] ?? 'active';
         if ($status === 'active') {
-            $query->whereNotIn('phase', ['planned', 'archived']);
+            $query->whereNotIn('phase', Plant::INACTIVE_PHASES);
         } elseif ($status !== 'all') {
             $query->where('phase', $status);
         }
@@ -48,6 +50,10 @@ class PlantTracking
             if (filled($criteria[$key] ?? null)) {
                 $query->where($key, $criteria[$key]);
             }
+        }
+        $traits = StrainCatalog::traitFilters($criteria);
+        if ($traits !== []) {
+            $query->whereRelation('strain', $traits);
         }
         if (filled($criteria['location_id'] ?? null)) {
             $query->where($criteria['location_type'].'_id', $criteria['location_id']);
@@ -68,31 +74,6 @@ class PlantTracking
         }
 
         return CollectionSorting::apply($query, $criteria['sort'] ?? null, self::SORT_COLUMNS)->paginate(CollectionPagination::size($criteria), ['*'], 'page', $criteria['page'] ?? 1);
-    }
-
-    private function actor(User $actor): User
-    {
-        $current = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
-        if ($current->session_version !== $actor->session_version) {
-            throw new AuthenticationException;
-        }
-
-        return $current;
-    }
-
-    private function time(?string $value): CarbonImmutable
-    {
-        $time = $value ? CarbonImmutable::parse($value)->utc() : CarbonImmutable::now('UTC');
-        if ($time->year < 2000 || $time->isFuture()) {
-            throw new PlantException('plants.errors.timeInvalid', 422);
-        }
-
-        return $time;
-    }
-
-    private function hash(array $data): string
-    {
-        return hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
     }
 
     private function locate(User $actor, Plant $plant, array $reference): void
@@ -122,174 +103,245 @@ class PlantTracking
         return $devices->pluck('id')->all();
     }
 
-    private function phase(Plant $plant, string $phase, CarbonImmutable $time): void
-    {
-        $snapshot = $plant->duration_snapshot;
-        $days = $snapshot['durations'][$phase] ?? $plant->strain->duration_overrides[$phase] ?? LifecycleSetting::findOrFail(1)->durations[$phase] ?? null;
-        if ($days !== null && ! array_key_exists($phase, $snapshot['durations'])) {
-            $snapshot['durations'][$phase] = $days;
-            $plant->duration_snapshot = $snapshot;
-        }
-        $plant->phase = $phase;
-        $plant->phase_started_at = $time;
-        $plant->phase_due_at = $days === null ? null : $time->addDays($days);
-    }
-
-    private function event(Plant $plant, string $kind, ?string $from, CarbonImmutable $time, ?User $actor, array $extra = []): void
-    {
-        $event = $plant->events()->create([
-            'plant_version' => $plant->version, 'kind' => $kind, 'from_phase' => $from, 'to_phase' => $plant->phase,
-            'actor_uuid' => $actor?->uuid, 'occurred_at' => $time, 'recorded_at' => now(),
-            'snapshot' => ['container' => $extra['container'] ?? null, 'substrates' => $extra['substrates'] ?? [], 'lifecycle_action' => LifecycleDefinition::action($kind), 'lifecycle_stage' => LifecycleDefinition::stage($plant->phase), 'harvest_weight_grams' => $plant->harvest_weight_grams, 'name' => $plant->displayName(), 'notes' => $plant->notes, 'strain_id' => $plant->strain_id, 'location' => $plant->locationDetails(), 'previous_location' => $extra['previous_location'] ?? null, 'automatic_relocation' => $extra['automatic_relocation'] ?? false, ...(isset($extra['strain_change']) ? ['strain_change' => $extra['strain_change']] : []), ...(isset($extra['watering']) ? ['watering' => $extra['watering']] : []), ...(isset($extra['maintenance']) ? ['maintenance' => $extra['maintenance']] : [])],
-            'fields' => $extra['fields'] ?? [], 'request_id' => $extra['request_id'] ?? null,
-            'request_hash' => $extra['request_hash'] ?? null, 'comment' => $extra['comment'] ?? null,
-        ]);
-        if (! empty($extra['document_ids'])) {
-            $event->documents()->attach($extra['document_ids']);
-        }
-    }
-
-    private function attachmentHash(array $data): array
-    {
-        $ids = $data['document_ids'] ?? [];
-        sort($ids);
-
-        return $ids === [] ? [] : ['document_ids' => $ids];
-    }
-
-    private function attachments(User $actor, array $data): array
-    {
-        $ids = $data['document_ids'] ?? [];
-        sort($ids);
-        if (count($ids) > 10 || count(array_unique($ids)) !== count($ids)) {
-            throw new PlantException('plants.errors.attachmentUnavailable', 422);
-        }
-        $documents = Document::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
-        if ($documents->count() !== count($ids)) {
-            throw new PlantException('plants.errors.attachmentUnavailable', 422);
-        }
-        foreach ($documents as $document) {
-            if ($document->is_archived || ! Gate::forUser($actor)->allows('view', $document)) {
-                throw new PlantException('plants.errors.attachmentUnavailable', 422);
-            }
-        }
-
-        return $documents->pluck('id')->all();
-    }
-
     private function summarySensors(?array $ids, array $deviceIds, bool $trim = false): ?array
     {
         if ($ids === null) {
             return null;
         }
-        sort($ids);
-        $visible = Sensor::whereIn('asset_id', $deviceIds)->whereIn('id', $ids)->orderBy('id')->pluck('id')->all();
-        if (! $trim && $visible !== $ids) {
+        $visible = Sensor::whereIn('asset_id', $deviceIds)->whereIn('id', $ids)->pluck('id')->all();
+        if (! $trim && count($visible) !== count($ids)) {
             throw new PlantException('plants.errors.channelUnavailable', 422);
         }
 
-        return $visible;
+        return array_values(array_intersect($ids, $visible));
     }
 
     public function create(User $actor, array $data): Plant
     {
+        return $this->createBatch($actor, $data)[0];
+    }
+
+    /** @return list<Plant> */
+    public function createBatch(User $actor, array $data): array
+    {
         $ids = $data['device_ids'] ?? [];
         sort($ids);
-        $input = ['actor' => $actor->uuid, 'name' => Plant::normalizeName($data['name'] ?? null), 'notes' => $data['notes'] ?? null, 'strain' => $data['strain_id'], 'location' => ['type' => $data['location']['type'], 'id' => $data['location']['id']], 'devices' => $ids, 'started_at' => isset($data['started_at']) ? CarbonImmutable::parse($data['started_at'])->utc()->toISOString() : null];
+        $input = [
+            'actor' => $actor->uuid,
+            'name' => Plant::normalizeName($data['name'] ?? null),
+            'notes' => $data['notes'] ?? null,
+            'strain' => $data['strain_id'],
+            'location' => ['type' => $data['location']['type'], 'id' => $data['location']['id']],
+            'devices' => $ids,
+            'started_at' => isset($data['started_at']) ? CarbonImmutable::parse($data['started_at'])->utc()->toISOString() : null,
+        ];
+        if (isset($data['source_plant_id'])) {
+            $input['source_plant_id'] = $data['source_plant_id'];
+            $input['is_mother'] = (bool) ($data['is_mother'] ?? false);
+        }
         if ($data['planned'] ?? false) {
             $input['planned'] = true;
         }
-        $summary = $data['summary_sensor_ids'] ?? null;
-        if ($summary !== null) {
-            sort($summary);
+        if (isset($data['batch_size'])) {
+            $input['batch_size'] = (int) $data['batch_size'];
         }
-        $input['summary_sensor_ids'] = $summary;
-        $hash = $this->hash($input);
+        if ($data['use_selected_location'] ?? false) {
+            $input['use_selected_location'] = true;
+        }
+        $input['summary_sensor_ids'] = $data['summary_sensor_ids'] ?? null;
+        $requests = [];
+        for ($position = 1; $position <= ($input['batch_size'] ?? 1); $position++) {
+            $name = $input['name'];
+            if (isset($input['batch_size']) && $name !== null) {
+                $suffix = ' '.$position;
+                $name = mb_substr($name, 0, 120 - strlen($suffix)).$suffix;
+            }
+            $key = $position === 1 ? strtolower($data['request_id']) : Uuid::uuid5($data['request_id'], "plant:$position")->toString();
+            $requests[$key] = ['name' => $name, 'creation_key' => $key, 'creation_hash' => $this->changes->hash([...$input, 'name' => $name])];
+        }
+
         try {
-            $plant = DB::transaction(function () use ($actor, $data, $input, $hash, $ids) {
-                $current = $this->actor($actor);
+            $plants = DB::transaction(function () use ($actor, $input, $requests) {
+                $current = $this->changes->lockActor($actor);
                 Gate::forUser($current)->authorize('create', Plant::class);
-                $existing = Plant::where('creation_key', $data['request_id'])->first();
-                if ($existing) {
-                    if (! hash_equals($existing->creation_hash, $hash)) {
-                        throw new PlantException('plants.errors.requestConflict');
+                $keys = array_keys($requests);
+                $existing = Plant::whereIn('creation_key', $keys)->orderBy('creation_key')->lockForUpdate()->get()->keyBy('creation_key');
+                if ($existing->isNotEmpty()) {
+                    $ordered = [];
+                    foreach ($requests as $key => $request) {
+                        $plant = $existing->get($key);
+                        if (! $plant || ! hash_equals($plant->creation_hash, $request['creation_hash'])) {
+                            throw new PlantException('plants.errors.requestConflict');
+                        }
+                        $ordered[] = $plant;
                     }
 
-                    return $existing;
+                    return $ordered;
                 }
-                $settings = LifecycleSetting::whereKey(1)->lockForUpdate()->firstOrFail();
-                $strain = Strain::whereKey($data['strain_id'])->lockForUpdate()->first();
-                if (! $strain || $strain->is_archived) {
-                    throw new PlantException('plants.errors.strainUnavailable', 422);
+                if (DB::table('deleted_plant_creations')->whereIn('creation_key', $keys)->exists()) {
+                    throw new PlantException('plants.errors.requestConflict');
                 }
-                if ($strain->seed_inventory_item_id) {
-                    $stock = InventoryItem::whereKey($strain->seed_inventory_item_id)->lockForUpdate()->first();
-                    $quantity = $stock?->total_units ?? 0;
-                    if ($stock && app(InventoryLocations::class)->restricted($current)) {
-                        $balances = InventoryBalance::withoutGlobalScopes()->where('inventory_item_id', $stock->id);
-                        app(InventoryLocations::class)->scope($balances, $current);
-                        $quantity = (int) $balances->sum('quantity_units');
-                    }
-                    if ($quantity <= 0) {
-                        throw new PlantException('plants.errors.seedStockEmpty', 422);
-                    }
-                }
-                $time = $this->time($data['started_at'] ?? null);
-                $plant = new Plant(['creation_key' => $data['request_id'], 'creation_hash' => $hash, 'name' => $input['name'], 'notes' => $input['notes'], 'strain_id' => $strain->id, 'started_at' => ($data['planned'] ?? false) ? null : $time,
-                    'duration_snapshot' => ['durations' => array_replace($settings->durations, $strain->duration_overrides ?? []), 'settings_version' => $settings->version, 'strain_version' => $strain->version]]);
-                $this->locate($current, $plant, $data['location']);
-                $deviceIds = $this->devices($current, $ids);
-                $plant->summary_sensor_ids = $this->summarySensors($input['summary_sensor_ids'], $deviceIds);
-                if ($data['planned'] ?? false) {
-                    $plant->phase = 'planned';
-                } else {
-                    $this->phase($plant, $settings->stages[1]['id'], $time);
-                }
-                $previousLocation = app(LifecycleRelocation::class)->apply($current, $plant, $settings);
-                $plant->save();
-                $plant->devices()->sync($deviceIds);
-                $this->event($plant, 'created', null, $time, $current, ['previous_location' => $previousLocation, 'automatic_relocation' => $previousLocation !== null]);
 
-                return $plant;
+                return $this->insertPlants($current, $input, $requests);
             });
         } catch (UniqueConstraintViolationException) {
             throw new PlantException('plants.errors.requestConflict');
         }
-        Log::notice('plant.created', ['actor_uuid' => $actor->uuid, 'plant_uuid' => $plant->id]);
 
-        return $plant->load($this->relations());
+        return (new Collection($plants))->loadMissing($this->relations())->all();
+    }
+
+    private function insertPlants(User $current, array $input, array $requests): array
+    {
+        $time = $this->changes->eventTime($input['started_at']);
+        $source = null;
+        if (isset($input['source_plant_id'])) {
+            $source = Plant::whereKey($input['source_plant_id'])->lockForUpdate()->first();
+            if (! $source || ! $current->can('update', $source) || $source->phase !== 'growth'
+                || $source->strain_id !== $input['strain'] || ($input['planned'] ?? false)) {
+                throw new PlantException('plants.errors.sourceUnavailable', 422);
+            }
+            if (($earliest = $source->phase_started_at ?? $source->started_at) && $time->lessThan($earliest)) {
+                throw new PlantException('plants.errors.timeInvalid', 422);
+            }
+        }
+        $settings = LifecycleSetting::whereKey(1)->lockForUpdate()->firstOrFail();
+        $strain = Strain::whereKey($input['strain'])->lockForUpdate()->first();
+        if (! $strain || $strain->is_archived) {
+            throw new PlantException('plants.errors.strainUnavailable', 422);
+        }
+        $planned = $input['planned'] ?? false;
+        if ($planned && $strain->seed_inventory_item_id) {
+            $stock = InventoryItem::whereKey($strain->seed_inventory_item_id)->lockForUpdate()->first();
+            $quantity = $stock?->total_units ?? 0;
+            if ($stock && app(InventoryLocations::class)->restricted($current)) {
+                $balances = InventoryBalance::withoutGlobalScopes()->where('inventory_item_id', $stock->id);
+                app(InventoryLocations::class)->scope($balances, $current);
+                $quantity = (int) $balances->sum('quantity_units');
+            }
+            if ($quantity <= 0) {
+                throw new PlantException('plants.errors.seedStockEmpty', 422);
+            }
+        }
+        $prototype = new Plant(['notes' => $input['notes'], 'strain_id' => $strain->id, 'started_at' => $planned ? null : $time,
+            'duration_snapshot' => ['durations' => array_replace($settings->durations, $strain->duration_overrides ?? []), 'settings_version' => $settings->version, 'strain_version' => $strain->version]]);
+        $prototype->setRelation('strain', $strain);
+        $this->locate($current, $prototype, $input['location']);
+        $deviceIds = $input['devices'] ? $this->devices($current, $input['devices']) : [];
+        $prototype->summary_sensor_ids = $this->summarySensors($input['summary_sensor_ids'], $deviceIds);
+        if ($source) {
+            if (! LifecycleDefinition::stage('cutting', $settings) || ! LifecycleDefinition::stage('growth', $settings)) {
+                throw new PlantException('plants.errors.sourceUnavailable', 422);
+            }
+            if ($input['is_mother']) {
+                throw new PlantException('plants.errors.motherGrowthOnly', 422);
+            }
+            $prototype->is_cutting = true;
+            $prototype->source_plant_id = $source->id;
+            $this->changes->startPhase($prototype, 'cutting', $time);
+        } elseif ($planned) {
+            $prototype->phase = 'planned';
+        } else {
+            $first = collect($settings->stages)->first(fn ($stage) => ! in_array($stage['id'], ['planned', 'cutting', 'archived'], true));
+            if (! $first) {
+                throw new PlantException('plants.errors.actionUnavailable', 422);
+            }
+            $this->changes->startPhase($prototype, $first['id'], $time);
+        }
+        $previousLocation = ($input['use_selected_location'] ?? false) ? null : app(LifecycleRelocation::class)->apply($current, $prototype, $settings);
+        $prototype->loadMissing(Plant::locationRelations());
+        $plants = [];
+        foreach ($requests as $request) {
+            $plant = clone $prototype;
+            $plant->fill($request)->save();
+            $plants[] = $plant;
+        }
+        $seeds = $planned || $source ? [] : app(Inventory::class)->issueSowingSeeds($current, $plants);
+        foreach ($plants as $plant) {
+            if ($deviceIds) {
+                $plant->devices()->attach($deviceIds);
+            }
+            $this->changes->recordEvent($plant, 'created', null, $time, $current, [
+                'seed_movement_id' => $seeds[$plant->id] ?? null,
+                'previous_location' => $previousLocation,
+                'automatic_relocation' => $previousLocation !== null,
+            ]);
+            DB::afterCommit(fn () => Log::notice('plant.created', ['actor_uuid' => $current->uuid, 'plant_uuid' => $plant->id]));
+        }
+
+        return $plants;
     }
 
     public function delete(User $actor, Plant $target, int $version): void
     {
         DB::transaction(function () use ($actor, $target, $version) {
-            $current = $this->actor($actor);
+            $current = $this->changes->lockActor($actor);
             $plant = Plant::whereKey($target->id)->lockForUpdate()->firstOrFail();
             Gate::forUser($current)->authorize('delete', $plant);
-            $this->version($plant, $version);
+            $this->changes->assertVersion($plant, $version);
             app(AssetContexts::class)->lockForPlant($plant);
             $events = DB::table('plant_events')->where('plant_id', $plant->id)->select('id');
             DB::table('plant_event_documents')->whereIn('plant_event_id', $events)->delete();
             DB::table('plant_events')->where('plant_id', $plant->id)->delete();
             $plant->devices()->detach();
+            DB::table('deleted_plant_creations')->insert(['creation_key' => $plant->creation_key]);
             $plant->delete();
         });
         Log::notice('plant.deleted', ['actor_uuid' => $actor->uuid, 'plant_uuid' => $target->id]);
     }
 
+    private function adjustDurations(Plant $plant, array $overrides): array
+    {
+        $snapshot = $plant->duration_snapshot;
+        $changes = [];
+        foreach ($overrides as $phase => $value) {
+            $current = $snapshot['durations'][$phase] ?? null;
+            if ($current === null) {
+                throw ValidationException::withMessages(['duration_overrides' => 'plants.validation.invalid']);
+            }
+            $original = $snapshot['original_durations'][$phase] ?? $current;
+            $days = $value === null ? $original : (int) $value;
+            if ($current === $days) {
+                continue;
+            }
+            if ($days === $original) {
+                unset($snapshot['original_durations'][$phase]);
+            } else {
+                $snapshot['original_durations'][$phase] = $original;
+            }
+            $snapshot['durations'][$phase] = $days;
+            $changes[$phase] = ['from' => $current, 'to' => $days];
+            if (! $plant->is_mother && $plant->phase === $phase && $plant->phase_started_at) {
+                $plant->phase_due_at = $plant->phase_started_at->addDays($days);
+            }
+        }
+        if ($changes) {
+            if (empty($snapshot['original_durations'])) {
+                unset($snapshot['original_durations']);
+            }
+            $plant->duration_snapshot = $snapshot;
+        }
+
+        return $changes;
+    }
+
     public function update(User $actor, Plant $target, array $data): Plant
     {
         [$plant, $fields] = DB::transaction(function () use ($actor, $target, $data) {
-            $current = $this->actor($actor);
+            $current = $this->changes->lockActor($actor);
             $plant = Plant::whereKey($target->id)->lockForUpdate()->firstOrFail();
             Gate::forUser($current)->authorize('update', $plant);
-            $this->version($plant, $data['version']);
+            $this->changes->assertVersion($plant, $data['version']);
             if ($plant->phase === 'archived') {
                 throw new PlantException('plants.errors.archived');
             }
             $before = $plant->locationDetails();
             $strainChange = null;
             if (isset($data['strain_id']) && $data['strain_id'] !== $plant->strain_id) {
+                // A source and its cuttings must stay consistent even across access boundaries.
+                if ($plant->is_cutting || $plant->cuttings()->withoutGlobalScopes()->exists()) {
+                    throw new PlantException('plants.errors.strainLocked', 422);
+                }
                 $reason = $data['strain_change_reason'] ?? null;
                 if (! is_string($reason) || ! preg_match('/[^\s\p{Z}]/u', $reason) || mb_strlen($reason) > 2000) {
                     throw ValidationException::withMessages(['strain_change_reason' => 'plants.validation.strainChangeReason']);
@@ -328,6 +380,22 @@ class PlantTracking
                 $plant->photo_document_id = $document?->id;
             }
             $fields = array_values(array_intersect(array_keys($plant->getDirty()), ['name', 'notes', 'strain_id', 'site_id', 'room_id', 'zone_id', 'photo_document_id']));
+            $durationChanges = $this->adjustDurations($plant, $data['duration_overrides'] ?? []);
+            if ($durationChanges) {
+                $fields[] = 'durations';
+            }
+            if (isset($data['is_mother']) && (bool) $data['is_mother'] !== $plant->is_mother) {
+                if ($plant->phase !== 'growth' || ($data['is_mother'] && ! LifecycleDefinition::stage('cutting'))) {
+                    throw new PlantException('plants.errors.motherGrowthOnly', 422);
+                }
+                $plant->is_mother = $data['is_mother'];
+                if ($plant->is_mother) {
+                    $plant->phase_due_at = null;
+                } else {
+                    $this->changes->startPhase($plant, 'growth', CarbonImmutable::now('UTC'));
+                }
+                $fields[] = 'is_mother';
+            }
             app(AssetContexts::class)->lockForPlant($plant, $data['device_ids'] ?? []);
             if (array_key_exists('device_ids', $data)) {
                 $ids = $this->devices($current, $data['device_ids']);
@@ -354,7 +422,12 @@ class PlantTracking
             if ($fields !== []) {
                 $plant->version++;
                 $plant->save();
-                $this->event($plant, 'updated', $plant->phase, CarbonImmutable::now('UTC'), $current, ['fields' => $fields, 'previous_location' => $before, 'strain_change' => $strainChange]);
+                $this->changes->recordEvent($plant, 'updated', $plant->phase, CarbonImmutable::now('UTC'), $current, [
+                    'fields' => $fields,
+                    'previous_location' => $before,
+                    'strain_change' => $strainChange,
+                    'duration_changes' => $durationChanges ?: null,
+                ]);
             }
 
             return [$plant, $fields];
@@ -364,116 +437,14 @@ class PlantTracking
         return $plant->load($this->relations());
     }
 
-    private function version(Plant $plant, int $version): void
-    {
-        if ($plant->version !== $version) {
-            throw new PlantException('plants.errors.conflict');
-        }
-    }
-
     public function action(User $actor, Plant $target, array $data): Plant
     {
-        $weight = null;
-        if (array_key_exists('harvest_weight_grams', $data)) {
-            $value = $data['harvest_weight_grams'] ?? null;
-            if (! is_numeric($value) || ! preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D', (string) $value) || (float) $value <= 0) {
-                throw new PlantException('plants.validation.harvestWeight', 422);
-            }
-            $weight = number_format((float) $value, 2, '.', '');
-        }
-        $substrates = $data['substrates'] ?? [];
-        usort($substrates, fn ($a, $b) => strcmp($a['inventory_item_id'], $b['inventory_item_id']));
-        $hash = $this->hash(['container' => $data['container'] ?? null, 'substrates' => $substrates, 'action' => $data['action'], 'comment' => $data['comment'] ?? null, 'occurred_at' => isset($data['occurred_at']) ? CarbonImmutable::parse($data['occurred_at'])->utc()->toISOString() : null, ...$this->attachmentHash($data), ...($weight === null ? [] : ['harvest_weight_grams' => $weight])]);
-        $plant = DB::transaction(function () use ($actor, $target, $data, $hash, $weight) {
-            $current = $this->actor($actor);
-            $plant = Plant::whereKey($target->id)->lockForUpdate()->firstOrFail();
-            Gate::forUser($current)->authorize('update', $plant);
-            $existing = PlantEvent::withoutGlobalScopes()->where('plant_id', $plant->id)->where('request_id', $data['request_id'])->first();
-            if ($existing) {
-                if (! hash_equals($existing->request_hash, $hash) || $existing->actor_uuid !== $current->uuid) {
-                    throw new PlantException('plants.errors.requestConflict');
-                }
-
-                return $plant;
-            }
-            $this->version($plant, $data['version']);
-            $data['document_ids'] = $this->attachments($current, $data);
-            $definition = LifecycleSetting::whereKey(1)->lockForUpdate()->firstOrFail();
-            $stage = collect($definition->stages)->firstWhere('id', $plant->phase);
-            $action = collect($stage['actions'] ?? [])->firstWhere('id', $data['action']);
-            if (! $action) {
-                throw new PlantException('plants.errors.actionUnavailable');
-            }
-            if ((bool) $action['requires_harvest_weight'] !== ($weight !== null)) {
-                throw new PlantException('plants.validation.harvestWeight', 422);
-            }
-            $used = app(PlantInventory::class)->consume($current, $plant, $data, false);
-            $container = app(PlantInventory::class)->changeContainer($current, $plant, $data);
-            $from = $plant->phase;
-            $to = $action['target'];
-            $time = $this->time($data['occurred_at'] ?? null);
-            if (($earliest = $plant->phase_started_at ?? $plant->started_at) && $time->lessThan($earliest)) {
-                throw new PlantException('plants.errors.timeInvalid', 422);
-            }
-            if ($from === 'planned' && $to !== 'planned') {
-                $plant->started_at ??= $time;
-            }
-            if ($weight !== null) {
-                $plant->harvest_weight_grams = $weight;
-            }
-            $previousLocation = null;
-            if ($from !== $to) {
-                $this->phase($plant, $to, $time);
-                $previousLocation = app(LifecycleRelocation::class)->apply($current, $plant, $definition);
-            }
-            $plant->version++;
-            $plant->save();
-            $this->event($plant, $data['action'], $from, $time, $current, [...$data, 'request_hash' => $hash, 'substrates' => $used, 'container' => $container, 'previous_location' => $previousLocation, 'automatic_relocation' => $previousLocation !== null, 'fields' => $previousLocation ? ['location'] : []]);
-
-            return $plant;
-        });
-        Log::notice('plant.action_recorded', ['actor_uuid' => $actor->uuid, 'plant_uuid' => $plant->id, 'action' => $data['action']]);
-
-        return $plant->load($this->relations());
+        return $this->actions->action($actor, $target, $data)->load($this->relations());
     }
 
-    public function water(User $actor, Plant $target, array $data): Plant
+    public function water(User $actor, Plant $target, array $data, bool $offline = false): Plant
     {
-        $fertilizers = $data['fertilizers'] ?? [];
-        usort($fertilizers, fn ($a, $b) => strcmp($a['inventory_item_id'], $b['inventory_item_id']));
-        $hash = $this->hash(['water_liters' => $data['water_liters'] ?? null, 'fertilizers' => $fertilizers, 'action' => 'watered', 'with_products' => (bool) $data['with_products'], 'comment' => $data['comment'] ?? null, 'occurred_at' => isset($data['occurred_at']) ? CarbonImmutable::parse($data['occurred_at'])->utc()->toISOString() : null, ...$this->attachmentHash($data)]);
-        $plant = DB::transaction(function () use ($actor, $target, $data, $hash) {
-            $current = $this->actor($actor);
-            $plant = Plant::whereKey($target->id)->lockForUpdate()->firstOrFail();
-            Gate::forUser($current)->authorize('update', $plant);
-            $existing = PlantEvent::withoutGlobalScopes()->where('plant_id', $plant->id)->where('request_id', $data['request_id'])->first();
-            if ($existing) {
-                if (! hash_equals($existing->request_hash, $hash) || $existing->actor_uuid !== $current->uuid) {
-                    throw new PlantException('plants.errors.requestConflict');
-                }
-
-                return $plant;
-            }
-            $pump = app(PumpControl::class)->watering($current, $plant, $data['request_id']);
-            $this->version($plant, $data['version']);
-            $data['document_ids'] = $this->attachments($current, $data);
-            if (! in_array($plant->phase, LifecycleDefinition::allowing('watering'), true)) {
-                throw new PlantException('plants.errors.wateringUnavailable');
-            }
-            $time = $this->time($data['occurred_at'] ?? null);
-            if (($earliest = $plant->phase_started_at ?? $plant->started_at) && $time->lessThan($earliest)) {
-                throw new PlantException('plants.errors.timeInvalid', 422);
-            }
-            $plant->version++;
-            $plant->save();
-            $used = app(PlantInventory::class)->consume($current, $plant, $data);
-            $this->event($plant, 'watered', $plant->phase, $time, $current, [...$data, 'request_hash' => $hash, 'watering' => ['pump' => $pump, 'with_products' => (bool) $data['with_products'], 'during_flush' => PlantWatering::duringFlush($plant, $time), 'water_liters' => $data['water_liters'] ?? null, 'fertilizers' => $used]]);
-
-            return $plant;
-        });
-        Log::notice('plant.watering_recorded', ['actor_uuid' => $actor->uuid, 'plant_uuid' => $plant->id]);
-
-        return $plant->load($this->relations());
+        return $this->actions->water($actor, $target, $data, $offline)->load($this->relations());
     }
 
     public function maintenanceTypes(): array
@@ -483,39 +454,6 @@ class PlantTracking
 
     public function maintain(User $actor, Plant $target, array $data): Plant
     {
-        $hash = $this->hash(['action' => 'maintained', 'type' => $data['type'], 'comment' => $data['comment'] ?? null,
-            'occurred_at' => isset($data['occurred_at']) ? CarbonImmutable::parse($data['occurred_at'])->utc()->toISOString() : null,
-            ...$this->attachmentHash($data)]);
-        $plant = DB::transaction(function () use ($actor, $target, $data, $hash) {
-            $current = $this->actor($actor);
-            $plant = Plant::whereKey($target->id)->lockForUpdate()->firstOrFail();
-            Gate::forUser($current)->authorize('update', $plant);
-            $existing = PlantEvent::withoutGlobalScopes()->where('plant_id', $plant->id)->where('request_id', $data['request_id'])->first();
-            if ($existing) {
-                if (! hash_equals($existing->request_hash, $hash) || $existing->actor_uuid !== $current->uuid) {
-                    throw new PlantException('plants.errors.requestConflict');
-                }
-
-                return $plant;
-            }
-            $this->version($plant, $data['version']);
-            if (! in_array($plant->phase, LifecycleDefinition::allowing('maintenance'), true)) {
-                throw new PlantException('plants.errors.maintenanceUnavailable');
-            }
-            $data['document_ids'] = $this->attachments($current, $data);
-            $time = $this->time($data['occurred_at'] ?? null);
-            if (($earliest = $plant->phase_started_at ?? $plant->started_at) && $time->lessThan($earliest)) {
-                throw new PlantException('plants.errors.timeInvalid', 422);
-            }
-            $plant->version++;
-            $plant->save();
-            app(PlantMaintenanceTypes::class)->remember($data['type']);
-            $this->event($plant, 'maintained', $plant->phase, $time, $current, [...$data, 'request_hash' => $hash, 'maintenance' => ['type' => $data['type']]]);
-
-            return $plant;
-        });
-        Log::notice('plant.maintenance_recorded', ['actor_uuid' => $actor->uuid, 'plant_uuid' => $plant->id]);
-
-        return $plant->load($this->relations());
+        return $this->actions->maintain($actor, $target, $data)->load($this->relations());
     }
 }

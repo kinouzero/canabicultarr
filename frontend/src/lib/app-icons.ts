@@ -14,6 +14,8 @@ import ph from '@iconify-icons/lucide/flask-conical';
 import conductivity from '@iconify-icons/lucide/circuit-board';
 import pressure from '@iconify-icons/lucide/gauge';
 import power from '@iconify-icons/lucide/zap';
+import triploid from '@iconify-icons/lucide/layers-3';
+import biceps from '@iconify-icons/lucide/biceps-flexed';
 import lightOff from '@iconify-icons/lucide/lightbulb-off';
 import socketOff from '@iconify-icons/lucide/unplug';
 import energy from '@iconify-icons/lucide/battery-charging';
@@ -44,6 +46,7 @@ import sun from '@iconify-icons/lucide/sun';
 import moon from '@iconify-icons/lucide/moon';
 import search from '@iconify-icons/lucide/search';
 import eye from '@iconify-icons/lucide/eye';
+import eyeOff from '@iconify-icons/lucide/eye-off';
 import trash from '@iconify-icons/lucide/trash-2';
 import unlink from '@iconify-icons/lucide/unlink';
 import sprout from '@iconify-icons/lucide/sprout';
@@ -56,6 +59,7 @@ import pot from '@iconify-icons/lucide/plant-pot';
 import expand from '@iconify-icons/lucide/maximize';
 import edit from '@iconify-icons/lucide/pencil';
 import water from '@iconify-icons/lucide/droplet';
+import calendar from '@iconify-icons/lucide/calendar';
 import scissors from '@iconify-icons/lucide/scissors';
 import harvest from '@iconify-icons/lucide/shopping-basket';
 import download from '@iconify-icons/lucide/download';
@@ -79,6 +83,8 @@ import database from '@iconify-icons/lucide/database';
 import inventory from '@iconify-icons/lucide/boxes';
 import folder from '@iconify-icons/lucide/folder';
 import plug from '@iconify-icons/lucide/plug';
+import filters from '@iconify-icons/lucide/sliders-horizontal';
+import more from '@iconify-icons/lucide/ellipsis';
 import settings from '@iconify-icons/lucide/settings';
 import users from '@iconify-icons/lucide/users';
 import bell from '@iconify-icons/lucide/bell';
@@ -97,6 +103,8 @@ import web from '@iconify-icons/lucide/globe';
 import externalLink from '@iconify-icons/lucide/external-link';
 import arrow from '@iconify-icons/lucide/arrow-right';
 import refresh from '@iconify-icons/lucide/refresh-cw';
+import tools from '@iconify-icons/lucide/tool-case';
+import microscope from '@iconify-icons/lucide/microscope';
 import camera from '@iconify-icons/lucide/camera';
 import mail from '@iconify-icons/lucide/mail';
 import webhook from '@iconify-icons/lucide/webhook';
@@ -108,7 +116,7 @@ import type { IconifyIcon } from '@iconify/vue/offline';
 
 // Bundle only used icons; integration brands retain their official logos.
 export const appIcons: Record<string, IconifyIcon> = {
- bluetooth, hash, qrcode, printer, zone, layoutGrid, table, copy, save, temperature, substrate, carbonDioxide, ph, conductivity, pressure, power, energy, waterLevel, battery, binary, star, arrowLeft, arrowUp, library, palette, check, box, building, fan, light, lightOff, socketOff, humidity, pump, humidifier, dehumidifier, socket, equipment, file, pdf, image, plus, sun, moon, search, eye, trash, unlink, sprout, flower, hanger, rack, jar, hourglass, pot, expand, edit, water, scissors, harvest, download, archive, clock, warning, help, home, seed, strain, journal, message, leaf, location, device, sensor, monitor, chart, report, database, inventory, folder, plug, settings, users, bell, diagnostics, notification, login, key, userPlus, shield, user, logout, menu, close, chevron, web, externalLink, arrow, refresh, camera, homeassistant, homebridge, github, info, mail, webhook,
+ bluetooth, hash, qrcode, printer, zone, layoutGrid, table, copy, save, temperature, substrate, carbonDioxide, ph, conductivity, pressure, power, triploid, biceps, energy, waterLevel, battery, binary, star, arrowLeft, arrowUp, library, palette, check, box, building, fan, light, lightOff, socketOff, humidity, pump, humidifier, dehumidifier, socket, equipment, file, pdf, image, plus, sun, moon, search, eye, eyeOff, trash, unlink, sprout, flower, hanger, rack, jar, hourglass, pot, expand, edit, water, scissors, calendar, harvest, download, archive, clock, warning, help, home, seed, strain, journal, message, leaf, location, device, sensor, monitor, chart, report, database, inventory, folder, plug, filters, more, settings, users, bell, diagnostics, notification, login, key, userPlus, shield, user, logout, menu, close, chevron, web, externalLink, arrow, refresh, camera, tools, microscope, homeassistant, homebridge, github, info, mail, webhook,
  starFilled: { ...star, body: star.body.replace('fill="none"', 'fill="currentColor"') },
 };
 export const appIconNames: Record<string, string> = {
@@ -127,6 +135,8 @@ export const appIconNames: Record<string, string> = {
  conductivity: 'lucide:circuit-board',
  pressure: 'lucide:gauge',
  power: 'lucide:zap',
+ triploid: 'lucide:layers-3',
+ biceps: 'lucide:biceps-flexed',
  energy: 'lucide:battery-charging',
  waterLevel: 'lucide:waves',
  battery: 'lucide:battery',
@@ -158,6 +168,7 @@ export const appIconNames: Record<string, string> = {
  moon: 'lucide:moon',
  search: 'lucide:search',
  eye: 'lucide:eye',
+ eyeOff: 'lucide:eye-off',
  trash: 'lucide:trash-2',
  unlink: 'lucide:unlink',
  sprout: 'lucide:sprout',
@@ -171,6 +182,7 @@ export const appIconNames: Record<string, string> = {
  edit: 'lucide:pencil',
  water: 'lucide:droplet',
  scissors: 'lucide:scissors',
+ calendar: 'lucide:calendar',
  harvest: 'lucide:shopping-basket',
  download: 'lucide:download',
  archive: 'lucide:archive',
@@ -194,6 +206,8 @@ export const appIconNames: Record<string, string> = {
  folder: 'lucide:folder',
  bluetooth: 'lucide:bluetooth',
  plug: 'lucide:plug',
+ filters: 'lucide:sliders-horizontal',
+ more: 'lucide:ellipsis',
  settings: 'lucide:settings',
  users: 'lucide:users',
  bell: 'lucide:bell',
@@ -213,6 +227,8 @@ export const appIconNames: Record<string, string> = {
  arrow: 'lucide:arrow-right',
  refresh: 'lucide:refresh-cw',
  camera: 'lucide:camera',
+ tools: 'lucide:tool-case',
+ microscope: 'lucide:microscope',
  homeassistant: 'simple-icons:homeassistant',
  homebridge: 'simple-icons:homebridge',
  github: 'simple-icons:github',

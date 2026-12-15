@@ -12,7 +12,7 @@ export const sortOptions = {
  templates: ['name_asc', 'name_desc', 'updated_desc', 'updated_asc', 'created_desc', 'created_asc'],
  events: ['occurred_desc', 'occurred_asc', 'created_desc', 'created_asc', 'name_asc', 'name_desc'],
  measurements: ['name_asc', 'name_desc', 'observed_desc', 'observed_asc', 'created_desc', 'created_asc'],
- sources: ['name_asc', 'name_desc', 'observed_desc', 'observed_asc', 'accepted_desc', 'accepted_asc'],
+ sources: ['issues_desc', 'issues_asc', 'name_asc', 'name_desc', 'observed_desc', 'observed_asc', 'accepted_desc', 'accepted_asc'],
  alerts: ['occurred_desc', 'occurred_asc', 'severity_desc', 'severity_asc'],
  maintenance: ['name_asc', 'name_desc'],
 } as const;

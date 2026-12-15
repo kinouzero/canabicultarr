@@ -30,6 +30,11 @@ class StrainPolicy
 
     public function update(User $user, Strain $record): bool
     {
+        return $this->updateAny($user);
+    }
+
+    public function updateAny(User $user): bool
+    {
         return $this->create($user);
     }
 }

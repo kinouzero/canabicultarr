@@ -13,9 +13,11 @@ class Strain extends Model
 {
     use HasUuids;
 
-    protected $fillable = ['theoretical_yield', 'name', 'source_url', 'classification', 'genetics', 'lineage', 'thc', 'cbd', 'aroma', 'reported_effects', 'notes', 'duration_overrides', 'is_archived', 'seed_inventory_item_id'];
+    public const SEED_TYPES = ['feminized', 'regular', 'auto'];
 
-    protected $attributes = ['version' => 1, 'is_archived' => false];
+    protected $fillable = ['theoretical_yield', 'name', 'source_url', 'classification', 'genetics', 'is_triploid', 'is_f1', 'seed_type', 'lineage', 'thc', 'cbd', 'aroma', 'reported_effects', 'notes', 'duration_overrides', 'is_archived', 'seed_inventory_item_id'];
+
+    protected $attributes = ['version' => 1, 'is_archived' => false, 'is_triploid' => false, 'is_f1' => false];
 
     protected static function booted(): void
     {
@@ -42,6 +44,6 @@ class Strain extends Model
 
     protected function casts(): array
     {
-        return ['theoretical_yield' => 'decimal:2', 'duration_overrides' => 'array', 'version' => 'integer', 'is_archived' => 'boolean'];
+        return ['theoretical_yield' => 'decimal:2', 'duration_overrides' => 'array', 'version' => 'integer', 'is_archived' => 'boolean', 'is_triploid' => 'boolean', 'is_f1' => 'boolean'];
     }
 }

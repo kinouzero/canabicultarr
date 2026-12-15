@@ -80,7 +80,7 @@ class PlantDashboardController extends Controller
         $summary = app(PlantDashboardSummary::class)->apply($query, ! $preview, (bool) ($criteria['due_only'] ?? false));
         $status = $criteria['status'] ?? 'active';
         if ($status === 'active') {
-            $query->where('phase', '!=', 'planned');
+            $query->whereNotIn('phase', Plant::INACTIVE_PHASES);
         } elseif ($status === 'planned') {
             $query->where('phase', 'planned');
         }

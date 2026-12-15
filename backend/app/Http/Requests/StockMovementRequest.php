@@ -15,7 +15,7 @@ class StockMovementRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['kind' => ['required', Rule::in(['receipt', 'issue', 'transfer', 'count'])], 'quantity' => ['required', new StockQuantity], 'reason' => ['required', 'string', 'max:500'],
+        return ['kind' => ['required', Rule::in(['receipt', 'issue', 'transfer', 'count'])], 'quantity' => ['required', new StockQuantity], 'reason' => ['nullable', 'string', 'max:500'],
             'version' => ['required', 'integer', 'min:1', 'max:2147483647'], 'request_id' => ['required', 'uuid'],
             'source' => [Rule::requiredIf(in_array($this->input('kind'), ['issue', 'transfer'], true)), Rule::prohibitedIf(! in_array($this->input('kind'), ['issue', 'transfer'], true)), 'array:id', 'required_array_keys:id'],
             'destination' => [Rule::requiredIf(in_array($this->input('kind'), ['receipt', 'transfer', 'count'], true)), Rule::prohibitedIf(! in_array($this->input('kind'), ['receipt', 'transfer', 'count'], true)), 'array:id', 'required_array_keys:id'],

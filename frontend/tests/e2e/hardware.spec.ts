@@ -97,3 +97,33 @@ test('linked plant assignments replace the unassigned label in hardware, channel
  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
  expect(errors).toEqual([]);
 });
+
+test('hardware verifies only current Home Assistant devices and keeps them safe during a registry outage', async ({ page }) => {
+ const { errors } = await insightRoutes(page);
+ await page.route('**/api/v1/auth/user', route => route.fulfill({ json: { data: { id: 'manager', name: 'Manager', email: 'manager@example.test', permissions: ['assets.manage', 'integrations.manage'], isActive: true, oidcLinked: false } } }));
+ const data = ['Pompe', 'Prise', 'Lampe'].map((name, index) => ({
+  id: name, name, category: 'other', status: index === 1 ? 'retired' : 'active',
+  integrations: index === 2 ? ['mqtt'] : ['home_assistant'], locations: [], plants: [],
+ }));
+ await page.route('**/api/v1/assets?**', route => route.fulfill({ json: { data, meta: { current_page: 1, last_page: 1, total: data.length, per_page: 20 } } }));
+ let available = false;
+ await page.route('**/api/v1/integrations/home-assistant/devices/check', route => {
+  expect(route.request().postDataJSON()).toEqual({ asset_ids: ['Pompe'] });
+  if (!available) return route.fulfill({ status: 503, json: { error: { code: 'measurements.errors.providerUnavailable' } } });
+  return route.fulfill({ json: { data: [{ assetId: 'Pompe', name: 'Pompe', status: 'missing', channels: 2, plants: 0, revision: 'b'.repeat(64) }] } });
+ });
+ await page.reload();
+ await openModule(page, 'assets');
+ await expect(page.getByText(/Impossible de vérifier le registre/)).toBeVisible();
+ const action = page.getByRole('button', { name: 'Retirer Pompe de Canabicultarr' });
+ await expect(action).toHaveCount(0);
+ available = true;
+ await page.getByTestId('hardware-workspace').getByRole('button', { name: 'Recharger la liste', exact: true }).click();
+ await page.setViewportSize({ width: 390, height: 844 });
+ await expect(action).toBeVisible();
+ await action.click();
+ await expect(page.getByRole('dialog').getByText('2 entités')).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ expect(errors).toEqual([]);
+});

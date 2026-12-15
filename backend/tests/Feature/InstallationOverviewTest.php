@@ -177,7 +177,7 @@ class InstallationOverviewTest extends TestCase
         foreach (LifecycleDefinition::ids() as $phase) {
             $plant = app(PlantTracking::class)->create($admin, ['name' => 'Fictional '.$phase, 'request_id' => (string) Str::uuid(), 'strain_id' => $strain->id, 'location' => ['type' => 'site', 'id' => $site->id]]);
             $plant->forceFill(['phase' => $phase, 'started_at' => now()->subDays(5), 'phase_started_at' => now()->subDays(5),
-                'phase_due_at' => $phase === 'maturation' ? null : (in_array($phase, ['growth', 'hanging_drying', 'curing']) ? now()->subDay() : now()->addDays(7)),
+                'phase_due_at' => in_array($phase, ['cutting', 'maturation'], true) ? null : (in_array($phase, ['growth', 'hanging_drying', 'curing']) ? now()->subDay() : now()->addDays(7)),
                 'harvest_weight_grams' => match ($phase) {
                     'maturation' => '30.25', 'archived' => '45.50', default => null
                 },
@@ -188,7 +188,8 @@ class InstallationOverviewTest extends TestCase
         }
         $before = Plant::orderBy('id')->get()->toArray();
         $this->actingAs($admin)->getJson('/api/v1/dashboard')->assertOk()
-            ->assertJsonPath('data.plants.total', 10)->assertJsonPath('data.plants.active', 8)
+            ->assertJsonPath('data.plants.total', 11)->assertJsonPath('data.plants.active', 8)
+            ->assertJsonPath('data.plants.byPhase.cutting', 1)->assertJsonPath('data.plants.byPhase.maturation', 1)
             ->assertJsonPath('data.plants.planned', 1)->assertJsonPath('data.plants.archived', 1)
             ->assertJsonPath('data.plants.lifecycleDue', 3)->assertJsonPath('data.plants.wateringDue', 3)
             ->assertJsonPath('data.plants.due', 5)->assertJsonPath('data.plants.harvested', 2)

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PlantActionIdentity from './PlantActionIdentity.vue';
+import { instanceDate } from '../lib/date-time.ts';
 import { useFeedback } from '../lib/feedback';
 import PlantInventoryFields from './PlantInventoryFields.vue';
 import PlantActionTabs from './PlantActionTabs.vue';
@@ -7,7 +9,7 @@ import AppIcon from './AppIcon.vue';
 import DiscardChangesDialog from './DiscardChangesDialog.vue';
 import { useUnsavedChanges } from '../lib/unsaved-changes';
 import { hasCareDraft, plantActionTab, usePlantCareValidation } from '../lib/plant-care-form';
-import { phaseDefinition, actionDefinition, actionLabel } from '../lib/lifecycle';
+import { availablePlantActions, actionDefinition, actionLabel } from '../lib/lifecycle';
 import { plantActionIcon } from '../lib/plant-action-icon';
 import { useId, computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -26,7 +28,7 @@ const plant = ref<Plant | null>(null); const loading = ref(false); const saving 
 const attachmentBusy = ref(false); const attachmentPending = ref(false); const attachments = ref<PlantAttachment[]>([]);
 const busy = computed(() => saving.value || attachmentBusy.value);
 const error = ref(''); const form = reactive({ comment: '', occurredAt: '', harvestWeight: '' as string | number });
-const available = computed(() => plant.value?.canManage && phaseDefinition(plant.value.phase)?.actions.some(action => action.id === props.action));
+const available = computed(() => plant.value?.canManage && availablePlantActions(plant.value).some(action => action.id === props.action));
 const completed = ref(false); const inventoryChanged = ref(false);
 const inventoryDraft = ref(emptyInventoryDraft());
 const inventoryFields = ref<InstanceType<typeof PlantInventoryFields> | null>(null);
@@ -55,7 +57,7 @@ async function save() {
  if (!validation.validate()) { error.value = 'plants.validation.invalid'; return; }
  saving.value = true; error.value = '';
  try {
-  const occurredAt = form.occurredAt ? new Date(form.occurredAt).toISOString() : null;
+  const occurredAt = form.occurredAt ? instanceDate(form.occurredAt).toISOString() : null;
   await plantsApi.action(plant.value, props.action, requestId, form.comment || null, occurredAt, attachments.value.map(row => row.id), actionDefinition(props.action)?.requires_harvest_weight ? form.harvestWeight : undefined, substratePayload(inventoryDraft.value), containerPayload(inventoryDraft.value));
   if (active) { completed.value = true; saving.value = false; feedback.success(t('plants.actionSaved')); emit('saved'); }
  } catch (cause) { if (active) failure(cause); }
@@ -68,7 +70,7 @@ const dialogId = useId();
  <FormDialog size="compact" :icon="plantActionIcon(action)" :visible="true" :title="t('plants.actionTitle', { action: actionLabel(action, t) })" :close-label="t('plants.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && close()"><p v-if="loading" role="status">{{ t('plants.loading') }}</p>
   <p v-else-if="plant && !available">{{ t('plants.errors.actionUnavailable') }}</p>
   <Button v-if="error === 'plants.errors.conflict'" :aria-label="t('plants.reload')" :disabled="busy || loading" @click="read" type="primary"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button>
-<form :id="`${dialogId}-0`" v-if="plant && available" data-testid="lifecycle-form" class="dialog-form plant-panel" @submit.prevent="save" novalidate><p>{{ plant.name }}</p>
+<form :id="`${dialogId}-0`" v-if="plant && available" data-testid="lifecycle-form" class="dialog-form plant-panel" @submit.prevent="save" novalidate><PlantActionIdentity :plant="plant" />
     <PlantActionTabs v-model="actionTab">
      <template #action>
       <PlantActionFields v-model:date="form.occurredAt" v-model:weight="form.harvestWeight"

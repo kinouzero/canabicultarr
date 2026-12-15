@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AssetCategory;
 use App\Enums\AssetStatus;
 use App\Enums\MeasurementNature;
 use App\Exceptions\MeasurementException;
@@ -23,6 +24,16 @@ use Illuminate\Support\Str;
 
 class RemoteSensorImport
 {
+    public static function selectionRules(): array
+    {
+        return [
+            'device_ids' => ['required', 'array', 'list', 'min:1', 'max:10'],
+            'device_ids.*' => ['required', 'string', 'max:255', 'distinct', 'regex:/^(device:[a-zA-Z0-9_-]{1,128}|entity:[a-z0-9_.:-]{1,248})$/D'],
+            'entity_ids' => ['sometimes', 'array', 'list', 'min:1', 'max:1000'],
+            'entity_ids.*' => ['required', 'string', 'max:255', 'distinct:strict'],
+        ];
+    }
+
     public function __construct(private RemoteSensorClient $client) {}
 
     public function eligible(array $state): bool
@@ -76,7 +87,7 @@ class RemoteSensorImport
             if (in_array($group['category'], ['sensor', 'other'], true) || ($meta['category'] ?? null) === 'pump') {
                 $group['category'] = $meta['category'] ?? 'sensor';
             }
-            $group['entities'][] = ['id' => $entity, 'name' => $name, 'unit' => $state['attributes']['unit_of_measurement'] ?? null];
+            $group['entities'][] = ['id' => $entity, 'imported' => isset($mapped[$entity]), 'name' => $name, 'unit' => $state['attributes']['unit_of_measurement'] ?? null];
             unset($group);
         }
 
@@ -92,8 +103,9 @@ class RemoteSensorImport
             if ($search !== '' && ! str_contains(Str::lower($haystack), $search)) {
                 continue;
             }
-            // A bounded preview is enough to review a device; imports expand on the server.
-            $group['entities'] = array_slice($group['entities'], 0, 5);
+            if (empty($criteria['include_channels'])) {
+                $group['entities'] = array_slice($group['entities'], 0, 5);
+            }
             $rows[] = $group;
         }
         usort($rows, fn ($a, $b) => strnatcasecmp($a['name'], $b['name']) ?: strcmp($a['id'], $b['id']));
@@ -102,15 +114,26 @@ class RemoteSensorImport
         return new LengthAwarePaginator(array_slice($rows, ($page - 1) * CollectionPagination::size($criteria), CollectionPagination::size($criteria)), count($rows), CollectionPagination::size($criteria), $page, ['path' => request()->url()]);
     }
 
-    public function importDevices(User $actor, array $deviceIds): array
+    public function importDevices(User $actor, array $deviceIds, ?array $entityIds = null): array
     {
         app(LocationAccess::class)->assertGlobal($actor);
         Gate::forUser($actor->fresh())->authorize('integrations.manage');
         $inventory = $this->deviceInventory();
+        $selected = $entityIds === null ? null : array_fill_keys($entityIds, true);
         $entities = [];
         foreach ($deviceIds as $id) {
             $group = $inventory['groups'][$id] ?? throw new MeasurementException('measurements.errors.entityMissing', 422);
-            $entities = array_merge($entities, array_column($group['entities'], 'id'));
+            $ids = array_column($group['entities'], 'id');
+            if ($selected !== null) {
+                $ids = array_filter($ids, fn ($key) => isset($selected[$key]));
+                if (! $ids) {
+                    throw new MeasurementException('measurements.errors.entityMissing', 422);
+                }
+            }
+            array_push($entities, ...$ids);
+        }
+        if ($selected !== null && array_diff_key($selected, array_fill_keys($entities, true))) {
+            throw new MeasurementException('measurements.errors.entityMissing', 422);
         }
         if (count($entities) > 1000) {
             throw new MeasurementException('measurements.validation.inputInvalid', 422);
@@ -134,7 +157,15 @@ class RemoteSensorImport
         }
         $devices = $inventory['devices'] ?? $this->client->devices($entities);
         $instance = $this->client->instanceKey();
-        $result = DB::transaction(function () use ($actor, $entities, $states, $devices, $instance, $inventory) {
+        $valves = [];
+        if ($this->client instanceof HomeAssistantClient) {
+            foreach ($states as $entity => $state) {
+                if (str_starts_with($entity, 'valve.') && $this->client->controlEntity($state) === $entity) {
+                    $valves[$this->sourceKey($devices[$entity], $entity)][] = $entity;
+                }
+            }
+        }
+        $result = DB::transaction(function () use ($actor, $entities, $states, $devices, $instance, $inventory, $valves) {
             // Serialize imports globally so distinct administrators reuse the same registry devices/types.
             DB::table('application_setup')->where('id', 1)->lockForUpdate()->firstOrFail();
             $current = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
@@ -186,6 +217,10 @@ class RemoteSensorImport
                 $asset = Asset::whereKey($device->asset_id)->lockForUpdate()->firstOrFail();
                 if ($asset->status === AssetStatus::Retired) {
                     throw new MeasurementException('measurements.errors.deviceRetired', 409);
+                }
+                // Bind a single new water valve, never pick between outputs or replace an explicit control.
+                if (($valves[$sourceKey] ?? []) === [$entity] && $asset->category === AssetCategory::Pump && ! $asset->pump_control) {
+                    $asset->update(['pump_control' => PumpControl::defaultHomeAssistantControl($instance, $entity)]);
                 }
                 $unit = $state['attributes']['unit_of_measurement'] ?? null;
                 $class = $state['attributes']['device_class'] ?? 'numeric';

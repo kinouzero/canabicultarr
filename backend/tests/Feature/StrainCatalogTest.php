@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class StrainCatalogTest extends TestCase
@@ -78,6 +79,65 @@ class StrainCatalogTest extends TestCase
         $this->assertArrayNotHasKey('sensor', $response->json('data'));
         $this->assertArrayNotHasKey('stock', $response->json('data'));
         Http::assertNothingSent();
+    }
+
+    public function test_seed_type_and_f1_are_independent_of_triploidy_and_preserved_on_partial_edits(): void
+    {
+        $id = $this->actingAs($this->admin())->postJson('/api/v1/strains', ['name' => 'Seed traits'])
+            ->assertCreated()->assertJsonPath('data.isTriploid', false)->assertJsonPath('data.isF1', false)
+            ->assertJsonPath('data.seedType', null)->json('data.id');
+        $url = '/api/v1/strains/'.$id;
+        $this->patchJson($url, ['version' => 1, 'is_triploid' => true, 'seed_type' => 'regular'])
+            ->assertOk()->assertJsonPath('data.isTriploid', true)->assertJsonPath('data.isF1', false)->assertJsonPath('data.seedType', 'regular');
+        $this->patchJson($url, ['version' => 2, 'is_f1' => true, 'seed_type' => 'auto'])
+            ->assertOk()->assertJsonPath('data.isTriploid', true)->assertJsonPath('data.isF1', true)->assertJsonPath('data.seedType', 'auto');
+        $this->patchJson($url, ['version' => 3, 'notes' => 'Keep traits'])->assertOk()
+            ->assertJsonPath('data.isTriploid', true)->assertJsonPath('data.isF1', true)->assertJsonPath('data.seedType', 'auto');
+        foreach (['is_triploid', 'is_f1', 'seed_type'] as $field) {
+            $this->patchJson($url, ['version' => 4, $field => 'unknown'])->assertUnprocessable();
+        }
+        $this->patchJson($url, ['version' => 4, 'is_triploid' => false, 'seed_type' => 'feminized'])
+            ->assertOk()->assertJsonPath('data.isTriploid', false)->assertJsonPath('data.isF1', true)->assertJsonPath('data.seedType', 'feminized');
+        $this->patchJson($url, ['version' => 5, 'is_f1' => false, 'seed_type' => null])->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.isTriploid', false)->assertJsonPath('data.isF1', false)->assertJsonPath('data.seedType', null);
+    }
+
+    public function test_batch_updates_only_explicit_traits_and_only_versions_changed_strains(): void
+    {
+        $first = Strain::create(['name' => 'First', 'is_triploid' => true, 'seed_type' => 'auto', 'notes' => 'Keep', 'duration_overrides' => ['growth' => 28]]);
+        $second = Strain::create(['name' => 'Second', 'is_f1' => true, 'classification' => 'hybrid', 'theoretical_yield' => '0.00', 'is_archived' => true]);
+        $third = Strain::create(['name' => 'Unselected']);
+        $this->actingAs(User::factory()->create(['permission_grants' => ['strains.manage']]))
+            ->patchJson('/api/v1/strains/batch', [
+                'strains' => [['id' => $first->id, 'version' => 1], ['id' => $second->id, 'version' => 1]],
+                'changes' => ['is_triploid' => false, 'is_f1' => true, 'seed_type' => null, 'classification' => 'hybrid', 'theoretical_yield' => '0'],
+            ])->assertNoContent();
+
+        $first->refresh();
+        $this->assertSame([false, true, null, 'hybrid', '0.00', 2], [$first->is_triploid, $first->is_f1, $first->seed_type, $first->classification, $first->theoretical_yield, $first->version]);
+        $this->assertSame('Keep', $first->notes);
+        $this->assertSame(['growth' => 28], $first->duration_overrides);
+        $this->assertSame(1, $second->fresh()->version);
+        $this->assertTrue($second->fresh()->is_archived);
+        $this->assertFalse($third->fresh()->is_f1);
+    }
+
+    public function test_batch_rejects_unauthorized_invalid_and_stale_edits_without_partial_updates(): void
+    {
+        $first = ['id' => Strain::create(['name' => 'First'])->id, 'version' => 1];
+        $second = ['id' => Strain::create(['name' => 'Second'])->id, 'version' => 1];
+        $url = '/api/v1/strains/batch';
+        $payload = ['strains' => [$first, $second], 'changes' => ['is_f1' => true]];
+        $this->actingAs(User::factory()->create())->patchJson($url, $payload)->assertForbidden();
+        $this->actingAs($this->admin());
+        foreach ([[], ['notes' => 'Overwritten'], ['seed_type' => 'other'], ['is_triploid' => null], ['source_url' => 'file:///local']] as $changes) {
+            $this->patchJson($url, ['changes' => $changes] + $payload)->assertUnprocessable();
+        }
+        $tooMany = array_map(fn () => ['id' => (string) Str::uuid(), 'version' => 1], range(1, 101));
+        $this->patchJson($url, ['strains' => $tooMany] + $payload)->assertUnprocessable();
+        $this->patchJson($url, ['strains' => [$first, $first]] + $payload)->assertUnprocessable();
+        $this->patchJson($url, ['strains' => [$first, ['version' => 2] + $second]] + $payload)->assertConflict();
+        $this->assertSame(2, Strain::where('is_f1', false)->where('version', 1)->count());
     }
 
     public function test_names_are_unique_case_insensitively_even_in_archives(): void

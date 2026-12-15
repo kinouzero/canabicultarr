@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, useId, watch } from 'vue';
+import { instanceDisplaySettings } from '../lib/date-time';
 import { useI18n } from 'vue-i18n';
 import { assetsApi, type PowerSettings } from '../api/assets';
 import Message from './AppMessage.vue';
@@ -8,7 +9,7 @@ const props = defineProps<{ assetId?: string; fixedProvider?: PowerSettings['pro
 const model = defineModel<PowerSettings | null>({ required: true });
 const { t } = useI18n(); const id = useId();
 function initialSettings(provider: PowerSettings['provider'], entity = ''): PowerSettings {
- return { provider, entity, mode: 'manual', on_at: null, off_at: null, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+ return { provider, entity, mode: 'manual', on_at: null, off_at: null, timezone: instanceDisplaySettings.value.timezone };
 }
 const provider = computed<PowerSettings['provider'] | ''>({
  get: () => props.fixedProvider ?? model.value?.provider ?? '',
@@ -23,7 +24,7 @@ const selectedEntity = computed({
  },
 });
 const targets = ref<{ id: string; name: string; disabled: boolean }[]>([]); const loading = ref(false); const error = ref(false); let sequence = 0;
-const zones = [...new Set(['UTC', Intl.DateTimeFormat().resolvedOptions().timeZone, ...Intl.supportedValuesOf('timeZone')])].sort();
+const zones = [...new Set(['UTC', instanceDisplaySettings.value.timezone, ...Intl.supportedValuesOf('timeZone')])].sort();
 async function load() { const current = ++sequence; targets.value = []; error.value = false; if (!provider.value || !props.allowBinding) { loading.value = false; return; } loading.value = true;
  try { const rows = await assetsApi.powerTargets(provider.value, props.assetId); if (current === sequence) targets.value = rows; }
  catch { if (current === sequence) error.value = true; } finally { if (current === sequence) loading.value = false; }

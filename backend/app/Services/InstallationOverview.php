@@ -69,7 +69,7 @@ class InstallationOverview
             'strains' => [
                 'active' => Strain::where('is_archived', false)->count(),
                 'archived' => Strain::where('is_archived', true)->count(),
-                'inUse' => Plant::whereNotIn('phase', ['planned', 'archived'])->distinct()->count('strain_id'),
+                'inUse' => Plant::whereNotIn('phase', Plant::INACTIVE_PHASES)->distinct()->count('strain_id'),
             ],
             'records' => [
                 'documents' => Document::where('is_archived', false)->count(),
@@ -129,7 +129,7 @@ class InstallationOverview
         $total = array_sum($byPhase);
 
         return [
-            'total' => $total, 'active' => $total - $byPhase['planned'] - $byPhase['archived'],
+            'total' => $total, 'active' => array_sum(array_diff_key($byPhase, array_flip(Plant::INACTIVE_PHASES))),
             'planned' => $byPhase['planned'], 'archived' => $byPhase['archived'], 'byPhase' => $byPhase,
             'lifecycleDue' => $lifecycleDue, 'wateringDue' => $wateringDue, 'due' => $lifecycleDue + $wateringDue - $overlap,
             'harvested' => Plant::whereNotNull('harvest_weight_grams')->count(),

@@ -67,10 +67,12 @@ async function apply() {
       }
     }
     if (!active) return;
-    if (completed.length) {
-      feedback.success(t('feedback.batch', { count: completed.length }));
-      emit('applied', completed);
-    }
+    if (failures.value.length) {
+      feedback.show(completed.length ? 'warning' : 'error', t('feedback.batchIncomplete', {
+        completed: completed.length, total: pending.value.length,
+      }));
+    } else feedback.success(t('feedback.batch', { count: completed.length }));
+    if (completed.length) emit('applied', completed);
     if (!failures.value.length) pending.value = null;
   } finally {
     busy.value = false;
@@ -79,7 +81,7 @@ async function apply() {
 </script>
 
 <template>
-  <NButton :type="destructive ? 'error' : 'default'" :aria-label="label" :title="label" :disabled="disabled || !rows.length" @click="open">
+  <NButton :data-action-icon="icon" :type="destructive ? 'error' : 'default'" :aria-label="label" :title="label" :disabled="disabled || !rows.length" @click="open">
     <template #icon><AppIcon :name="icon" /></template>{{ triggerLabel ?? label }}
   </NButton>
   <FormDialog v-if="pending" :visible="true" :title="title" :close-label="t('actions.cancel')" :icon="icon" size="compact" :busy="busy" @update:visible="!$event && (pending = null)">

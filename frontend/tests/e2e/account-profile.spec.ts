@@ -81,7 +81,7 @@ test('account security opens sensitive actions in dialogs, clears canceled secre
  await page.getByRole('button', { name: 'Modifier le mot de passe', exact: true }).click(); await (await revealTabbedControl(page.locator('#security-current-password'))).fill('fictional secret'); await page.getByRole('button', { name: 'Annuler', exact: true }).click();
  await page.getByRole('button', { name: 'Modifier le mot de passe', exact: true }).click(); await expect(page.locator('#security-current-password')).toHaveValue(''); await page.getByRole('button', { name: 'Annuler', exact: true }).click();
  await page.getByRole('button', { name: 'Déconnecter mes appareils', exact: true }).click(); await expect(page.locator('#security-revoke-password')).toBeVisible(); await page.getByRole('button', { name: 'Annuler', exact: true }).click();
- state.disablePassword(); await page.getByRole('button', { name: 'Actualiser la sécurité du compte', exact: true }).click(); await expect(page.getByRole('button', { name: 'Modifier le mot de passe', exact: true })).toBeDisabled(); expect(state.writes).toEqual([]); expect(state.errors).toEqual([]);
+ state.disablePassword(); await page.getByRole('button', { name: 'Recharger', exact: true }).click(); await expect(page.getByRole('button', { name: 'Modifier le mot de passe', exact: true })).toBeDisabled(); expect(state.writes).toEqual([]); expect(state.errors).toEqual([]);
 });
 
 test('account tabs separate identity, preferences and access and support browser history', async ({ page }) => {

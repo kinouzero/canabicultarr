@@ -3,15 +3,18 @@
 namespace Tests\Feature;
 
 use App\Models\Asset;
+use App\Models\AssetContext;
 use App\Models\HomeAssistantLink;
 use App\Models\HttpMeasurementSource;
 use App\Models\Measurement;
 use App\Models\MeasurementType;
 use App\Models\PermissionRole;
 use App\Models\Sensor;
+use App\Models\Site;
 use App\Models\User;
 use App\Services\HttpSourceAdministration;
 use App\Services\SourceDiagnostics;
+use App\Services\SourceInterruptions;
 use Carbon\CarbonImmutable;
 use Database\Seeders\AccessProfileSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -71,6 +74,53 @@ class SourceDiagnosticsTest extends TestCase
     private function read(User $actor, array $criteria = []): array
     {
         return app(SourceDiagnostics::class)->read($actor, $criteria);
+    }
+
+    public function test_silent_channels_are_enabled_sources_without_a_recent_reading(): void
+    {
+        $missing = $this->ha($this->sensor('Missing fixture'));
+        $stale = $this->sensor('Stale fixture');
+        $this->reading($stale, $old = $this->ha($stale), now()->toImmutable()->subDay());
+        $recent = $this->sensor('Recent fixture');
+        $this->reading($recent, $this->ha($recent, ['last_error' => 'measurements.errors.providerUnavailable']), now()->toImmutable()->subSecond());
+        $this->ha($this->sensor('Paused fixture'), ['is_enabled' => false]);
+        $result = $this->actingAs($this->admin())->getJson('/api/v1/integrations/sources?freshness=silent')
+            ->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('summary.total', 4);
+        $this->assertEqualsCanonicalizing([$missing->id, $old->id], array_column($result->json('data'), 'id'));
+    }
+
+    public function test_attention_filter_finds_missing_and_failing_sources_without_listing_paused_or_healthy_sources(): void
+    {
+        $admin = $this->admin();
+        $missing = $this->ha($this->sensor('Missing fixture'));
+        $failed = $this->ha($this->sensor('Failed fixture'), ['last_error' => 'measurements.errors.providerUnavailable']);
+        $healthy = $this->sensor('Healthy fixture');
+        $this->reading($healthy, $this->ha($healthy), now()->toImmutable()->subMinute());
+        $this->ha($this->sensor('Paused fixture'), ['is_enabled' => false]);
+
+        $result = $this->actingAs($admin)->getJson('/api/v1/integrations/sources?issues_only=1')->assertOk()
+            ->assertJsonPath('summary.total', 4)->assertJsonPath('summary.issues', 2)->assertJsonCount(2, 'data');
+        $this->assertEqualsCanonicalizing([$missing->id, $failed->id], array_column($result->json('data'), 'id'));
+    }
+
+    public function test_attention_sort_prioritizes_failures_before_pagination_and_respects_the_selected_order(): void
+    {
+        $admin = $this->admin();
+        $this->ha($this->sensor('A paused'), ['is_enabled' => false]);
+        $healthy = $this->sensor('B healthy');
+        $this->reading($healthy, $this->ha($healthy), now()->toImmutable()->subMinute());
+        $failing = $this->sensor('C recent but failing');
+        $this->reading($failing, $this->ha($failing, ['last_error' => 'measurements.errors.providerUnavailable']), now()->toImmutable()->subMinute());
+        $this->ha($this->sensor('D missing'));
+
+        $this->actingAs($admin)->getJson('/api/v1/integrations/sources?sort=issues_desc&per_page=1')
+            ->assertOk()->assertJsonPath('summary.issues', 2)->assertJsonPath('data.0.sensorName', 'C recent but failing');
+        $this->getJson('/api/v1/integrations/sources?sort=issues_desc&per_page=1&page=2')
+            ->assertOk()->assertJsonPath('data.0.sensorName', 'D missing');
+        $this->getJson('/api/v1/integrations/sources?sort=name_asc')
+            ->assertOk()->assertJsonPath('data.0.sensorName', 'A paused');
+        $this->getJson('/api/v1/integrations/sources?sort=issues_asc&state=enabled')
+            ->assertOk()->assertJsonPath('data.0.sensorName', 'B healthy')->assertJsonPath('summary.issues', 2);
     }
 
     public function test_guests_members_and_nonintegration_delegates_cannot_read_source_diagnostics(): void
@@ -338,5 +388,86 @@ class SourceDiagnosticsTest extends TestCase
         $member = User::factory()->create();
         $this->actingAs($member)->getJson($path)->assertOk()->assertJsonPath('data.id', $sensor->id)->assertJsonPath('data.device.name', 'Fictional Diagnostic Device');
         $this->getJson('/api/v1/sensors/00000000-0000-4000-8000-000000000001')->assertNotFound();
+    }
+
+    public function test_interruption_groups_failures_and_records_recovery_without_commands(): void
+    {
+        $this->actingAs($this->admin());
+        $sensor = $this->sensor();
+        $link = $this->ha($sensor);
+        foreach (['Private detail', 'Another private value', null] as $error) {
+            SourceInterruptions::observe('home_assistant', $link->id, $sensor, $error);
+        }
+        app(SourceDiagnostics::class)->monitor();
+        $url = '/api/v1/integrations/sources/home_assistant/'.$link->id.'/interruptions';
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.failures', 2)->assertJsonPath('data.0.reason', 'unavailable')->assertJsonMissing(['reason' => 'Private detail'])->assertJsonPath('data.0.end', fn ($at) => is_string($at));
+        $this->actingAs(User::factory()->create())->getJson($url)->assertForbidden();
+    }
+
+    public function test_maintenance_postponement_reuses_the_task_and_records_recurrence(): void
+    {
+        $this->actingAs($operator = $this->admin());
+        $asset = $this->sensor()->device;
+        $path = '/api/v1/assets/'.$asset->id.'/maintenance';
+        $due = '/api/v1/assets/maintenance-due';
+        $date = now()->subDay()->toDateString();
+        $this->postJson($path, ['action' => 'plan', 'title' => 'Inspect', 'due_on' => $date, 'repeat_days' => 7])->assertNoContent();
+        $id = $this->getJson($due)->assertOk()->assertJsonCount(1, 'data')->json('data.0.id');
+        $inbox = '/api/v1/notifications/inbox?summary=1';
+        $this->getJson($inbox)->assertOk()->assertJsonPath('data.maintenanceDue', 1);
+        $this->actingAs(User::factory()->create(['location_access' => []]))->getJson($inbox)->assertOk()->assertJsonPath('data.maintenanceDue', 0);
+        $this->actingAs($operator);
+        $change = ['id' => $id, 'action' => 'postpone', 'version' => 1, 'due_on' => now()->addDays(3)->toDateString()];
+        $this->postJson($path, $change)->assertNoContent();
+        $this->postJson($path, $change)->assertConflict();
+        $this->getJson($due)->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/notifications/inbox')->assertOk()->assertJsonPath('data.maintenanceDue', 0);
+        $this->postJson($path, ['id' => $id, 'action' => 'complete', 'version' => 2])->assertNoContent();
+        $this->getJson($path)->assertJsonCount(1, 'data')->assertJsonPath('data.0.version', 3);
+        $this->getJson($path.'/history')->assertOk()->assertJsonCount(3, 'data');
+        $this->actingAs(User::factory()->create())->postJson($path, ['action' => 'cancel', 'id' => $id, 'version' => 3])->assertForbidden();
+        $this->actingAs(User::factory()->create(['location_access' => []]))->getJson($path)->assertNotFound();
+    }
+
+    public function test_day_journal_only_shows_readings_from_the_requested_historical_site(): void
+    {
+        $actor = $this->admin();
+        $this->actingAs($actor);
+        $site = Site::create(['name' => 'Historical']);
+        $other = Site::create(['name' => 'Other']);
+        $sensor = $this->sensor();
+        $link = $this->ha($sensor);
+        $instant = CarbonImmutable::parse('2026-03-29 21:58 UTC');
+        $this->reading($sensor, $link, $instant);
+        $this->reading($sensor, $link, $instant->addMinutes(2));
+        $ctx = AssetContext::create(['asset_id' => $sensor->asset_id, 'effective_at' => $instant, 'fingerprint' => hash('sha256', 'context'), 'snapshot' => []]);
+        $locations = DB::table('asset_context_locations');
+        $locations->insert(['asset_context_id' => $ctx->id, 'site_id' => $site->id]);
+        Measurement::where('sensor_id', $sensor->id)->update(['asset_context_id' => $ctx->id]);
+        config(['app.display_timezone' => 'Europe/Paris']);
+        $url = '/api/v1/journal/visual?day=2026-03-29&location_kind=site&location_id=';
+        $this->getJson($url.$site->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.target', $sensor->id);
+        $this->getJson('/api/v1/journal/visual?day=2026-03-30')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($url.$other->id)->assertOk()->assertJsonCount(0, 'data');
+        $locations->insert(['asset_context_id' => $ctx->id, 'site_id' => $other->id]);
+        $this->getJson($url.$site->id)->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs(User::factory()->create(['location_access' => []]))->getJson($url.$site->id)->assertNotFound();
+    }
+
+    public function test_poll_groups_silence_and_a_new_reading_closes_the_outage(): void
+    {
+        $this->actingAs($this->admin());
+        $sensor = $this->sensor();
+        $link = $this->ha($sensor);
+        $this->reading($sensor, $link, CarbonImmutable::now()->subHour());
+        $service = app(SourceDiagnostics::class);
+        $service->monitor();
+        $service->monitor();
+        $url = '/api/v1/integrations/sources/home_assistant/'.$link->id.'/interruptions';
+        $this->getJson($url)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.failures', 1)->assertJsonPath('data.0.reason', 'silent');
+        $this->reading($sensor, $link, CarbonImmutable::now()->subSecond());
+        $service->monitor();
+        $this->getJson($url)->assertJsonPath('data.0.end', fn ($at) => is_string($at));
+        Http::assertNothingSent();
     }
 }

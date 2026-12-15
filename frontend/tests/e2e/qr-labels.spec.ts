@@ -27,6 +27,17 @@ async function decodedImage(page: Page, source: string) {
  return decodeQR({ ...image, data: Uint8Array.from(image.data) });
 }
 
+async function interceptPrint(page: Page) {
+ // Intercept only this iframe's native print call; no system printer is involved.
+ await page.evaluate(() => {
+  const append = document.body.append.bind(document.body);
+  document.body.append = (...nodes: (Node | string)[]) => {
+   append(...nodes);
+   for (const node of nodes) if (node instanceof HTMLIFrameElement && node.contentWindow) node.contentWindow.print = () => node.setAttribute('data-print-requested', 'true');
+  };
+ });
+}
+
 test('readers can export decodable QR images and print escaped record labels without changing records', async ({ page }, testInfo) => {
  const { stock, errors, mutations } = await stockRoutes(page);
  await page.goto('/inventory?stock=stock-qr&q=private');
@@ -54,14 +65,7 @@ test('readers can export decodable QR images and print escaped record labels wit
   const source = format === 'SVG' ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(bytes.toString())}` : `data:image/png;base64,${bytes.toString('base64')}`;
   expect(await decodedImage(page, source)).toBe(target);
  }
- // Intercept only this iframe's native print call; no system printer is involved.
- await page.evaluate(() => {
-  const append = document.body.append.bind(document.body);
-  document.body.append = (...nodes: (Node | string)[]) => {
-   append(...nodes);
-   for (const node of nodes) if (node instanceof HTMLIFrameElement && node.contentWindow) node.contentWindow.print = () => node.setAttribute('data-print-requested', 'true');
-  };
- });
+ await interceptPrint(page);
  await dialog.getByRole('button', { name: 'Imprimer', exact: true }).click();
  const frame = page.locator('iframe[data-print-requested="true"]'); await expect(frame).toHaveCount(1);
  await expect(frame.contentFrame().locator('h1')).toHaveText(stock.name);
@@ -87,4 +91,35 @@ test('mobile QR labels retain their parent and missing record links cannot produ
  await expect(page.getByRole('alert')).toBeVisible();
  await expect(page.getByRole('button', { name: 'QR code', exact: true })).toHaveCount(0);
  expect(mutations).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('strain QR sheets preview each page and print the selection with stable links and escaped titles', async ({ page }) => {
+ const { errors } = await insightRoutes(page);
+ const strains = Array.from({ length: 11 }, (_, i) => ({
+  id: 'qr-strain-' + i, name: 'Seed <script>alert(1)</script> ' + i, durationOverrides: {}, isArchived: false,
+  canManage: true, version: 1, classification: 'hybrid', seedStock: null, theoreticalYield: null,
+ }));
+ await page.route('**/api/v1/auth/user', route => route.fulfill({ json: { data: { id: 'insight-reader', name: 'Fictional user', permissions: ['strains.manage'], isActive: true } } }));
+ await page.route('**/api/v1/strains?*', route => route.fulfill({ json: { data: strains, meta: { current_page: 1, last_page: 1, per_page: 20, total: strains.length } } }));
+ await page.goto('/strains');
+ await page.getByRole('button', { name: 'Sélectionner toutes les cartes visibles' }).click();
+ await page.getByRole('button', { name: 'Planche d’étiquettes QR' }).click();
+ const dialog = page.getByRole('dialog', { name: 'Planche d’étiquettes QR' });
+ const images = dialog.locator('.sheet-page img');
+ await expect(images).toHaveCount(11);
+ await dialog.locator('select').selectOption('3');
+ await expect(images).toHaveCount(10);
+ await dialog.getByRole('button', { name: 'Planche suivante' }).click();
+ await expect(images).toHaveCount(1);
+ expect(await decodedImage(page, (await images.first().getAttribute('src'))!)).toBe(new URL(page.url()).origin + '/strains?strain=qr-strain-10');
+ await interceptPrint(page);
+ await dialog.getByRole('button', { name: 'Imprimer' }).click();
+ const frame = page.locator('iframe[data-print-requested="true"]');
+ await expect(frame.contentFrame().locator('section')).toHaveCount(2);
+ await expect(frame.contentFrame().locator('article')).toHaveCount(11);
+ await expect(frame.contentFrame().locator('strong').first()).toHaveText(strains[0]!.name);
+ await expect(frame.contentFrame().locator('script')).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await expect(frame).toHaveCount(0);
+ expect(errors).toEqual([]);
 });

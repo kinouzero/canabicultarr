@@ -14,6 +14,7 @@ use Database\Seeders\AccessProfileSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class BluetoothDevicesTest extends TestCase
@@ -215,12 +216,9 @@ class BluetoothDevicesTest extends TestCase
 
     public function test_empty_schema_rollback_and_reapply_preserve_measurement_quality_guards(): void
     {
-        $migration = require database_path('migrations/2026_11_17_010000_create_bluetooth_devices.php');
-        $address = require database_path('migrations/2026_11_17_020000_add_bluetooth_server_address.php');
-        $address->down();
-        $migration->down();
-        $migration->up();
-        $address->up();
+        $this->reapplySchemaFrom('2026_11_17_010000_create_bluetooth_devices.php');
+        $this->assertTrue(Schema::hasIndex('measurements', 'measurements_bluetooth_link_id_idx'));
+
         $this->actingAs($this->admin);
         $device = $this->pair();
         $this->store($device, $this->reading($device));

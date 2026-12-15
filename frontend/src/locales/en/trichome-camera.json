@@ -1,0 +1,18 @@
+{
+  "preview": "Live camera preview",
+  "starting": "Waiting for camera access…",
+  "start": "Start camera",
+  "stop": "Stop camera",
+  "freeze": "Freeze frame",
+  "take": "Take photo",
+  "import": "Import photo",
+  "liveError": "Live video is unavailable. Use HTTPS or localhost and allow camera access.",
+  "cameraError": "Live video is unavailable. Check your HTTPS connection and camera permissions, or use a photo.",
+  "fileError": "Couldn’t open this photo. Choose a JPEG, PNG or WebP image up to 10 MiB and 50 megapixels.",
+  "zoom": "Camera zoom",
+  "digitalZoom": "Digital zoom",
+  "manual": "Manual focus",
+  "auto": "Autofocus",
+  "tap": "Tap the preview to focus.",
+  "nativeFocus": "For more control over focus, use “Take photo” to open your device’s camera."
+}

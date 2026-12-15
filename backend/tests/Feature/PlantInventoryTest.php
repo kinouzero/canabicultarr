@@ -11,7 +11,9 @@ use App\Models\Site;
 use App\Models\StorageLocation;
 use App\Models\Strain;
 use App\Models\User;
+use App\Rules\StockQuantity;
 use App\Services\Inventory;
+use App\Services\InventoryAnalysis;
 use App\Services\LocationAccess;
 use App\Services\PlantTracking;
 use Database\Seeders\AccessProfileSeeder;
@@ -90,6 +92,102 @@ class PlantInventoryTest extends TestCase
         $this->patchJson('/api/v1/lifecycle-settings', ['version' => $settings->fresh()->version, 'durations' => $settings->durations, 'stages' => $stages])->assertUnprocessable();
     }
 
+    public function test_revising_an_action_keeps_the_original_and_reconciles_only_the_difference(): void
+    {
+        $item = $this->item('fertilizer');
+        $base = '/api/v1/plants/'.$this->plant->id;
+        $payload = $this->watering(['comment' => 'Original', 'water_liters' => '2', 'fertilizers' => [$this->usage($item, '3')]]);
+        $this->postJson($base.'/waterings', $payload)->assertOk();
+        $event = $this->plant->events()->where('kind', 'watered')->sole();
+        $url = $base.'/events/'.$event->id.'/revisions';
+        $data = ['version' => $this->plant->fresh()->version, 'water_liters' => '1.5', 'reason' => 'Wrong volume', 'comment' => 'Corrected'];
+        $this->postJson($url, ['reason' => 'No change', 'version' => $data['version'], 'water_liters' => '2.000'])->assertUnprocessable();
+        $this->postJson($url, $data)->assertNoContent();
+        $this->postJson($url, $data)->assertConflict();
+        $this->assertSame(95500, $item->fresh()->total_units);
+        $this->assertSame(95500, $item->balances()->sole()->quantity_units);
+        $this->assertSame('Original', $event->fresh()->comment);
+        $this->getJson($base.'/events')->assertOk()->assertJsonPath('data.0.comment', 'Corrected')
+            ->assertJsonPath('data.0.occurredAt', $event->occurred_at->toISOString())
+            ->assertJsonPath('data.0.watering.fertilizers.0.quantity', '4.500');
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.reason', 'Wrong volume')
+            ->assertJsonPath('data.0.previous.watering.water_liters', '2')->assertJsonPath('data.0.corrected.watering.water_liters', '1.5');
+        $this->assertSame('4.500', app(InventoryAnalysis::class)->read(30)['consumption'][0]['quantity']);
+
+        $data['version']++;
+        $this->postJson($url, [...$data, 'with_products' => false])->assertNoContent();
+        $this->assertSame(100000, $item->fresh()->total_units);
+        $this->assertCount(0, app(InventoryAnalysis::class)->read(30)['consumption']);
+        $this->getJson($base.'/events')->assertJsonPath('data.0.watering.withProducts', false)
+            ->assertJsonCount(0, 'data.0.watering.fertilizers')->assertJsonCount(0, 'data.0.snapshot.watering.fertilizers')
+            ->assertJsonPath('data.0.watering.restorableFertilizers.0.dosePerLiter', '3.000');
+        $data['version']++;
+        $this->postJson($url, [...$data, 'with_products' => true])->assertNoContent();
+        $this->assertSame(95500, $item->fresh()->total_units);
+        $this->assertSame('4.500', app(InventoryAnalysis::class)->read(30)['consumption'][0]['quantity']);
+        $this->postJson($base.'/waterings', $payload)->assertOk();
+        $this->assertSame(95500, $item->fresh()->total_units);
+    }
+
+    public function test_editors_without_inventory_rights_can_only_correct_unrelated_fields(): void
+    {
+        $item = $this->item('fertilizer');
+        $base = '/api/v1/plants/'.$this->plant->id;
+        $this->postJson($base.'/waterings', $this->watering(['water_liters' => '1', 'fertilizers' => [$this->usage($item, '2')]]))->assertOk();
+        $event = $this->plant->events()->where('kind', 'watered')->sole();
+        $url = $base.'/events/'.$event->id.'/revisions';
+        $editor = User::factory()->create(['permission_grants' => ['plants.manage']]);
+        $this->actingAs($editor)->getJson($base)->assertOk()->assertJsonPath('data.canConsume', false);
+        $data = ['reason' => 'Entry error', 'version' => $this->plant->fresh()->version];
+        $this->postJson($url, [...$data, 'water_liters' => '2'])->assertForbidden();
+        $this->postJson($url, [...$data, 'comment' => 'Fixed'])->assertNoContent();
+        $this->assertSame(98000, $item->fresh()->total_units);
+        $this->plant->update(['phase' => 'archived']);
+        $this->getJson($base)->assertOk()->assertJsonPath('data.canManage', false)->assertJsonPath('data.canReviewCorrections', true);
+        $this->getJson($url)->assertOk()->assertJsonPath('data.0.corrected.comment', 'Fixed');
+        $this->postJson($url, ['reason' => 'Archived', 'version' => $this->plant->fresh()->version, 'comment' => 'Too late'])->assertConflict();
+        $this->assertDatabaseCount('plant_event_revisions', 1);
+    }
+
+    public function test_later_physical_count_prevents_overwriting_stock_but_allows_a_note(): void
+    {
+        $item = $this->item('fertilizer');
+        $base = '/api/v1/plants/'.$this->plant->id;
+        $this->postJson($base.'/waterings', $this->watering(['water_liters' => '2', 'fertilizers' => [$this->usage($item, '3')]]))->assertOk();
+        $event = $this->plant->events()->where('kind', 'watered')->sole();
+        $url = $base.'/events/'.$event->id.'/revisions';
+        app(Inventory::class)->record($this->admin, $item, [
+            'kind' => 'count', 'quantity' => '90', 'version' => $item->fresh()->version,
+            'request_id' => (string) Str::uuid(), 'reason' => 'Physical count', 'destination' => ['id' => $this->storage->id],
+        ]);
+        $data = ['reason' => 'Entry error', 'version' => $this->plant->fresh()->version];
+        $this->postJson($url, [...$data, 'water_liters' => '1'])->assertConflict()->assertJsonPath('error.code', 'plants.correction.recounted');
+        $this->postJson($url, [...$data, 'comment' => 'Fixed'])->assertNoContent();
+        $this->assertSame(90000, $item->fresh()->total_units);
+        $this->assertDatabaseCount('plant_event_revisions', 1);
+    }
+
+    public function test_invalid_or_unauthorized_revisions_cannot_partially_change_stock_or_history(): void
+    {
+        $items = collect([$this->item('fertilizer'), $this->item('fertilizer')])->sortBy('id')->values();
+        $base = '/api/v1/plants/'.$this->plant->id;
+        $payload = $this->watering(['water_liters' => '1', 'fertilizers' => [$this->usage($items[0], '1'), $this->usage($items[1], '2')]]);
+        $this->postJson($base.'/waterings', $payload)->assertOk();
+        $event = $this->plant->events()->where('kind', 'watered')->sole();
+        $url = $base.'/events/'.$event->id.'/revisions';
+        $data = ['version' => $this->plant->fresh()->version, 'water_liters' => '60', 'reason' => 'Fix amount'];
+        $this->postJson($url, [...$data, 'reason' => ' '])->assertUnprocessable();
+        $this->postJson($url, [...$data, 'amounts' => [['movement_id' => (string) Str::uuid(), 'value' => '1']]])->assertUnprocessable();
+        $this->postJson($url, $data)->assertConflict();
+        $this->assertSame(99000, $items[0]->fresh()->total_units);
+        $this->assertSame(98000, $items[1]->fresh()->total_units);
+        $this->assertSame($data['version'], $this->plant->fresh()->version);
+        $this->actingAs(User::factory()->create())->getJson($url)->assertForbidden();
+        $this->postJson($url, $data)->assertForbidden();
+        $this->assertDatabaseCount('plant_event_revisions', 0);
+        $this->assertDatabaseCount('plant_stock_adjustments', 0);
+    }
+
     public function test_watering_uses_exact_doses_records_history_and_retries_without_double_consumption(): void
     {
         $item = $this->item('fertilizer');
@@ -103,6 +201,85 @@ class PlantInventoryTest extends TestCase
         $this->getJson('/api/v1/plants/'.$this->plant->id.'/events')->assertOk()->assertJsonPath('data.0.watering.waterLiters', '1.5')->assertJsonPath('data.0.watering.fertilizers.0.quantity', '3.500');
         $payload['water_liters'] = '2';
         $this->postJson($url, $payload)->assertConflict();
+    }
+
+    public function test_offline_recipe_uses_allowed_balances_and_retries_without_double_consumption(): void
+    {
+        $product = $this->item('fertilizer', '4');
+        $other = $this->item('fertilizer', '10');
+        $private = StorageLocation::create(['name' => 'Private shelf']);
+        app(Inventory::class)->record($this->admin, $product, [
+            'kind' => 'receipt', 'quantity' => '20', 'version' => $product->version, 'request_id' => (string) Str::uuid(),
+            'reason' => 'Fixture stock', 'destination' => ['id' => $private->id],
+        ]);
+        $usage = [...$this->usage($product, '2.500'), 'balance_id' => $product->balances()->where('storage_location_id', $this->storage->id)->firstOrFail()->id];
+        $settings = LifecycleSetting::findOrFail(1);
+        $stages = $settings->stages;
+        $stages[1]['water_liters'] = '1.000';
+        $stages[1]['fertilizer_periods'] = [[
+            'id' => (string) Str::uuid(), 'name' => null, 'unit' => 'days', 'start' => 0, 'end' => null,
+            'products' => [['inventory_item_id' => $product->id, 'dose_per_liter' => '2.000']],
+        ]];
+        $settings->update(['stages' => $stages]);
+        $competingPlant = app(PlantTracking::class)->create($this->admin, [
+            'name' => 'Competing plant', 'strain_id' => $this->plant->strain_id, 'request_id' => (string) Str::uuid(),
+            'location' => ['type' => 'site', 'id' => $this->site->id],
+        ]);
+        $grower = User::factory()->create([
+            'permission_role_ids' => [AccessProfileSeeder::defaultProfile('cultivation_manager')->id],
+            'inventory_location_access' => [$this->storage->id],
+        ]);
+        $this->actingAs($grower);
+        $base = 'https://localhost/api/v1/account/mobile-devices';
+        $code = $this->postJson($base.'/pairing')->assertCreated()->json('data.code');
+        $device = $this->postJson($base.'/redeem', ['code' => $code, 'label' => 'Phone'])->assertCreated()->json('data.id');
+        $version = $this->getJson($base.'/offline-sites')->assertOk()->json('data.version');
+        $catalog = $this->getJson($base.'/offline-plants?version='.$version)->assertOk()
+            ->assertJsonCount(2, 'data.plants');
+        $savedPlants = collect($catalog->json('data.plants'))->keyBy('id');
+        $this->assertSame('1.000', $savedPlants[$this->plant->id]['waterLiters']);
+        foreach ($savedPlants as $savedPlant) {
+            $recipe = $savedPlant['wateringRecipe']['products'][0];
+            $this->assertSame('2.000', $recipe['dose']);
+            $this->assertCount(1, $recipe['balances']);
+            $this->assertSame($usage['balance_id'], $recipe['balances'][0]['id']);
+        }
+        $this->assertStringNotContainsString($private->name, $catalog->getContent());
+        $url = $base.'/offline-watering/'.$this->plant->id;
+        $input = $this->watering([
+            'water_liters' => '1.500', 'fertilizers' => [$usage], 'occurred_at' => now()->toISOString(),
+            'account_id' => $grower->uuid, 'device_id' => $device,
+        ]);
+        $competingDraft = [
+            ...$input, 'request_id' => (string) Str::uuid(), 'version' => $savedPlants[$competingPlant->id]['version'],
+        ];
+        $this->postJson($url, [...$input, 'fertilizers' => [$this->usage($other, '1')]])->assertConflict()
+            ->assertJsonPath('error.code', 'offlinePlants.recipeChanged');
+        $this->postJson($url, $input)->assertOk();
+        $this->postJson($url, $input)->assertOk();
+        $this->assertSame(20250, $product->fresh()->total_units);
+        $this->assertSame(1, $this->plant->events()->where('kind', 'watered')->count());
+        $this->postJson($base.'/offline-watering/'.$competingPlant->id, $competingDraft)
+            ->assertUnprocessable()->assertJsonPath('errors.stock.0', 'plants.stock.insufficientStock');
+        $this->assertSame(20250, $product->fresh()->total_units);
+        $this->assertSame(250, $product->balances()->findOrFail($usage['balance_id'])->quantity_units);
+        $this->assertSame($competingDraft['version'], $competingPlant->fresh()->version);
+        $this->assertFalse($competingPlant->events()->where('kind', 'watered')->exists());
+
+        $flowering = array_search('flowering', array_column($stages, 'id'), true);
+        $stages[$flowering]['fertilizer_periods'] = $stages[1]['fertilizer_periods'];
+        $settings->update(['stages' => $stages]);
+        $this->plant->fresh()->forceFill([
+            'phase' => 'flowering', 'phase_started_at' => now()->subWeek(), 'phase_due_at' => now()->addDay(),
+            'duration_snapshot' => ['durations' => ['flush' => 2]],
+        ])->save();
+        $updatedPlants = $this->getJson($base.'/offline-plants?version='.$version)->assertOk()->json('data.plants');
+        $updatedPlant = collect($updatedPlants)->firstWhere('id', $this->plant->id);
+        $this->assertSame('flowering', $updatedPlant['phase']);
+        $this->assertNull($updatedPlant['wateringRecipe']);
+        $afterPhaseChange = [...$input, 'request_id' => (string) Str::uuid(), 'version' => $this->plant->fresh()->version];
+        $this->postJson($url, $afterPhaseChange)->assertConflict()->assertJsonPath('error.code', 'offlinePlants.recipeChanged');
+        $this->assertSame(20250, $product->fresh()->total_units);
     }
 
     public function test_insufficient_stock_rolls_back_all_products_watering_and_version(): void
@@ -130,6 +307,22 @@ class PlantInventoryTest extends TestCase
         $this->assertSame(100000, $item->fresh()->total_units);
     }
 
+    public function test_correcting_substrate_does_not_repeat_the_transition(): void
+    {
+        $item = $this->item('substrate', '30', 'l');
+        $this->action('plant', ['substrates' => [$this->usage($item, '2', false)]])->assertOk();
+        $plant = $this->plant->fresh();
+        $event = $plant->events()->get()->first(fn ($event) => ! empty($event->snapshot['substrates']));
+        $this->postJson('/api/v1/plants/'.$plant->id.'/events/'.$event->id.'/revisions', [
+            'version' => $plant->version, 'reason' => 'Wrong container size',
+            'amounts' => [['movement_id' => $event->snapshot['substrates'][0]['movementId'], 'value' => '1.75']],
+        ])->assertNoContent();
+        $this->assertSame(28250, $item->fresh()->total_units);
+        $this->assertSame($plant->phase, $plant->fresh()->phase);
+        $this->assertSame('1.750', $event->fresh()->currentValues()['substrates'][0]['quantity']);
+        $this->assertSame('2.000', $event->fresh()->snapshot['substrates'][0]['quantity']);
+    }
+
     public function test_substrate_and_pot_change_with_recovery_or_discard_are_atomic_and_idempotent(): void
     {
         $substrate = $this->item('substrate', '30', 'l');
@@ -148,6 +341,16 @@ class PlantInventoryTest extends TestCase
         $this->action('repot_flowering', ['container' => $container($small, 'discard')])->assertOk();
         $this->assertSame(1000, $large->fresh()->total_units);
         $this->assertSame(1000, $small->fresh()->total_units);
+    }
+
+    public function test_return_container_without_issuing_a_replacement(): void
+    {
+        $item = $this->item('container', '2', 'piece', '3');
+        $this->action('plant', ['container' => ['inventory_item_id' => $item->id, 'balance_id' => $item->balances()->first()->id, 'previous' => null]])->assertOk();
+        $this->action('repot_growth', ['container' => ['previous' => 'recover', 'remove' => true]])->assertOk()->assertJsonPath('data.container', null);
+        $this->assertSame(2000, $item->fresh()->total_units);
+        $this->action('repot_flowering', ['container' => ['previous' => 'recover', 'remove' => true]])->assertUnprocessable();
+        $this->assertSame(2000, $item->fresh()->total_units);
     }
 
     public function test_unavailable_stage_destination_rolls_back_substrate_pot_and_event(): void
@@ -194,5 +397,43 @@ class PlantInventoryTest extends TestCase
         $input = ['inventory_item_id' => $item->id, 'balance_id' => $item->balances()->withoutGlobalScopes()->first()->id, 'unit' => 'ml', 'dose_per_liter' => '1'];
         $this->actingAs($user->fresh())->postJson('/api/v1/plants/'.$this->plant->id.'/waterings', $this->watering(['water_liters' => '1', 'fertilizers' => [$input]]))->assertUnprocessable();
         $this->assertSame(100000, $item->fresh()->total_units);
+    }
+
+    public function test_family_is_scoped_bounded_and_tolerates_cycles_and_missing_links(): void
+    {
+        $copy = function ($source, $name) {
+            $child = $source->replicate(['creation_key', 'creation_hash', 'request_id', 'created_request_id'])->unsetRelations();
+            $child->forceFill(['creation_key' => (string) Str::uuid(), 'creation_hash' => hash('sha256', $name), 'name' => $name, 'is_cutting' => true, 'source_plant_id' => $source->id])->save();
+
+            return $child;
+        };
+        $child = $copy($this->plant, 'First');
+        $other = Site::create(['name' => 'Hidden site']);
+        $leaf = $copy($child, 'Second');
+        $base = '/api/v1/plants/';
+        $url = $base.$this->plant->id.'/lineage';
+        $this->getJson($url.'?depth=6')->assertUnprocessable();
+        $this->getJson($url.'?depth=1')->assertOk()->assertJsonCount(1, 'data.children');
+        $this->getJson($url)->assertOk()->assertJsonCount(2, 'data.children');
+        $this->plant->forceFill(['is_cutting' => true, 'source_plant_id' => $leaf->id])->save();
+        $this->getJson($url)->assertOk()->assertJsonCount(2, 'data.parents')->assertJsonCount(0, 'data.children');
+        $this->plant->forceFill(['is_cutting' => false, 'source_plant_id' => null])->save();
+        $leaf->forceFill(['site_id' => $other->id])->save();
+        $this->actingAs(User::factory()->create(['location_access' => [['type' => 'site', 'id' => $this->site->id]]]))->getJson($url)->assertOk()->assertJsonMissing(['name' => 'Second'])->assertJsonCount(1, 'data.children');
+        $this->actingAs($this->admin);
+        $child->delete();
+        $this->getJson($base.$leaf->id.'/lineage')->assertOk()->assertJsonPath('data.missing', true);
+    }
+
+    public function test_archive_sums_only_recorded_water_and_authorized_stock(): void
+    {
+        $base = '/api/v1/plants/'.$this->plant->id;
+        $this->getJson($base.'/archive-summary')->assertNotFound();
+        $item = $this->item('fertilizer');
+        $this->postJson($base.'/waterings', $this->watering(['water_liters' => '2', 'fertilizers' => [$this->usage($item, '3')]]))->assertOk();
+        $this->plant->fresh()->forceFill(['phase' => 'archived'])->save();
+        $this->getJson($base.'/archive-summary')->assertOk()->assertJsonPath('data.knownVolumes', 1)->assertJsonPath('data.weightGrams', null)
+            ->assertJsonPath('data.consumption.0.unit', 'ml')->assertJsonPath('data.consumption.0.quantity', StockQuantity::format(6000));
+        $this->actingAs(User::factory()->create(['inventory_location_access' => []]))->getJson($base.'/archive-summary')->assertOk()->assertJsonCount(0, 'data.consumption');
     }
 }

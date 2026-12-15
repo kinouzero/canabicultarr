@@ -44,14 +44,18 @@ test('location galleries preserve hierarchy and metadata through library selecti
     else Object.assign(record, { name: input.name, code: input.code ?? record.code, description: input.description, wateringAlertDays: input.watering_alert_days });
     return data(record);
    }
-   if (path.endsWith('/rooms')) return list([records[1]]);
-   if (path.endsWith('/zones')) return list([records[2]]);
-   if (path.endsWith('/sites')) return list([records[0]]);
+   if (path.endsWith('/rooms')) return list([{ ...records[1], plantCount: 3 }]);
+   if (path.endsWith('/zones')) return list([{ ...records[2], plantCount: 0 }]);
+   if (path.endsWith('/sites')) return list([{ ...records[0], zoneCount: 1, plantCount: 5 }]);
   }
   return route.fallback();
  });
  await page.reload(); await openModule(page, 'locations');
  for (const [index, record] of records.entries()) {
+  const counts = page.locator('.location-facts .location-count');
+  await expect(counts.locator('dt')).toHaveText([['Plantes', 'Pièces', 'Zones'], ['Plantes', 'Zones'], ['Plantes']][index]!);
+  const totals = [['5', '1', '1'], ['3', '1'], ['0']][index]!;
+  await expect(counts.locator('dd')).toHaveText(totals);
   if (process.env.RECORD_CARD_REVIEW && index === 0) {
    await expect(page.locator('.resource-card').first()).toBeVisible();
    await page.locator('.resource-card').first().screenshot({ path: test.info().outputPath('canabicultarr-location-card-empty.png'), animations: 'disabled' });
@@ -70,6 +74,7 @@ test('location galleries preserve hierarchy and metadata through library selecti
    await page.getByRole('dialog', { name: 'Gérer les photos', exact: true }).getByRole('button', { name: 'Importer', exact: true }).click();
   }
   await expect(dialog.locator('.gallery-enlarge > img')).toBeVisible();
+  await expect(counts.locator('dd')).toHaveText(totals);
   expect(writes.at(-1)).toHaveProperty('photo_document_id'); expect(Object.keys(writes.at(-1)!)).toEqual(['photo_document_id']);
   await dialog.getByRole('button', { name: `Modifier ${record.name}`, exact: true }).click();
   const editor = page.getByRole('dialog', { name: index === 0 ? 'Modifier le site' : index === 1 ? 'Modifier la pièce' : 'Modifier la zone', exact: true });

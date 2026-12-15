@@ -1,10 +1,14 @@
 <?php
 
 use App\Services\AssetPowerControl;
+use App\Services\BackupIntegrity;
 use App\Services\InstanceBackup;
 use App\Services\PumpControl;
+use App\Services\SiteArchive;
+use App\Services\SourceDiagnostics;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
@@ -45,3 +49,22 @@ if (config('backup.enabled')) {
         Log::warning('backup.schedule_invalid');
     }
 }
+
+Artisan::command('backup:verify', function (BackupIntegrity $integrity) {
+    if (! $integrity->verify()) {
+        $this->error('Encrypted backup integrity check failed.');
+
+        return 1;
+    }
+    $this->info('Fingerprint check completed. No restore was performed.');
+});
+
+if (! getenv('CANABICULTARR_DESKTOP_DATA_DIR')) {
+    Schedule::command('backup:verify')->dailyAt('04:35')->timezone('UTC')->when(fn () => config('backup.enabled') || DB::table('backup_checks')->exists())->withoutOverlapping(120)->runInBackground();
+}
+
+Artisan::command('integrations:monitor', function (SourceDiagnostics $sources) {
+    $sources->monitor();
+});
+Schedule::command('integrations:monitor')->everyFiveMinutes()->withoutOverlapping(10)->runInBackground();
+Schedule::call(fn () => SiteArchive::cleanup())->everyFiveMinutes();

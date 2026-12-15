@@ -7,6 +7,7 @@ export interface ReportBucket extends ReportStatistics { startAt: string; endAt:
 export interface SensorReport {
  sensor: Sensor; window: { from: string; to: string; asOf: string; groupBy: 'hour' | 'day' };
  statistics: ReportStatistics & { first: ReportObservation | null; last: ReportObservation | null; largestGapSeconds: number; gapCount: number | null; gapThresholdSeconds: number | null };
+ thresholds?: { minimum: string | null; maximum: string | null };
  buckets: ReportBucket[]; alerts: { overlapping: number; opened: number; resolved: number; acknowledged: number; activeAtEnd: number }; exportLimit: number;
 }
 async function exportReadings(id: string, filters: Record<string, string>) {

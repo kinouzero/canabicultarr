@@ -23,7 +23,9 @@ test('room code conflicts retain edits and a corrected code appears beside its n
   return route.fallback();
  });
  await page.reload(); await openModule(page, 'locations');
- await page.getByRole('button', { name: 'Ouvrir Code site', exact: true }).click();
+ const siteTitle = page.getByRole('button', { name: 'Ouvrir Code site', exact: true });
+ await expect(siteTitle).toContainText('#code-sit');
+ await siteTitle.click();
  await page.getByRole('button', { name: 'Modifier Code room', exact: true }).click();
  const dialog = page.getByRole('dialog', { name: 'Modifier la pièce', exact: true });
  await expect(dialog.getByLabel('Code', { exact: true })).toHaveValue('ROOM-01');
@@ -34,7 +36,7 @@ test('room code conflicts retain edits and a corrected code appears beside its n
  await (await revealTabbedControl(dialog.getByLabel('Code', { exact: true }))).fill('veg-02');
  await dialog.getByRole('button', { name: 'Enregistrer le lieu', exact: true }).click();
  await expect(dialog).toHaveCount(0);
- await expect(page.locator('.location-results')).toContainText('VEG-02');
+ await expect(page.getByRole('button', { name: 'Ouvrir Code room', exact: true })).toContainText('#VEG-02');
  expect(writes.map(row => row.code)).toEqual(['TAKEN', 'veg-02']);
  expect(errors).toEqual([]);
 });

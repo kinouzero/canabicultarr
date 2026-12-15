@@ -102,9 +102,9 @@ test('result totals stay in pagination across pages, empty searches and a single
  await expect(pagination).toContainText('2 / 3');
  await expect(pagination.getByRole('status')).toHaveText('45 résultats');
  await (await revealTabbedControl(page.locator('.plant-toolbar input'))).fill('no match');
- await expect(pagination.getByRole('status')).toHaveText('Aucun résultat');
- await expect(pagination).toContainText('1 / 1');
- await expect(pagination.getByRole('button', { name: 'Suivant', exact: true })).toBeDisabled();
+ await expect(page.getByText('Aucune plante ne correspond à cette sélection.', { exact: true })).toBeVisible();
+ await expect(pagination).toBeHidden();
+ expect(requests.at(-1)?.searchParams.get('page') ?? '1').toBe('1');
  await page.getByRole('button', { name: 'Réinitialiser les filtres', exact: true }).click();
  await expect(pagination.getByRole('status')).toHaveText('45 résultats');
  await expect(page.locator('#plant-search')).toHaveValue('');
@@ -138,6 +138,10 @@ test('page lengths reset pagination and persist per list and account on the serv
  await page.evaluate(() => localStorage.clear());
  await page.reload(); await openModule(page, 'plants');
  await expect(size).toHaveValue('100');
+ await page.route('**/api/v1/strains?*', route => route.fulfill({ json: {
+  data: [{ id: 'strain-one', name: 'Fictional Strain', durationOverrides: {}, isActive: true }],
+  meta: { current_page: 1, last_page: 1, total: 1, per_page: 20 },
+ } }));
  await openModule(page, 'catalog');
  await expect(page.locator('select').and(page.getByLabel('Par page', { exact: true }))).toHaveValue('20');
  preferences.account = 'another-reader';

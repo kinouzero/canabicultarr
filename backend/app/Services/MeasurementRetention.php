@@ -43,10 +43,10 @@ class MeasurementRetention
         }
     }
 
-    private function candidates(CarbonImmutable $cutoff): Builder
+    private function candidates(CarbonImmutable $cutoff, bool $invalidOnly): Builder
     {
         // Global administration only. Recent receipts protect delayed/backfilled samples.
-        return DB::table('measurements')->where('observed_at', '<', $cutoff->format('Y-m-d H:i:s.u'))->where('received_at', '<', $cutoff->format('Y-m-d H:i:s.u'));
+        return DB::table('measurements')->when($invalidOnly, fn ($query) => $query->where('quality', 'invalid'))->where('observed_at', '<', $cutoff->format('Y-m-d H:i:s.u'))->where('received_at', '<', $cutoff->format('Y-m-d H:i:s.u'));
     }
 
     public function show(User $actor): array
@@ -67,12 +67,13 @@ class MeasurementRetention
         }
         $data['days'] = (int) $data['days'];
         $cutoff = CarbonImmutable::now('UTC')->subDays($data['days']);
-        $count = DB::query()->fromSub($this->candidates($cutoff)->select('id')->limit(self::PREVIEW_LIMIT + 1), 'expired_samples')->count();
+        $invalidOnly = (bool) ($data['invalid_only'] ?? false);
+        $count = DB::query()->fromSub($this->candidates($cutoff, $invalidOnly)->select('id')->limit(self::PREVIEW_LIMIT + 1), 'expired_samples')->count();
         $token = Str::random(64);
         Cache::put('measurement-retention:preview:'.hash('sha256', $token), ['actor' => $actor->uuid, 'session' => $actor->session_version,
-            'version' => $policy->version, 'days' => $data['days'], 'mode' => $data['mode'], 'cutoffAt' => $cutoff->toISOString()], 600);
+            'version' => $policy->version, 'invalidOnly' => $invalidOnly, 'days' => $data['days'], 'mode' => $data['mode'], 'cutoffAt' => $cutoff->toISOString()], 600);
 
-        return ['token' => $token, 'mode' => $data['mode'], 'days' => $data['days'], 'cutoffAt' => $cutoff->toISOString(), 'count' => min($count, self::PREVIEW_LIMIT), 'countIsExact' => $count <= self::PREVIEW_LIMIT, 'expiresAt' => now()->addMinutes(10)->utc()->toISOString()];
+        return ['token' => $token, 'invalidOnly' => $invalidOnly, 'mode' => $data['mode'], 'days' => $data['days'], 'cutoffAt' => $cutoff->toISOString(), 'count' => min($count, self::PREVIEW_LIMIT), 'countIsExact' => $count <= self::PREVIEW_LIMIT, 'expiresAt' => now()->addMinutes(10)->utc()->toISOString()];
     }
 
     public function confirm(User $actor, string $token): MeasurementPurgeRun
@@ -103,9 +104,9 @@ class MeasurementRetention
                 $policy->fill(['days' => $preview['days'], 'approved_by' => $current->id, 'approved_session_version' => $current->session_version, 'approved_at' => now(), 'version' => $policy->version + 1])->save();
             }
             $run = MeasurementPurgeRun::create(['confirmation_key' => $key, 'requested_by' => $current->id, 'actor_uuid' => $current->uuid, 'actor_session_version' => $current->session_version,
-                'mode' => $preview['mode'], 'days' => $preview['days'], 'policy_version' => $policy->version, 'cutoff_at' => $preview['cutoffAt']]);
+                'invalid_only' => $preview['invalidOnly'] ?? false, 'mode' => $preview['mode'], 'days' => $preview['days'], 'policy_version' => $policy->version, 'cutoff_at' => $preview['cutoffAt']]);
             DB::afterCommit(fn () => $this->enqueue($run));
-            Log::notice('measurement.retention_confirmed', ['actor_uuid' => $current->uuid, 'run_uuid' => $run->id, 'mode' => $run->mode, 'days' => $run->days, 'cutoff_at' => $run->cutoff_at->toISOString()]);
+            Log::notice('measurement.retention_confirmed', ['actor_uuid' => $current->uuid, 'run_uuid' => $run->id, 'invalidOnly' => $run->invalid_only, 'mode' => $run->mode, 'days' => $run->days, 'cutoff_at' => $run->cutoff_at->toISOString()]);
 
             return $run;
         });
@@ -170,10 +171,10 @@ class MeasurementRetention
                 return false;
             }
             $this->assertAsyncQueue();
-            $rows = $this->candidates($run->cutoff_at)->orderBy('observed_at')->orderBy('id')->limit(self::BATCH_SIZE)->get(['id', 'observed_at']);
+            $rows = $this->candidates($run->cutoff_at, $run->invalid_only)->orderBy('observed_at')->orderBy('id')->limit(self::BATCH_SIZE)->get(['id', 'observed_at']);
             $deleted = 0;
             if ($rows->isNotEmpty()) {
-                $deleted = $this->candidates($run->cutoff_at)->where(function ($query) use ($rows) {
+                $deleted = $this->candidates($run->cutoff_at, $run->invalid_only)->where(function ($query) use ($rows) {
                     foreach ($rows as $row) {
                         $query->orWhere(fn ($key) => $key->where('id', $row->id)->where('observed_at', $row->observed_at));
                     }
@@ -216,7 +217,7 @@ class MeasurementRetention
 
     public function runPayload(MeasurementPurgeRun $run): array
     {
-        return ['id' => $run->id, 'mode' => $run->mode, 'days' => $run->days, 'cutoffAt' => $run->cutoff_at->toISOString(), 'status' => $run->status,
+        return ['id' => $run->id, 'invalidOnly' => $run->invalid_only, 'mode' => $run->mode, 'days' => $run->days, 'cutoffAt' => $run->cutoff_at->toISOString(), 'status' => $run->status,
             'deletedCount' => $run->deleted_count, 'createdAt' => $run->created_at->toISOString(), 'completedAt' => $run->completed_at?->toISOString(), 'errorCode' => $run->error_code];
     }
 }

@@ -77,33 +77,32 @@ jobs:
       REDIS_HOST: 127.0.0.1
       REDIS_DB: 15
       REDIS_TESTS: '1'
-    services:
-      redis:
-        image: redis:8.4.4-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      postgres:
-        image: timescale/timescaledb:2.31.0-pg18
-        env:
-          POSTGRES_DB: canabicultarr_test
-          POSTGRES_USER: canabicultarr_test
-          POSTGRES_PASSWORD: ci-test-password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U canabicultarr_test -d canabicultarr_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+      # Keep public pulls independent of the hosted runner's cached Docker Hub login.
+      - &public-docker
+        name: Isolate public Docker pulls
+        if: runner.os == 'Linux'
+        run: |
+          config="$RUNNER_TEMP/public-docker"
+          mkdir -p "$config" "$HOME/.docker/cli-plugins"
+          ln -s "$HOME/.docker/cli-plugins" "$config/cli-plugins"
+          echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
+      - name: Start isolated database services
+        env:
+          APP_ENV_FILE: ./.env.example
+        run: |
+          services=(redis)
+          if [ "$DB_CONNECTION" = pgsql ]; then services+=(postgres); fi
+          docker compose --env-file /dev/null -p canabicultarr-tests -f ../compose.yaml -f - up --wait --wait-timeout 90 "${services[@]}" <<'COMPOSE'
+          services:
+            redis:
+              ports: ["127.0.0.1:6379:6379"]
+            postgres:
+              ports: ["127.0.0.1:5432:5432"]
+          COMPOSE
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.5'
@@ -112,6 +111,9 @@ jobs:
           tools: composer:v2
       - name: Validate Composer manifest and lockfile
         run: composer validate --strict
+      - name: Audit locked PHP dependencies
+        if: matrix.database == 'sqlite'
+        run: composer audit --locked --no-interaction
       - name: Prepare isolated environment
         run: |
           cp ../.env.example ../.env
@@ -214,9 +216,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - *public-docker
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+      - name: Scan the checkout for secrets before generating configuration
+        # Gitleaks v8.30.1
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/src,readonly" -w /src \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            dir --config .gitleaks.toml --redact --no-banner .
       - name: Install the tested Compose version
         uses: docker/setup-compose-action@7b9b4fd7682727f5b8a7557423a54ef1e2dfdd46
         with:
@@ -248,12 +258,22 @@ jobs:
             npx playwright install-deps chromium
             npx playwright screenshot --channel chromium about:blank "$RUNNER_TEMP/chromium-smoke.png"
           fi
-      - name: Build production application for PWA checks
+      - name: Build production application with source maps for PWA checks
         working-directory: frontend
-        run: npm run build
+        run: npm run build:coverage
       - name: Verify production installation and offline privacy
         working-directory: frontend
+        env:
+          APP_COVERAGE: '1'
+          APP_COVERAGE_SHARD: '1'
         run: npm run test:pwa:e2e
+      - name: Upload PWA browser coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-coverage-shard-pwa
+          path: frontend/coverage/browser/raw
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify packaged runtime
         run: sh scripts/test-container.sh
       - name: Verify development proxy
@@ -279,6 +299,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
+      - *public-docker
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
@@ -344,7 +365,7 @@ jobs:
 
   browser-coverage:
     name: Combined browser coverage
-    needs: authentication-e2e
+    needs: [authentication-e2e, runtime-e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -380,6 +401,7 @@ jobs:
           coverage/shards/browser-coverage-shard-2
           coverage/shards/browser-coverage-shard-3
           coverage/shards/browser-coverage-shard-4
+          coverage/shards/browser-coverage-shard-pwa
       - name: Upload browser coverage
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -394,6 +416,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - *public-docker
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
@@ -424,9 +447,150 @@ jobs:
       - name: Build unified application image
         run: docker build --target runtime --tag canabicultarr-app:ci -f infrastructure/app/Dockerfile .
 
+  desktop-installers:
+    name: Desktop installer (${{ matrix.target }})
+    needs: frontend
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            runner: macos-15
+            arch: arm64
+            source: Canabicultarr-Desktop-preview-mac-arm64.dmg
+            extension: dmg
+          - target: macos-x64
+            runner: macos-26-intel
+            arch: x86_64
+            source: Canabicultarr-Desktop-preview-mac-x86_64.dmg
+            extension: dmg
+          - target: linux-amd64
+            runner: ubuntu-24.04
+            arch: amd64
+            source: canabicultarr-desktop_0.2.0-preview_amd64.deb
+            extension: deb
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+            source: canabicultarr-desktop_0.2.0-preview_arm64.deb
+            extension: deb
+          - target: windows-x64
+            runner: ubuntu-24.04
+            arch: amd64
+            source: Canabicultarr-Desktop-preview-win-x64.exe
+            extension: exe
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      DESKTOP_TARGET: ${{ matrix.target }}
+      DESKTOP_ARCH: ${{ matrix.arch }}
+      DESKTOP_SOURCE: ${{ matrix.source }}
+      DESKTOP_EXTENSION: ${{ matrix.extension }}
+    steps:
+      - *public-docker
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Check the application version
+        run: |
+          version=$(python3 scripts/release-metadata.py --check-tag)
+          printf 'DESKTOP_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+      - name: Download the tested frontend build
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: Set up Go for the macOS gateway
+        if: runner.os == 'macOS'
+        uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Test the Desktop HTTPS gateway
+        if: runner.os == 'macOS' && matrix.arch == 'arm64'
+        env:
+          GO111MODULE: 'off'
+        run: go test -race ./infrastructure/desktop/lan
+      - name: Install PHP and Composer on Apple Silicon
+        if: runner.os == 'macOS' && matrix.arch == 'arm64'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew install php@8.5 composer
+          echo "$(brew --prefix php@8.5)/bin" >> "$GITHUB_PATH"
+      - name: Build and verify the macOS disk image
+        if: runner.os == 'macOS'
+        env:
+          CANABICULTARR_DESKTOP_BUILD: ${{ github.run_number }}
+        run: |
+          test "$(uname -m)" = "$DESKTOP_ARCH"
+          # Intel runners provide PHP and Composer in their system image.
+          php -n -r 'if (PHP_MAJOR_VERSION !== 8 || PHP_MINOR_VERSION !== 5) { fwrite(STDERR, "Desktop requires PHP 8.5; found ".PHP_VERSION.PHP_EOL); exit(1); }'
+          composer --working-dir=backend install --no-dev --optimize-autoloader --prefer-dist --no-scripts --no-interaction --no-progress
+          CANABICULTARR_DESKTOP_VERSION="$DESKTOP_VERSION" sh infrastructure/desktop/macos/build.sh
+          sh infrastructure/desktop/macos/test.sh
+      - name: Set up Docker Buildx
+        if: runner.os == 'Linux'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build and verify the Debian package
+        if: matrix.extension == 'deb'
+        run: |
+          package_version=$(printf '%s' "$DESKTOP_VERSION" | tr '-' '~')
+          docker buildx build --platform "linux/$DESKTOP_ARCH" --output type=local,dest=.desktop-build \
+            --build-arg "DESKTOP_VERSION=$package_version" -f infrastructure/desktop/linux/Dockerfile .
+          sh infrastructure/desktop/linux/test.sh "$DESKTOP_ARCH"
+      - name: Build the Windows installer
+        if: matrix.extension == 'exe'
+        run: |
+          docker buildx build --platform linux/amd64 --output type=local,dest=.desktop-build \
+            --build-arg "DESKTOP_VERSION=$DESKTOP_VERSION" -f infrastructure/desktop/windows/Dockerfile .
+      - name: Stage the versioned installer
+        run: |
+          mkdir -p "$RUNNER_TEMP/desktop"
+          cp ".desktop-build/$DESKTOP_SOURCE" \
+            "$RUNNER_TEMP/desktop/Canabicultarr-Desktop-$DESKTOP_VERSION-$DESKTOP_TARGET.$DESKTOP_EXTENSION"
+      - name: Upload installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.target }}
+          path: ${{ runner.temp }}/desktop/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+
+  desktop-windows-smoke:
+    name: Verify the installer on Windows
+    needs: desktop-installers
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the x64 installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-windows-x64
+          path: ${{ runner.temp }}/desktop
+      - name: Verify installation, onboarding and uninstall
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $version = python scripts/release-metadata.py --check-tag
+          $env:CANABICULTARR_TEST_WINDOWS_INSTALLER = Join-Path $env:RUNNER_TEMP "desktop/Canabicultarr-Desktop-$version-windows-x64.exe"
+          $env:PYTHONPATH = (Resolve-Path infrastructure/desktop).Path
+          python infrastructure/desktop/windows/test_installation.py
+
   publish:
-    name: GitHub release and container images
-    needs: [frontend, backend-coverage, browser-coverage, runtime-e2e, infrastructure]
+    name: GitHub release, container images and Desktop installers
+    needs: [frontend, backend-coverage, browser-coverage, runtime-e2e, infrastructure, desktop-installers, desktop-windows-smoke]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -448,6 +612,7 @@ jobs:
         id: release
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          REPUBLISH_RELEASE_SHA: ${{ vars.REPUBLISH_RELEASE_SHA }}
         run: |
           test -n "$DOCKERHUB_USERNAME" || { echo 'Configure DOCKERHUB_USERNAME.' >&2; exit 1; }
           test -n "$DOCKERHUB_TOKEN" || { echo 'Configure DOCKERHUB_TOKEN.' >&2; exit 1; }
@@ -455,6 +620,24 @@ jobs:
           export RELEASE_SHA
           echo "RELEASE_SHA=$RELEASE_SHA" >> "$GITHUB_ENV"
           python3 scripts/release-metadata.py
+      - name: Download the tested Desktop installers
+        if: steps.release.outputs.publish == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/desktop
+      - name: Check the installer set and create checksums
+        if: steps.release.outputs.publish == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        working-directory: ${{ runner.temp }}/desktop
+        run: |
+          prefix="Canabicultarr-Desktop-$RELEASE_VERSION"
+          set -- "$prefix-macos-arm64.dmg" "$prefix-macos-x64.dmg" "$prefix-windows-x64.exe" \
+            "$prefix-linux-amd64.deb" "$prefix-linux-arm64.deb"
+          for asset in "$@"; do test -s "$asset"; done
+          sha256sum "$@" > SHA256SUMS.txt
       - name: Sign in to GitHub Container Registry
         if: steps.release.outputs.publish == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -499,9 +682,19 @@ jobs:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
           PRERELEASE: ${{ steps.release.outputs.prerelease }}
+          REPUBLISH: ${{ steps.release.outputs.republish }}
           GHCR_IMAGE: ${{ steps.release.outputs.ghcr }}
           HUB_IMAGE: ${{ steps.release.outputs.hub }}
         run: |
+          if [ "$REPUBLISH" = true ]; then
+            gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/desktop/"* --clobber
+            if [ "$PRERELEASE" = true ]; then
+              gh release edit "$RELEASE_TAG" --prerelease --latest=false
+            else
+              gh release edit "$RELEASE_TAG" --latest
+            fi
+            exit 0
+          fi
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -509,13 +702,20 @@ jobs:
           for key in ['GHCR_IMAGE', 'HUB_IMAGE']:
               lines.append('`docker pull ' + os.environ[key] + ':' + os.environ['RELEASE_VERSION'] + '`')
               lines.append('')
+          lines += ['Desktop installers:', '',
+                    '- macOS Apple Silicon and Intel (.dmg, ad hoc signed, without notarization)',
+                    '- Windows x64 (.exe, unsigned)',
+                    '- Debian-family Linux AMD64 and ARM64 (.deb)',
+                    '', 'Verify the downloaded installer using `SHA256SUMS.txt`.', '']
           lines.append('Built from the exact commit that passed CI. See the installation guide before first startup or updating.')
           Path(os.environ['RUNNER_TEMP'], 'release-notes.md').write_text('\n'.join(lines))
           PY
           if [ "$PRERELEASE" = true ]; then
             gh release create "$RELEASE_TAG" --target "$RELEASE_SHA" --title "$RELEASE_TAG" \
-              --verify-tag --generate-notes --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease --latest=false
+              --verify-tag --generate-notes --notes-file "$RUNNER_TEMP/release-notes.md" --prerelease --latest=false \
+              "$RUNNER_TEMP/desktop/"*
           else
             gh release create "$RELEASE_TAG" --target "$RELEASE_SHA" --title "$RELEASE_TAG" \
-              --verify-tag --generate-notes --notes-file "$RUNNER_TEMP/release-notes.md" --latest
+              --verify-tag --generate-notes --notes-file "$RUNNER_TEMP/release-notes.md" --latest \
+              "$RUNNER_TEMP/desktop/"*
           fi

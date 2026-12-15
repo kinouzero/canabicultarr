@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RecycleBrowser from '../../components/RecycleBrowser.vue';
 import AppSwitch from '../../components/AppSwitch.vue';
 import { useSubjectQuery, resolveDocumentSubject } from '../../lib/subject-query';
 import { useResolvedRecordQuery } from '../../lib/route-query';
@@ -12,11 +13,13 @@ import { useFieldErrors } from '../../lib/field-errors';
 import DocumentStorageSelect from '../../components/DocumentStorageSelect.vue';
 import { useCollectionPageSize } from '../../lib/collection-page-size';
 import CollectionPagination from '../../components/CollectionPagination.vue';
+import { useCompactLayout } from '../../lib/compact-layout';
 import { useDisclosureState, useRememberDisclosure } from '../../lib/disclosure-preferences';
+import FilterPanel from '../../components/FilterPanel.vue';
 import ResetFilters from '../../components/ResetFilters.vue';
 import { useCollectionSort } from '../../lib/collection-sorting';
 import PageTitle from '../../components/PageTitle.vue';
-import { NTree, type TreeOption } from 'naive-ui';
+import { NDropdown, NTree, type TreeOption } from 'naive-ui';
 import { h } from 'vue';
 import RecordBatchAction from '../../components/RecordBatchAction.vue';
 import CollectionTable from '../../components/CollectionTable.vue';
@@ -45,6 +48,7 @@ import fr from '../../locales/fr/documents.json';
 import { ApiError } from '../../api/auth';
 import { documentsApi, documentFoldersApi, type DocumentFolder, type LibraryDocument, type DocumentSubject, type DocumentInput } from '../../api/documents';
 const pageSize = useCollectionPageSize('files');
+const compact = useCompactLayout();
 const vRememberDisclosure = useRememberDisclosure('DocumentLibrary');
 defineProps<{ embedded?: boolean }>();
 const emit = defineEmits<{ close: []; accessLost: [cause: ApiError] }>();
@@ -130,13 +134,13 @@ async function expandFolder(node: TreeOption) {
 }
 async function loadFolders() {
  foldersLoading.value = true;
+ const id = currentFolder.value;
  try {
-  if (!folderBrowser.pages.has('root')) await folderBrowser.children(null);
-  const id = currentFolder.value;
   if (!['root', 'all'].includes(id)) {
    await folderBrowser.path(id);
    if (alive && currentFolder.value === id) await folderBrowser.children(id);
   }
+  if (alive && currentFolder.value === id && !folderBrowser.pages.has('root')) await folderBrowser.children(null);
   if (!alive || currentFolder.value !== id) return;
   const expanded: Record<string, boolean> = { ...expandedKeys.value, root: true };
   for (const folder of folderAncestors(id, folderBrowser.folders)) expanded[folder.id] = true;
@@ -161,7 +165,10 @@ async function saveFolder() {
  try {
   const input = { name: folderForm.name, parent_id: folderForm.parentId || null, version: editingFolder.value?.version };
   const result = editingFolder.value ? await documentFoldersApi.update(editingFolder.value.id, input) : await documentFoldersApi.create(input);
-  if (!alive) return; clearEditors(); saving.value = false; const sameFolder = currentFolder.value === result.id; folderBrowser.reset(); navigateFolder(result.id); if (sameFolder) void loadFolders(); success.value = 'documents.folderSaved';
+  if (!alive) return; clearEditors(); saving.value = false; const sameFolder = currentFolder.value === result.id;
+  const ancestors = result.parentId ? folderAncestors(result.parentId, folderBrowser.folders) : [];
+  folderBrowser.reset(); folderBrowser.remember([...ancestors, result]);
+  navigateFolder(result.id); if (sameFolder) void loadFolders(); success.value = 'documents.folderSaved';
  } catch (cause) { showError(cause); } finally { saving.value = false; }
 }
 async function askDeleteFolder(folder: DocumentFolder) { if (!await unsaved.confirmDiscard()) return; clearEditors(); error.value = ''; deletingFolder.value = folder; }
@@ -285,21 +292,47 @@ const applyFilters = collectionQuery.apply;
 
 
 const selectionHeader = ref<HTMLElement | null>(null);
+function fileActions(entry: LibraryDocument) {
+ const icon = (name: string) => () => h(AppIcon, { name });
+ const actions = [{ key: 'download', label: t('documents.download'), icon: icon('download'), disabled: !!downloading.value || saving.value }];
+ if (entry.canEdit) actions.push(
+  { key: 'move', label: t('documents.move'), icon: icon('folder'), disabled: busy.value || foldersLoading.value },
+  { key: 'edit', label: t('recordDetails.edit'), icon: icon('edit'), disabled: busy.value },
+ );
+ return actions;
+}
+
+function fileHandler(entry: LibraryDocument) {
+ return (action: string) => {
+  if (action === 'download' && !saving.value) return download(entry);
+  if (!entry.canEdit || busy.value) return;
+  if (action === 'move' && !foldersLoading.value) return moveFile(entry);
+  if (action === 'edit') return open(entry);
+ };
+}
+
+const filterChips = computed(() => {
+ const chips = [];
+ if (filters.state !== 'active') chips.push({ label: t(`documents.states.${filters.state}`), clear: () => { filters.state = 'active'; } });
+ if (filters.format) chips.push({ label: t(`documents.formats.${filters.format}`), clear: () => { filters.format = ''; } });
+ if (filters.group !== 'none') chips.push({ label: filterSubject.value ? context(filterSubject.value) : t(`documents.contextKinds.${filters.group}`), clear: () => { filters.group = 'none'; subjectQuery.clear(); } });
+ return chips;
+});
 </script>
 <template><DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
- <Card class="documents-card"><template #header><div class="card-heading-block"><div class="page-heading"><div class="heading"><PageTitle icon="folder">{{ t('documents.title') }}</PageTitle><Button v-if="!embedded" :aria-label="t('documents.back')" type="default" :disabled="busy || !!downloading" @click="leave" :title="t('documents.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button></div><div ref="selectionHeader" class="page-actions"><ListActionButton icon="refresh" :label="t('collection.refresh')" :loading="loading" :disabled="busy" @click="refresh" /><Button type="default" :disabled="busy || foldersLoading" @click="editFolder()" data-action-icon="folder" :aria-label="t('documents.newFolder')" :title="t('documents.newFolder')" class="list-action-button"><template #icon><AppIcon name="folder" /></template></Button><Button :aria-label="t('documents.add')" :disabled="busy" @click="open()" data-action-icon="plus" :title="t('documents.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></div></div><div class="card-subtitle">{{ t('documents.description') }}</div></div></template>
+ <Card class="documents-card"><template #header><div class="card-heading-block"><div class="page-heading"><div class="heading"><PageTitle icon="folder">{{ t('documents.title') }}</PageTitle><Button v-if="!embedded" :aria-label="t('documents.back')" type="default" :disabled="busy || !!downloading" @click="leave" :title="t('documents.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button></div><div ref="selectionHeader" class="page-actions"><RecycleBrowser @restored="refresh" /><ListActionButton icon="refresh" :label="t('collection.refresh')" :loading="loading" :disabled="busy" @click="refresh" /><Button type="default" :disabled="busy || foldersLoading" @click="editFolder()" data-action-icon="folder" :aria-label="t('documents.newFolder')" :title="t('documents.newFolder')" class="list-action-button"><template #icon><AppIcon name="folder" /></template></Button><Button :aria-label="t('documents.add')" :disabled="busy" @click="open()" data-action-icon="plus" :title="t('documents.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></div></div><div class="card-subtitle">{{ t('documents.description') }}</div></div></template>
 
   <template #default><Message v-if="error && !formOpen && !folderOpen && !moving && !deletingFolder" type="error" closable role="alert">{{ t(error) }}</Message>
    <Message v-if="success" type="success" closable role="status">{{ t(success) }}</Message>
 
-   <div class="file-explorer"><aside class="folder-sidebar"><details v-remember-disclosure="'folders'" open><DisclosureSummary><AppIcon name="folder" />{{ t('documents.folders') }}</DisclosureSummary><p v-if="foldersLoading" role="status">{{ t('documents.loadingFolders') }}</p><NTree role="tree" :node-props="({ option }) => ({ role: 'treeitem', 'aria-label': String(option.label ?? '') })" :data="tree" :selected-keys="selectedKeys" v-model:expanded-keys="expandedList" :cancelable="false" block-line :aria-label="t('documents.folders')" :on-load="expandFolder" :render-label="folderLabel" @update:selected-keys="keys => keys[0] !== undefined && navigateFolder(String(keys[0]))" /></details></aside>
+   <div class="file-explorer"><aside class="folder-sidebar"><details :key="compact ? 'compact' : 'wide'" v-remember-disclosure="compact ? 'folders-compact' : 'folders'" :open="!compact"><DisclosureSummary><AppIcon name="folder" />{{ t('documents.folders') }}</DisclosureSummary><p v-if="foldersLoading" role="status">{{ t('documents.loadingFolders') }}</p><NTree role="tree" :node-props="({ option }) => ({ role: 'treeitem', 'aria-label': String(option.label ?? '') })" :data="tree" :selected-keys="selectedKeys" v-model:expanded-keys="expandedList" :cancelable="false" block-line :aria-label="t('documents.folders')" :on-load="expandFolder" :render-label="folderLabel" @update:selected-keys="keys => keys[0] !== undefined && navigateFolder(String(keys[0]))" /></details></aside>
     <div class="explorer-content"><nav class="folder-breadcrumb" :aria-label="t('documents.folderPath')"><button type="button" @click="navigateFolder('root')"><AppIcon name="folder" />{{ t('documents.root') }}</button><template v-if="currentFolder === 'all'"><AppIcon name="arrow" /><span>{{ t('documents.allFiles') }}</span></template><template v-for="folder in breadcrumbs" :key="folder.id"><AppIcon name="arrow" /><button type="button" :aria-current="folder.id === currentFolder ? 'page' : undefined" @click="navigateFolder(folder.id)"><AppIcon name="folder" class="button-icon" />{{ folder.name }}</button></template><div v-if="breadcrumbs.at(-1)?.canEdit" class="folder-tools"><ListActionButton icon="edit" :label="t('documents.editFolder')" @click="editFolder(breadcrumbs.at(-1)!)" /><ListActionButton icon="trash" :label="t('documents.deleteFolder')" @click="askDeleteFolder(breadcrumbs.at(-1)!)" /></div></nav>
    <form class="filters search-filters" @submit.prevent="applyFilters"><div class="filter-primary"><div class="filter-field"><label for="documents-search">{{ t('documents.search') }}</label><InputText placeholder="" v-model:value="filters.search" maxlength="160" :disabled="busy" :input-props="{ 'id': 'documents-search' }"></InputText></div>
      <div class="filter-field"><label for="documents-sort">{{ t('documents.sort') }}</label><select id="documents-sort" v-model="filters.sort" v-app-select="{ filter: t('selectControl.filter'), empty: t('selectControl.empty') }"><option v-for="value in ['name','newest','oldest','size']" :key="value" :value="value">{{ t(`documents.sorts.${value}`) }}</option></select></div></div>
-    <div class="filter-secondary"><div class="filter-field"><label for="documents-state">{{ t('documents.state') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="documents-state" v-model="filters.state" :disabled="busy"><option v-for="value in ['active','archived','all']" :key="value" :value="value">{{ t(`documents.states.${value}`) }}</option></select></div>
+    <FilterPanel scope="files" :chips="filterChips" :disabled="busy"><div class="filter-field"><label for="documents-state">{{ t('documents.state') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="documents-state" v-model="filters.state" :disabled="busy"><option v-for="value in ['active','archived','all']" :key="value" :value="value">{{ t(`documents.states.${value}`) }}</option></select></div>
      <div class="filter-field"><label for="documents-format">{{ t('documents.format') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="documents-format" v-model="filters.format" :disabled="busy"><option value="">{{ t('documents.allFormats') }}</option><option v-for="value in ['pdf','image','text']" :key="value" :value="value">{{ t(`documents.formats.${value}`) }}</option></select></div>
      <div class="filter-field"><label for="documents-context-filter">{{ t('documents.context') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="documents-context-filter" v-model="filters.group" :disabled="busy" @change="subjectQuery.clear()"><option value="none">{{ t('documents.allContexts') }}</option><option v-for="kind in kinds" :key="kind" :value="kind">{{ t(`documents.contextKinds.${kind}`) }}</option></select></div>
-     <SubjectSelect v-if="filters.group !== 'none'" v-model="filterSubject" id="documents-subject-filter" :label="t('documents.chooseFilter')" :placeholder="t('documents.allContexts')" :kind="filters.group" :disabled="busy" @access-lost="showError" /></div>
+     <SubjectSelect v-if="filters.group !== 'none'" v-model="filterSubject" id="documents-subject-filter" :label="t('documents.chooseFilter')" :placeholder="t('documents.allContexts')" :kind="filters.group" :disabled="busy" @access-lost="showError" /></FilterPanel>
     <ResetFilters @reset="Object.assign(filters, { search: '', state: 'active', format: '', group: 'none', sort: 'name' }); subjectQuery.clear()" /></form>
    <p v-if="filterSubject">{{ context(filterSubject) }}</p>
    <FormDialog icon="folder" v-if="formOpen" :visible="true" :title="t(editing ? 'documents.editTitle' : 'documents.createTitle')" :close-label="t('documents.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && closeEditor()"><template #feedback><div v-if="fields.version" id="document-version" tabindex="-1" v-bind="validation?.attrs('version')"><small id="document-version-error" role="alert" class="field-error">{{ t(fields.version) }}</small></div><Button v-if="conflict" :aria-label="t('documents.reloadCurrent')" type="default" :disabled="busy" @click="reloadEdit"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button></template>
@@ -320,13 +353,27 @@ const selectionHeader = ref<HTMLElement | null>(null);
    <div v-if="children.length" class="folder-grid"><div v-for="folder in children" :key="folder.id" class="folder-tile"><button type="button" class="folder-link" @click="navigateFolder(folder.id)"><AppIcon name="folder" /><span>{{ folder.name }}</span><AppIcon name="arrow" /></button><ListActionButton v-if="folder.canEdit" icon="edit" :label="t('documents.editFolderNamed', { name: folder.name })" @click="editFolder(folder)" /></div></div>
    <CollectionPagination v-if="currentFolder !== 'all' && folderPage && folderPage.meta.last_page > 1" :page="folderPage.meta.current_page" :last-page="folderPage.meta.last_page" :total="folderPage.meta.total" :disabled="foldersLoading || folderBrowser.pending.has(currentFolder)" @page="loadFolderChildren(currentFolder, $event)" />
 
-   <CollectionTable :selection-target="selectionHeader" :rows="entries" :can-select="row => row.canEdit" :row-name="row => row.title" :locked="busy" :columns="[{key:'name', label:t('documents.entryTitle')},{key:'size', label:t('collection.fileSize')},{key:'date', label:t('collection.updatedAt')},{key:'actions', label:t('documents.actions')}]" :loading="loading" class="document-list">
+   <p v-if="loading && !entries.length" role="status">{{ t('documents.loading') }}</p>
+   <div v-else-if="!error && !entries.length" class="resource-empty" role="status"><AppIcon name="file" /><span>{{ t('documents.empty') }}</span></div>
+   <CollectionTable v-else-if="entries.length" :selection-target="selectionHeader" :rows="entries" :can-select="row => row.canEdit" :row-name="row => row.title" :locked="busy" :columns="[{key:'name', label:t('documents.entryTitle')},{key:'size', label:t('collection.fileSize')},{key:'date', label:t('collection.updatedAt')},{key:'actions', label:t('documents.actions')}]" :loading="loading" class="document-list">
     <template #batch-actions="{ rows: selectedFiles, clear }">
      <RecordBatchAction :rows="selectedFiles" :action="moveBatchFile" :name="row => row.title" :label="t('collection.batch.moveFiles')" icon="folder" @applied="clear($event); load(page)" @access-lost="showError">
       <template #default="{ busy: movingFiles }"><div class="field"><label for="batch-file-folder">{{ t('documents.folder') }}</label><FolderSelect id="batch-file-folder" v-model="batchFolder" :disabled="movingFiles" /></div></template>
      </RecordBatchAction>
      <RecordBatchAction :rows="selectedFiles.filter(row => !row.isArchived)" :action="archiveBatchFile" :name="row => row.title" :label="t('collection.batch.archive')" icon="archive" @applied="clear($event); load(page)" @access-lost="showError" />
-    </template><template #name="{ row: entry }"><button type="button" class="file-name" :aria-label="t('filePreview.openNamed', { name: entry.originalName })" @click="previewRoute.open(entry.id)"><img v-if="showThumbnail(entry)" :key="thumbnailKey(entry)" class="file-thumbnail" :src="photoThumbnailUrl(`/api/v1/documents/${encodeURIComponent(entry.id)}/preview?version=${entry.version}`)" alt="" loading="lazy" decoding="async" width="64" height="64" @error="failedThumbnails.add(thumbnailKey(entry))" /><AppIcon v-else :name="entry.format === 'pdf' ? 'pdf' : entry.format === 'image' ? 'image' : 'file'" /><span><strong :title="entry.title">{{ entry.title }}</strong><small :title="entry.originalName">{{ entry.originalName }}</small></span></button><Tag v-if="entry.isArchived" type="default">{{ t('documents.archived') }}</Tag><small v-if="entry.subject" class="file-context">{{ context(entry.subject) }}</small><small v-if="currentFolder === 'all' && entry.folderId" class="file-context">{{ folderAncestors(entry.folderId, folderBrowser.folders).map(folder => folder.name).join(' / ') }}</small></template><template #size="{ row: entry }"><span class="file-meta">{{ size(entry.sizeBytes) }}</span><small class="file-context">{{ entry.disk === 'documents_s3' ? 'RustFS / S3' : t('documents.localStorage') }}</small></template><template #date="{ row: entry }"><span class="file-meta" :title="date(entry.updatedAt)">{{ date(entry.updatedAt) }}</span><small class="file-context" :title="entry.uploader.name ?? undefined">{{ entry.uploader.name ?? t('documents.authorUnavailable') }}</small></template><template #actions="{ row: entry }"><div class="file-actions"><ListActionButton icon="download" :label="t('documents.downloadNamed', { title: entry.title })" :loading="downloading === entry.id" :disabled="!!downloading || saving" @click="download(entry)" /><ListActionButton v-if="entry.canEdit" icon="folder" :label="t('documents.moveFileNamed', { title: entry.title })" :disabled="busy || foldersLoading" @click="moveFile(entry)" /><ListActionButton v-if="entry.canEdit" icon="edit" :label="t('documents.editNamed', { title: entry.title })" :disabled="busy" @click="open(entry)" /></div></template><template #empty><div class="file-empty"><AppIcon name="folder" /><span>{{ t('documents.empty') }}</span></div></template></CollectionTable>
+    </template><template #name="{ row: entry }"><button type="button" class="file-name" :aria-label="t('filePreview.openNamed', { name: entry.originalName })" @click="previewRoute.open(entry.id)"><img v-if="showThumbnail(entry)" :key="thumbnailKey(entry)" class="file-thumbnail" :src="photoThumbnailUrl(`/api/v1/documents/${encodeURIComponent(entry.id)}/preview?version=${entry.version}`)" alt="" loading="lazy" decoding="async" width="64" height="64" @error="failedThumbnails.add(thumbnailKey(entry))" /><AppIcon v-else :name="entry.format === 'pdf' ? 'pdf' : entry.format === 'image' ? 'image' : 'file'" /><span><strong :title="entry.title">{{ entry.title }}</strong><small :title="entry.originalName">{{ entry.originalName }}</small></span></button><Tag v-if="entry.isArchived" type="default">{{ t('documents.archived') }}</Tag><small v-if="entry.subject" class="file-context">{{ context(entry.subject) }}</small><small v-if="currentFolder === 'all' && entry.folderId" class="file-context">{{ folderAncestors(entry.folderId, folderBrowser.folders).map(folder => folder.name).join(' / ') }}</small></template><template #size="{ row: entry }"><span class="file-meta">{{ size(entry.sizeBytes) }}</span><small class="file-context">{{ entry.disk === 'documents_s3' ? 'RustFS / S3' : t('documents.localStorage') }}</small></template><template #date="{ row: entry }"><span class="file-meta" :title="date(entry.updatedAt)">{{ date(entry.updatedAt) }}</span><small class="file-context" :title="entry.uploader.name ?? undefined">{{ entry.uploader.name ?? t('documents.authorUnavailable') }}</small></template><template #actions="{ row: entry }">
+      <NDropdown v-if="compact" trigger="click" placement="bottom-end" :options="fileActions(entry)" :on-select="fileHandler(entry)"
+       :menu-props="() => ({ role: 'menu' })" :node-props="option => ({ role: 'menuitem', 'aria-disabled': option.disabled ? 'true' : undefined })">
+       <Button class="file-options" size="small" :loading="downloading === entry.id" :aria-label="t('collection.fileActions', { title: entry.title })" aria-haspopup="menu">
+        <template #icon><AppIcon name="more" /></template>
+       </Button>
+      </NDropdown>
+      <template v-else>
+       <ListActionButton icon="download" :label="t('documents.downloadNamed', { title: entry.title })" :short-label="t('documents.download')" :loading="downloading === entry.id" :disabled="!!downloading || saving" @click="download(entry)" />
+       <ListActionButton v-if="entry.canEdit" icon="folder" :label="t('documents.moveFileNamed', { title: entry.title })" :short-label="t('documents.move')" :disabled="busy || foldersLoading" @click="moveFile(entry)" />
+       <ListActionButton v-if="entry.canEdit" icon="edit" :label="t('documents.editNamed', { title: entry.title })" :short-label="t('recordDetails.edit')" :disabled="busy" @click="open(entry)" />
+      </template>
+    </template></CollectionTable>
    <CollectionPagination v-model:page-size="pageSize" :page="page" :last-page="lastPage" :total="total" :disabled="busy || loading" :label="t('documents.pagination')" :previous-label="t('documents.previous')" :next-label="t('documents.next')" @page="collectionQuery.go($event)" /></div></div>
    <FormDialog v-if="folderOpen" :visible="true" icon="folder" size="compact" :title="t(editingFolder ? 'documents.editFolder' : 'documents.newFolder')" :close-label="t('documents.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && closeEditor()"><template #feedback><div v-if="fields.version" id="folder-version" tabindex="-1" v-bind="validation?.attrs('version')"><small id="folder-version-error" role="alert" class="field-error">{{ t(fields.version) }}</small></div><Button v-if="conflict" :aria-label="t('documents.reloadFolder')" type="default" :disabled="busy" @click="reloadFolder"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button></template>
     <form :id="`${dialogId}-folder`" class="dialog-form" @submit.prevent="saveFolder" novalidate><div class="field dialog-wide"><label for="folder-name">{{ t('documents.folderName') }}</label><InputText placeholder="" v-bind="folderValidation.attrs('name')" v-model:value="folderForm.name" maxlength="120" :disabled="busy" :input-props="{ 'id': 'folder-name', 'required': true }"></InputText><small>{{ t('documents.folderNameHelp') }}</small><small v-if="fields.name" id="folder-name-error" role="alert" class="field-error">{{ t(fields.name) }}</small></div><div class="field dialog-wide"><label for="folder-parent">{{ t('documents.parentFolder') }}</label><FolderSelect id="folder-parent" v-bind="folderValidation.attrs('parent_id')" v-model="folderForm.parentId" :exclude="editingFolder?.id" :disabled="busy" /><small v-if="fields.parent_id" id="folder-parent-error" role="alert" class="field-error">{{ t(fields.parent_id) }}</small></div></form>
@@ -369,17 +416,16 @@ const selectionHeader = ref<HTMLElement | null>(null);
 .file-name:hover strong { color: var(--theme-accent); }
 .file-context { display: block; font-size: .7rem; color: var(--theme-muted); margin-top: var(--space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .76rem; }
-:deep(.document-list) { min-width: 0; table-layout: fixed; }
-.file-actions { display: flex; justify-content: flex-end; gap: var(--space-1); }
-:deep(.document-list .collection-column-size) { width: 6.5rem; }
-:deep(.document-list .collection-column-date) { width: 7.5rem; }
-:deep(.document-list .collection-column-actions) { width: 9rem; }
 :deep(.document-list th) { font-size: .73rem; }
 :deep(.document-list td) { padding: var(--space-3) var(--space-2); }
-.file-empty { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-5) var(--space-2); color: var(--theme-muted); font-size: .82rem; }
 .pagination { margin-top: var(--ui-content-gap); font-size: .8rem; }
 input[type=file] { max-width: 100%; }
 button:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 2px; }
-@media(max-width: 600px) { .file-thumbnail { width: 3.5rem; height: 3.5rem; }:deep(.document-list .collection-column-size), :deep(.document-list .collection-column-date) { display: none; }.file-actions { gap: var(--space-1); }.file-name strong { font-size: .8rem; } }
+@media(max-width: 700px) {
+ .file-thumbnail { width: 2.75rem; height: 2.75rem; }
+ .folder-sidebar:has(details:not([open])) { padding-bottom: 0; border-bottom: 0; }
+ .file-options { width: 2.35rem; min-height: 2.35rem; }
+ :deep(.document-list td) { padding: var(--space-2) var(--space-1-5); }
+ :deep(.document-list .collection-column-size), :deep(.document-list .collection-column-date) { display: none; }.file-name strong { font-size: .8rem; } }
 @media(max-width: 1100px) { .file-explorer { grid-template-columns: 1fr; }.folder-sidebar { border-right: 0; border-bottom: 1px solid var(--theme-border); padding: 0 0 var(--space-2); }.folder-sidebar :deep(.n-tree) { max-height: 13rem; overflow-y: auto; } }
 </style>

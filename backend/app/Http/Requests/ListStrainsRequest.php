@@ -17,7 +17,10 @@ class ListStrainsRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['sort' => ['sometimes', Rule::in(StrainCatalog::SORTS)], 'search' => ['nullable', 'string', 'max:120'], 'status' => ['sometimes', Rule::in(['active', 'archived', 'all'])], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'between:1,100000']];
+        return ['sort' => ['sometimes', Rule::in(StrainCatalog::SORTS)], 'search' => ['nullable', 'string', 'max:120'], 'status' => ['sometimes', Rule::in(['active', 'archived', 'all'])], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'between:1,100000'],
+            'is_triploid' => ['sometimes', 'boolean'],
+            'is_f1' => ['sometimes', 'boolean'],
+            'seed_type' => ['sometimes', Rule::in(Strain::SEED_TYPES)]];
     }
 
     public function messages(): array

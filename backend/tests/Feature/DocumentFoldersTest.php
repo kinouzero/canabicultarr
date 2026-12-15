@@ -2,17 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\GenerateSiteArchive;
 use App\Models\Document;
 use App\Models\DocumentFolder;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\DocumentFolders;
 use App\Services\DocumentLibrary;
+use App\Services\SiteArchive;
 use Database\Seeders\AccessProfileSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -198,5 +202,72 @@ class DocumentFoldersTest extends TestCase
         $alpha->update(['is_archived' => true]);
         $this->getJson($path.'&state=archived')->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $alpha->id);
         $this->getJson($path.'&sort=invalid')->assertUnprocessable();
+    }
+
+    public function test_recycle_requires_owner_original_parent_and_available_name(): void
+    {
+        $actor = User::factory()->create();
+        $this->actingAs($actor);
+        $parent = $this->folder($actor, 'Parent');
+        $folder = $this->folder($actor, 'Child', $parent->id);
+        $folders = app(DocumentFolders::class);
+        $folders->delete($actor, $folder, 1);
+        $url = '/api/v1/recycle-bin';
+        $restore = $url.'/'.$this->getJson($url)->assertOk()->json('data.0.id').'/restore';
+        $this->actingAs(User::factory()->create())->postJson($restore)->assertNotFound();
+        $this->actingAs($actor);
+        $folders->delete($actor, $parent, 1);
+        $this->postJson($restore)->assertUnprocessable();
+        $parentEntry = collect($this->getJson($url)->json('data'))->firstWhere('name', 'Parent');
+        $this->postJson($url.'/'.$parentEntry['id'].'/restore')->assertNoContent();
+        $duplicate = $this->folder($actor, 'Child', $parent->id);
+        $this->postJson($restore)->assertUnprocessable();
+        $folders->delete($actor, $duplicate, 1);
+        $this->postJson($restore)->assertNoContent();
+        $this->assertSame(2, $folder->fresh()?->version);
+        $this->postJson($restore)->assertNotFound();
+    }
+
+    public function test_visual_day_and_site_zip_keep_files_scoped_and_recheck_access(): void
+    {
+        $actor = User::factory()->create(['permission_role_ids' => [AccessProfileSeeder::defaultProfile('administrator')->id]]);
+        $this->actingAs($actor);
+        $site = Site::create(['name' => 'One']);
+        $other = Site::create(['name' => 'Two']);
+        $subject = ['type' => 'site', 'id' => $site->id];
+        $this->travelTo(now()->parse('2026-03-28 23:30:00 UTC'));
+        $file = app(DocumentLibrary::class)->upload($actor, ['title' => 'Photo one', 'subject' => $subject], UploadedFile::fake()->image('photo.png', 8, 8));
+        $this->file($actor, ['subject' => ['type' => 'site', 'id' => $other->id]]);
+        config(['app.display_timezone' => 'Europe/Paris', 'queue.default' => 'database']);
+        $path = '/api/v1/journal/visual?location_kind=site&location_id='.$site->id.'&day=';
+        $this->getJson($path.'2026-03-29')->assertOk()->assertJsonPath('data.0.title', 'Photo one');
+        $this->getJson($path.'2026-03-28')->assertOk()->assertJsonCount(0, 'data');
+        $url = '/api/v1/sites/'.$site->id.'/exports';
+        Queue::fake();
+        $this->actingAs(User::factory()->create())->postJson($url)->assertForbidden();
+        $this->actingAs($actor);
+        $id = $this->postJson($url)->assertStatus(202)->json('data.id');
+        $this->postJson($url)->assertStatus(202)->assertJsonPath('data.id', $id);
+        Queue::assertPushed(GenerateSiteArchive::class, 1);
+        $job = new GenerateSiteArchive($id);
+        try {
+            app()->call([$job, 'handle']);
+            $this->getJson($url)->assertOk()->assertJsonPath('data.current.status', 'ready');
+            $this->get($url.'/'.$id)->assertOk()->assertDownload();
+            $zip = new \ZipArchive;
+            $this->assertTrue($zip->open(SiteArchive::directory($id).'/site.zip'));
+            $this->assertSame(1, json_decode($zip->getFromName('manifest.json'), true)['counts']['documents']);
+            $this->assertStringNotContainsString('disk', $zip->getFromName('documents.jsonl'));
+            $this->assertSame($file->sha256, hash('sha256', $zip->getFromName('files/'.$file->id)));
+            $zip->close();
+            $this->actingAs(User::factory()->create(['permission_role_ids' => [AccessProfileSeeder::defaultProfile('administrator')->id]]))->getJson($url.'/'.$id)->assertNotFound();
+            $actor->forceFill(['permission_role_ids' => []])->save();
+            $this->actingAs($actor->fresh())->getJson($url.'/'.$id)->assertForbidden();
+            $this->travel(61)->minutes();
+            SiteArchive::cleanup();
+            $this->assertDirectoryDoesNotExist(SiteArchive::directory($id));
+        } finally {
+            File::deleteDirectory(SiteArchive::directory($id));
+        }
     }
 }

@@ -1,6 +1,11 @@
 {
   "title": "Connexions",
   "choose": "Connexion",
+  "sections": {
+    "system": "Accès et stockage",
+    "automation": "Domotique",
+    "delivery": "Envoi des notifications"
+  },
   "groups": {
     "storage": "Stockage",
     "mail": "E-mail",

@@ -1,0 +1,20 @@
+{
+  "open": "Recovery guide",
+  "readOnly": "This guide makes no changes. Always test recovery on an isolated, disposable installation.",
+  "check": "Check the backup",
+  "isolate": "Restore a test copy",
+  "verify": "Check the result",
+  "documentation": "Open the detailed instructions",
+  "desktop": {
+    "title": "Restore a Desktop backup",
+    "check": "Check the date of the encrypted ZIP file and locate its separately stored password. Keep a copy of the ZIP on another device.",
+    "isolate": "Use an empty Desktop profile disconnected from the production network. Choose “Restore backup” before the initial setup, select the ZIP copy, enter its password, and start the server.",
+    "verify": "Sign in with the original account. Check your records and open a private file. After a permanent recovery, set up automatic backups again."
+  },
+  "docker": {
+    "title": "Restore a Docker backup",
+    "check": "Check the date of the encrypted .tar.age archive and locate its matching age private key, stored separately. A .part file is incomplete.",
+    "isolate": "Decrypt a copy in a private directory. Keep the original APP_KEY. Use an empty PostgreSQL database and dedicated storage with no access to production services. Follow the detailed instructions to import the database and files.",
+    "verify": "Sign in, compare record counts, and check private files and encrypted settings. Remove decrypted copies after the test."
+  }
+}

@@ -10,6 +10,7 @@ class SensorResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
+            'canDelete' => $request->user()->can('delete', $this->resource),
             'switchControl' => $this->whenLoaded('switchControl'),
             'id' => $this->id, 'name' => $this->name, 'channelKey' => $this->channel_key,
             'isEnabled' => $this->is_enabled, 'expectedIntervalSeconds' => $this->expected_interval_seconds,

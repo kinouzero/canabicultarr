@@ -42,7 +42,8 @@
   "totalStock": "Stock total",
   "lowStock": "Stock bas",
   "record": "Enregistrer un mouvement",
-  "refresh": "Actualiser les détails",
+  "recordNamed": "Mouvement de stock pour {name}",
+  "dosePerLiter": "Dose par litre",
   "kind": "Opération",
   "kinds": {
     "receipt": "Entrée",
@@ -58,7 +59,7 @@
   "chooseSource": "Choisir le lieu d’origine",
   "chooseDestination": "Choisir le lieu de destination",
   "noLocation": "Aucun lieu sélectionné",
-  "reason": "Motif / référence",
+  "reason": "Motif ou référence (facultatif)",
   "saveMovement": "Valider le mouvement",
   "retry": "Réessayer la même opération",
   "movementSaved": "Mouvement enregistré.",

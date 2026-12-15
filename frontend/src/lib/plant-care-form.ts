@@ -1,10 +1,17 @@
+import { instanceDate } from './date-time.ts';
 import { nextTick, onUnmounted, ref, watch } from 'vue';
+import type { Plant } from '../api/plants';
 import { ApiError } from '../api/auth';
 import { validHarvestWeight } from './harvest-weight';
 
 export function hasCareDraft(values: Record<string, string | number>, attachments: { id: string }[]) {
  return attachments.length > 0 || Object.values(values).some(value => value !== '');
 }
+export function defaultWateringChoice(plant: Plant) {
+ const next = plant.watering.nextWithProducts;
+ return next === null ? '' : next ? 'with' : 'without';
+}
+
 interface CareValues {
  comment: string; occurredAt: string; choice?: string; type?: string;
  harvestWeight?: string | number; documentIds: string[];
@@ -37,7 +44,7 @@ export function usePlantCareValidation(values: () => CareValues, controls: () =>
  function validate() {
   clear(); const value = values();
   if (value.comment.length > 2000) fields.value.comment = messages.comment;
-  if (value.occurredAt) { const date = new Date(value.occurredAt); if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 2000 || date.getTime() > Date.now()) fields.value.occurred_at = messages.occurred_at; }
+  if (value.occurredAt) { const date = instanceDate(value.occurredAt); if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 2000 || date.getTime() > Date.now()) fields.value.occurred_at = messages.occurred_at; }
   if (value.choice !== undefined && !['with', 'without'].includes(value.choice)) fields.value.with_products = messages.with_products;
   if (value.type !== undefined && (!value.type.trim() || value.type.trim().length > 80)) fields.value.type = messages.type;
   if (weightRequired() && !validHarvestWeight(value.harvestWeight ?? '')) fields.value.harvest_weight_grams = messages.harvest_weight_grams;

@@ -10,12 +10,40 @@ use App\Http\Resources\LinkedPlantResource;
 use App\Models\Asset;
 use App\Services\AssetAdministration;
 use App\Services\AssetLiveReadings;
+use App\Services\AssetScheduleOverview;
 use App\Services\CollectionPagination;
+use App\Services\HardwareDeletion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 class AssetController extends Controller
 {
+    public function schedules(ListAssetsRequest $request, AssetScheduleOverview $schedules)
+    {
+        return response()->json($schedules->read($request->validated()))->header('Cache-Control', 'private, no-store');
+    }
+
+    public function destroySelected(Request $request, HardwareDeletion $deletion)
+    {
+        Gate::authorize('deleteAny', Asset::class);
+        $data = $request->validate([
+            'confirm_ids' => ['required', 'array', 'list', 'min:1', 'max:100'],
+            'confirm_ids.*' => ['required', 'uuid', 'distinct:ignore_case'],
+        ]);
+        $deletion->deleteAssets($request->user(), array_map('strtolower', $data['confirm_ids']));
+
+        return response()->noContent();
+    }
+
+    public function destroy(Request $request, Asset $asset, HardwareDeletion $deletion)
+    {
+        Gate::authorize('delete', $asset);
+        $request->validate(['confirm_id' => ['required', 'uuid', 'in:'.$asset->id]]);
+        $deletion->delete($request->user(), $asset);
+
+        return response()->noContent();
+    }
+
     public function index(ListAssetsRequest $request, AssetAdministration $assets)
     {
         return AssetResource::collection($assets->search($request->validated()));

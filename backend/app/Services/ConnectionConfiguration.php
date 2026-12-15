@@ -96,7 +96,8 @@ class ConnectionConfiguration
             if ($row->version !== $data['version']) {
                 throw new InstanceSettingsException('instanceSettings.conflict');
             }
-            $values = $row->values ?? [];
+            $previous = $row->values ?? [];
+            $values = $previous;
             foreach ($data['values'] ?? [] as $name => $value) {
                 if (config('connection_settings.'.$group.'.'.$name.'.locked', true)) {
                     throw ValidationException::withMessages(['values.'.$name => ['connectionSettings.locked']]);
@@ -118,6 +119,9 @@ class ConnectionConfiguration
             $row->values = $values;
             $row->version++;
             $row->save();
+            if ($previous !== $values) {
+                SettingsHistory::record('connections', $current, $row->version);
+            }
             $this->applyRow($row);
         });
         // Configuration values, including non-secret URLs, never enter logs.

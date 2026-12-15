@@ -131,6 +131,28 @@ class LocationAccessTest extends TestCase
         return ['name' => $user->name, 'email' => $user->email, 'permission_role_ids' => $user->permission_role_ids, 'is_active' => $user->is_active, ...$extra];
     }
 
+    public function test_explicit_grants_are_checked_and_named_once_per_location_type(): void
+    {
+        $access = app(LocationAccess::class);
+        $entries = [$this->location('zone'), $this->location('room'), $this->location('site'),
+            ['type' => 'zone', 'id' => $this->zoneOther->id]];
+        $user = $this->member($entries);
+        $user->isAdministrator();
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        try {
+            $normalized = $access->normalize([...$entries, ...$entries]);
+            $described = $access->describe($user);
+            $queries = count(DB::getQueryLog());
+        } finally {
+            DB::disableQueryLog();
+        }
+        $this->assertSame([$this->zoneA->name, $this->roomA->name, $this->siteA->name, $this->zoneOther->name], array_column($described, 'name'));
+        $this->assertCount(4, $normalized);
+        $this->assertSame(['room', 'site', 'zone', 'zone'], array_column($normalized, 'type'));
+        $this->assertLessThanOrEqual(6, $queries);
+    }
+
     public function test_scope_compilation_does_not_fetch_descendants_or_grow_bindings_with_the_tree(): void
     {
         $access = app(LocationAccess::class);

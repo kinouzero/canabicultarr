@@ -20,6 +20,7 @@ class AssetResource extends LocationAwareResource
         );
 
         return [
+            'canDelete' => $request->user()->can('delete', $this->resource),
             'integrations' => array_values($integrations),
             'importedControlProvider' => match (true) {
                 (bool) $this->resource->getAttribute('has_home_assistant') => 'home_assistant',

@@ -9,7 +9,7 @@ const id = useId();
 const { t } = useI18n();
 </script>
 <template>
- <nav class="collection-pagination" :aria-label="label || t('collection.pagination')">
+ <nav v-if="total > 0 || page > 1" class="collection-pagination" :aria-label="label || t('collection.pagination')">
   <span class="collection-result-count" role="status">{{ t('collection.results', { count: total }, total) }}</span>
   <label v-if="pageSize !== undefined" class="collection-page-size" :for="`${id}-page-size`"><span>{{ t('collection.pageSize') }}</span><select :id="`${id}-page-size`" :aria-label="t('collection.pageSize')" :value="pageSize" :disabled="disabled" v-app-select="{ filter: t('selectControl.filter'), empty: t('selectControl.empty') }" @change="emit('update:pageSize', Number(($event.target as HTMLSelectElement).value))"><option v-for="size in pageSizes" :key="size" :value="size">{{ size }}</option></select></label>
   <div class="collection-page-controls">

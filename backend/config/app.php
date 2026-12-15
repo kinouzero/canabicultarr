@@ -79,6 +79,16 @@ return [
 
     'timezone' => 'UTC',
 
+    // Calendar boundaries and display only. Laravel and database timestamps stay in UTC.
+    'display_timezone' => (static function (): ?string {
+        $zone = env('TZ');
+        if ($zone === null || $zone === '') {
+            return null;
+        }
+
+        return in_array($zone, DateTimeZone::listIdentifiers(), true) ? $zone : 'UTC';
+    })(),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

@@ -12,6 +12,7 @@ use App\Models\StorageLocation;
 use App\Models\Strain;
 use App\Models\User;
 use App\Services\PlantTracking;
+use Carbon\CarbonImmutable;
 use Database\Seeders\AccessProfileSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Console\Scheduling\Schedule;
@@ -56,6 +57,36 @@ class PlantTrackingTest extends TestCase
     private function action(Plant $plant, string $action, array $extra = []): Plant
     {
         return app(PlantTracking::class)->action($this->admin, $plant, ['action' => $action, 'version' => $plant->version, 'request_id' => (string) Str::uuid(), ...$extra]);
+    }
+
+    public function test_plant_and_strain_lists_filter_by_triploid_status_before_pagination(): void
+    {
+        $regular = $this->create(['name' => 'Fictional A']);
+        $triploid = Strain::create(['name' => 'Fictional Triploid', 'is_triploid' => true, 'is_f1' => true, 'seed_type' => 'auto']);
+        $first = $this->create(['name' => 'Fictional B', 'strain_id' => $triploid->id]);
+        $second = $this->create(['name' => 'Fictional C', 'strain_id' => $triploid->id]);
+        $this->create(['name' => 'Fictional Planned', 'strain_id' => $triploid->id, 'planned' => true]);
+        Strain::create(['name' => 'Fictional Archived', 'is_triploid' => true, 'is_archived' => true]);
+        $this->actingAs($this->admin);
+
+        $this->getJson('/api/v1/plants?search=Fictional&per_page=1&is_triploid=1')->assertOk()
+            ->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.id', $first->id)->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/plants?per_page=1&page=2&is_triploid=1')->assertOk()->assertJsonPath('data.0.id', $second->id);
+        $this->getJson('/api/v1/plants?is_triploid=0')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $regular->id);
+        $this->getJson('/api/v1/plants')->assertOk()->assertJsonPath('meta.total', 3);
+
+        $this->getJson('/api/v1/strains?search=Fictional&per_page=1&is_triploid=1')->assertOk()
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $triploid->id);
+        $this->getJson('/api/v1/strains?is_triploid=0')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $this->strain->id);
+        $this->getJson('/api/v1/strains')->assertOk()->assertJsonPath('meta.total', 2);
+
+        foreach (['plants' => 2, 'strains' => 1] as $path => $count) {
+            $this->getJson("/api/v1/{$path}?is_f1=1&is_triploid=1&seed_type=auto")->assertOk()->assertJsonPath('meta.total', $count);
+            $this->getJson("/api/v1/{$path}?is_f1=0&seed_type=auto")->assertOk()->assertJsonPath('meta.total', 0);
+            $this->getJson("/api/v1/{$path}?seed_type=unknown")->assertUnprocessable();
+        }
+        $this->getJson('/api/v1/plants?is_triploid=invalid')->assertUnprocessable();
+        $this->getJson('/api/v1/strains?is_triploid=invalid')->assertUnprocessable();
     }
 
     public function test_planned_plant_has_no_fabricated_dates_and_starts_only_on_sow_action(): void
@@ -158,10 +189,26 @@ class PlantTrackingTest extends TestCase
         $this->assertSame(21, $next->duration_snapshot['durations']['curing']);
     }
 
+    public function test_progress_counts_calendar_boundaries_and_archiving_frees_the_room(): void
+    {
+        config(['app.display_timezone' => 'Europe/Paris']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-17T20:00:00+01:00'));
+        $room = $this->site->rooms()->create(['name' => 'Nursery']);
+        $plant = $this->create(['started_at' => '2026-12-15T12:30:00+01:00', 'location' => ['type' => 'room', 'id' => $room->id]]);
+        $this->actingAs($this->admin)->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.day', 2);
+        $this->travelTo(CarbonImmutable::parse('2026-12-17T23:01:00Z'));
+        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.day', 3);
+        $plant->forceFill(['phase' => 'maturation'])->save();
+        $plant = $this->action($plant, 'archive');
+        $this->assertSame($this->site->id, $plant->site_id);
+        $this->assertNull($plant->room_id);
+        $this->assertSame($room->id, $plant->events()->where('kind', 'archive')->firstOrFail()->snapshot['previous_location']['id']);
+    }
+
     public function test_week_progress_is_automatic_but_overdue_actions_do_not_advance_phases(): void
     {
         $plant = $this->create(['started_at' => now()->subDays(9)->toISOString()]);
-        $response = $this->actingAs($this->admin)->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.week', 2)->assertJsonPath('data.day', 10)->assertJsonPath('data.isOverdue', true)->assertJsonPath('data.phase', 'sowing')->assertJsonPath('data.nextAction', 'plant');
+        $response = $this->actingAs($this->admin)->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.week', 2)->assertJsonPath('data.day', 9)->assertJsonPath('data.isOverdue', true)->assertJsonPath('data.phase', 'sowing')->assertJsonPath('data.nextAction', 'plant');
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         $this->assertSame('sowing', $plant->fresh()->phase);
     }
@@ -184,6 +231,8 @@ class PlantTrackingTest extends TestCase
         $plant = $this->action($plant, 'start_maturation', ['harvest_weight_grams' => '123.45']);
         $this->assertSame('maturation', $plant->phase);
         $this->assertSame('123.45', $plant->harvest_weight_grams);
+        $this->getJson('/api/v1/plants?status=active')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/plants?status=all&phase=maturation')->assertOk()->assertJsonPath('data.0.id', $id);
         $this->assertSame(now()->toISOString(), $plant->phase_started_at->toISOString());
         $this->assertNull($plant->phase_due_at);
         $plant = $this->action($plant, 'archive');
@@ -339,6 +388,8 @@ class PlantTrackingTest extends TestCase
         $newSeeds->forceFill(['total_units' => 7000])->save();
         $oldSeeds->total_units = 1000;
         $oldSeeds->save();
+        $storage = StorageLocation::create(['name' => 'Original seed storage']);
+        InventoryBalance::create(['inventory_item_id' => $oldSeeds->id, 'storage_location_id' => $storage->id, 'quantity_units' => 1000]);
         $this->strain->update(['seed_inventory_item_id' => $oldSeeds->id]);
         $replacement = Strain::create(['name' => 'Corrected strain', 'duration_overrides' => ['sowing' => 6, 'growth' => 42], 'seed_inventory_item_id' => $newSeeds->id]);
         $plant = $this->create();
@@ -408,6 +459,140 @@ class PlantTrackingTest extends TestCase
         app(PlantTracking::class)->update($this->admin, $plant, ['version' => 1, 'notes' => 'Denied']);
     }
 
+    public function test_cutting_mode_guards_mother_status_and_source_creation_when_disabled(): void
+    {
+        $source = $this->action($this->action($this->create(), 'plant'), 'repot_growth');
+        $settings = LifecycleSetting::findOrFail(1);
+        $without = [
+            'version' => $settings->version,
+            'durations' => collect($settings->durations)->except('cutting')->all(),
+            'stages' => collect($settings->stages)->where('id', '!=', 'cutting')->values()->all(),
+        ];
+        $url = '/api/v1/plants/'.$source->id;
+        $this->actingAs($this->admin)->patchJson($url, ['version' => $source->version, 'is_mother' => true])->assertOk();
+        $this->patchJson('/api/v1/lifecycle-settings', $without)->assertUnprocessable();
+        $this->patchJson($url, ['version' => $source->version + 1, 'is_mother' => false])->assertOk();
+        $this->patchJson('/api/v1/lifecycle-settings', $without)->assertOk();
+        $this->patchJson($url, ['version' => $source->version + 2, 'is_mother' => true])->assertUnprocessable();
+        $input = $this->input(['source_plant_id' => $source->id, 'planned' => false]);
+        $this->postJson('/api/v1/plants', $input)->assertUnprocessable();
+        $this->patchJson('/api/v1/lifecycle-settings', [
+            'version' => $settings->version + 1, 'durations' => $settings->durations, 'stages' => $settings->stages,
+        ])->assertOk();
+        $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonPath('data.phase', 'cutting');
+    }
+
+    public function test_mother_status_suspends_growth_transitions_but_not_care_and_restarts_the_configured_duration(): void
+    {
+        $plant = $this->create();
+        $url = '/api/v1/plants/'.$plant->id;
+        $this->actingAs($this->admin)->patchJson($url, ['version' => 1, 'is_mother' => true])->assertUnprocessable();
+        $plant = $this->action($this->action($plant, 'plant'), 'repot_growth');
+        $this->patchJson($url, ['version' => $plant->version, 'is_mother' => true])
+            ->assertOk()->assertJsonPath('data.isMother', true)->assertJsonPath('data.phaseDueAt', null);
+        $this->patchJson($url, ['version' => $plant->version + 1, 'duration_overrides' => ['growth' => 25]])
+            ->assertOk()->assertJsonPath('data.phaseDueAt', null);
+        $this->travelTo($plant->phase_due_at->addMonth());
+        $version = $this->getJson($url)->assertOk()->assertJsonPath('data.phase', 'growth')
+            ->assertJsonPath('data.isOverdue', false)->assertJsonPath('data.nextAction', null)
+            ->assertJsonCount(0, 'data.availableActions')->json('data.version');
+        $this->postJson($url.'/actions', ['version' => $version, 'request_id' => (string) Str::uuid(), 'action' => 'repot_flowering'])
+            ->assertConflict()->assertJsonPath('error.code', 'plants.errors.actionUnavailable');
+        $version = $this->postJson($url.'/waterings', ['version' => $version, 'request_id' => (string) Str::uuid(), 'with_products' => false])
+            ->assertOk()->assertJsonPath('data.phaseDueAt', null)->json('data.version');
+        $this->patchJson($url, ['version' => $version, 'is_mother' => false])
+            ->assertOk()->assertJsonPath('data.isMother', false)->assertJsonPath('data.nextAction', 'repot_flowering')
+            ->assertJsonPath('data.phaseDueAt', now()->addDays(25)->toISOString());
+    }
+
+    public function test_cutting_batch_waits_for_individual_growth_without_seeds_and_replays_only_for_the_same_source(): void
+    {
+        $source = $this->action($this->action($this->create(), 'plant'), 'repot_growth');
+        $this->actingAs($this->admin)->patchJson('/api/v1/plants/'.$source->id, ['version' => $source->version, 'is_mother' => true])->assertOk();
+        $seeds = InventoryItem::create(['name' => 'Empty stock', 'type' => 'seeds', 'unit' => 'piece']);
+        $this->strain->update(['seed_inventory_item_id' => $seeds->id, 'duration_overrides' => ['growth' => 12]]);
+        $this->travel(2)->days();
+        $input = $this->input(['source_plant_id' => $source->id, 'planned' => false, 'use_selected_location' => true, 'batch_size' => 2]);
+        $batch = $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonCount(2, 'data');
+        foreach ([0, 1] as $i) {
+            $batch->assertJsonPath("data.$i.sourcePlant.id", $source->id)->assertJsonPath("data.$i.sourcePlant.name", $source->name)
+                ->assertJsonPath("data.$i.isCutting", true)->assertJsonPath("data.$i.isMother", false)
+                ->assertJsonPath("data.$i.strain.id", $this->strain->id)->assertJsonPath("data.$i.phase", 'cutting')
+                ->assertJsonPath("data.$i.startedAt", now()->toISOString())->assertJsonPath("data.$i.phaseDueAt", null)
+                ->assertJsonPath("data.$i.nextAction", 'start_growth');
+        }
+        $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonPath('data.0.id', $batch->json('data.0.id'))->assertJsonPath('data.1.id', $batch->json('data.1.id'));
+        $this->postJson('/api/v1/plants', [...$input, 'source_plant_id' => $batch->json('data.0.id')])->assertConflict();
+        $this->travel(4)->days();
+        $first = '/api/v1/plants/'.$batch->json('data.0.id');
+        $this->postJson($first.'/actions', ['version' => 1, 'request_id' => (string) Str::uuid(), 'action' => 'start_growth'])
+            ->assertOk()->assertJsonPath('data.phase', 'growth')->assertJsonPath('data.isCutting', true)
+            ->assertJsonPath('data.phaseStartedAt', now()->toISOString())->assertJsonPath('data.phaseDueAt', now()->addDays(12)->toISOString());
+        $this->getJson('/api/v1/plants/'.$batch->json('data.1.id'))->assertOk()
+            ->assertJsonPath('data.phase', 'cutting')->assertJsonPath('data.isOverdue', false);
+        $this->assertDatabaseCount('plants', 3);
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $this->getJson('/api/v1/plants/'.$source->id)->assertOk()->assertJsonPath('data.cuttingsCount', 2)->assertJsonPath('data.phaseDueAt', null);
+    }
+
+    public function test_cutting_duration_is_optional_and_reordering_does_not_change_the_seed_path(): void
+    {
+        $settings = LifecycleSetting::findOrFail(1);
+        $stages = $settings->stages;
+        $index = array_search('cutting', array_column($stages, 'id'), true);
+        $stage = array_splice($stages, $index, 1);
+        array_splice($stages, 1, 0, $stage);
+        $settings->update(['stages' => $stages, 'durations' => [...$settings->durations, 'cutting' => 6]]);
+        $seed = $this->create();
+        $this->assertSame('sowing', $seed->phase);
+        $source = $this->action($this->action($seed, 'plant'), 'repot_growth');
+        $this->assertSame('growth', $source->phase);
+        $first = $this->create(['source_plant_id' => $source->id]);
+        $this->assertTrue($first->phase_due_at->equalTo(now()->addDays(6)));
+        $this->strain->update(['duration_overrides' => ['cutting' => 4]]);
+        $second = $this->create(['source_plant_id' => $source->id]);
+        $this->assertTrue($second->phase_due_at->equalTo(now()->addDays(4)));
+        $this->travel(5)->days();
+        $this->actingAs($this->admin)->getJson('/api/v1/plants/'.$second->id)->assertOk()
+            ->assertJsonPath('data.phase', 'cutting')->assertJsonPath('data.isOverdue', true)->assertJsonPath('data.nextAction', 'start_growth');
+    }
+
+    public function test_cutting_origin_obeys_location_access_and_lineage_preserves_the_strain(): void
+    {
+        $source = $this->create(['name' => 'Restricted source']);
+        $destination = Site::create(['name' => 'Destination']);
+        $location = ['type' => 'site', 'id' => $destination->id];
+        $input = $this->input(['source_plant_id' => $source->id, 'location' => $location]);
+        $this->actingAs($this->admin)->postJson('/api/v1/plants', $input)->assertUnprocessable();
+        $source = $this->action($this->action($source, 'plant'), 'repot_growth');
+        $other = Strain::create(['name' => 'Different strain']);
+        $this->postJson('/api/v1/plants', [...$input, 'strain_id' => $other->id])->assertUnprocessable();
+        $this->postJson('/api/v1/plants', [...$input, 'planned' => true])->assertUnprocessable();
+        $this->postJson('/api/v1/plants', [...$input, 'started_at' => now()->subDay()->toISOString()])->assertUnprocessable();
+        $this->postJson('/api/v1/plants', [...$input, 'is_mother' => true])->assertUnprocessable()
+            ->assertJsonPath('error.code', 'plants.errors.motherGrowthOnly');
+        $id = $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonPath('data.phase', 'cutting')->json('data.id');
+        $this->patchJson('/api/v1/plants/'.$id, ['version' => 1, 'is_mother' => true])->assertUnprocessable();
+        $cutting = $this->action(Plant::findOrFail($id), 'start_growth');
+        $this->patchJson('/api/v1/plants/'.$id, ['version' => $cutting->version, 'is_mother' => true])
+            ->assertOk()->assertJsonPath('data.isMother', true)->assertJsonPath('data.phaseDueAt', null);
+        foreach ([$source->fresh(), Plant::findOrFail($id)] as $plant) {
+            $this->patchJson('/api/v1/plants/'.$plant->id, ['version' => $plant->version, 'strain_id' => $other->id, 'strain_change_reason' => 'Correction'])
+                ->assertUnprocessable()->assertJsonPath('error.code', 'plants.errors.strainLocked');
+        }
+
+        $grower = User::factory()->create(['permission_grants' => ['plants.manage'], 'location_access' => [$location]]);
+        $this->actingAs($grower)->getJson('/api/v1/plants/'.$id)->assertOk()->assertJsonPath('data.isCutting', true)
+            ->assertJsonPath('data.sourcePlant', null)->assertDontSee($source->id)->assertDontSee($source->name);
+        $this->getJson('/api/v1/plants/'.$id.'/events')->assertOk()->assertDontSee($source->id)->assertDontSee($source->name);
+        $this->postJson('/api/v1/plants', [...$input, 'request_id' => (string) Str::uuid()])->assertUnprocessable();
+        $reader = User::factory()->create(['location_access' => [['type' => 'site', 'id' => $this->site->id]]]);
+        $this->actingAs($reader)->getJson('/api/v1/plants')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.cuttingsCount', 0);
+        $this->actingAs($this->admin)->deleteJson('/api/v1/plants/'.$source->id, ['version' => $source->fresh()->version])->assertNoContent();
+        $this->getJson('/api/v1/plants/'.$id)->assertOk()->assertJsonPath('data.isCutting', true)->assertJsonPath('data.sourcePlant', null);
+    }
+
     public function test_empty_seed_stock_blocks_started_and_planned_creation_but_not_confirmed_replays(): void
     {
         $seeds = InventoryItem::create(['name' => 'Empty seeds', 'type' => 'seeds', 'unit' => 'piece']);
@@ -439,7 +624,101 @@ class PlantTrackingTest extends TestCase
         $this->actingAs($user)->getJson('/api/v1/strains/'.$this->strain->id)->assertOk()->assertJsonPath('data.seedStock.quantity', '0.000');
         $this->postJson('/api/v1/plants', $this->input())->assertUnprocessable()->assertJsonPath('error.code', 'plants.errors.seedStockEmpty');
         InventoryBalance::create(['inventory_item_id' => $seeds->id, 'storage_location_id' => $storage->id, 'quantity_units' => 1000]);
-        $this->postJson('/api/v1/plants', $this->input())->assertCreated();
-        $this->assertSame(5000, $seeds->fresh()->total_units);
+        $input = $this->input();
+        $id = $this->postJson('/api/v1/plants', $input)->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonPath('data.id', $id);
+        $this->assertSame(4000, $seeds->fresh()->total_units);
+        $this->assertDatabaseHas('inventory_movements', ['inventory_item_id' => $seeds->id, 'kind' => 'issue', 'quantity_units' => 1000]);
+        $this->assertDatabaseCount('inventory_movements', 1);
+    }
+
+    public function test_seed_is_issued_when_sowing_and_an_empty_stock_leaves_the_plant_planned(): void
+    {
+        $seeds = InventoryItem::create(['name' => 'Sowing seeds', 'type' => 'seeds', 'unit' => 'piece']);
+        $seeds->forceFill(['total_units' => 1000])->save();
+        $storage = StorageLocation::create(['name' => 'Seed storage']);
+        $this->strain->update(['seed_inventory_item_id' => $seeds->id]);
+        $balance = InventoryBalance::create(['inventory_item_id' => $seeds->id, 'storage_location_id' => $storage->id, 'quantity_units' => 1000]);
+        $this->actingAs($this->admin);
+        $id = $this->postJson('/api/v1/plants', $this->input(['planned' => true]))->assertCreated()->json('data.id');
+        $second = $this->postJson('/api/v1/plants', $this->input(['planned' => true]))->assertCreated()->json('data.id');
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $action = ['version' => 1, 'request_id' => (string) Str::uuid(), 'action' => 'sow'];
+        $this->postJson("/api/v1/plants/$id/actions", $action)->assertOk()->assertJsonPath('data.phase', 'sowing');
+        $this->postJson("/api/v1/plants/$id/actions", $action)->assertOk();
+        $this->postJson("/api/v1/plants/$second/actions", $action)->assertUnprocessable()->assertJsonPath('error.code', 'plants.errors.seedStockEmpty');
+        $this->assertSame(0, $balance->fresh()->quantity_units);
+        $this->assertSame('planned', Plant::findOrFail($second)->phase);
+        $this->assertDatabaseCount('inventory_movements', 1);
+    }
+
+    public function test_batch_creation_is_atomic_and_replaying_its_request_does_not_spend_twice(): void
+    {
+        $seeds = InventoryItem::create(['name' => 'Batch seeds', 'type' => 'seeds', 'unit' => 'piece']);
+        $seeds->forceFill(['total_units' => 2000])->save();
+        $storage = StorageLocation::create(['name' => 'Batch seed storage']);
+        $this->strain->update(['seed_inventory_item_id' => $seeds->id]);
+        InventoryBalance::create(['inventory_item_id' => $seeds->id, 'storage_location_id' => $storage->id, 'quantity_units' => 2000]);
+        $this->actingAs($this->admin);
+        $input = $this->input(['batch_size' => 3, 'name' => 'Batch plant']);
+        $this->postJson('/api/v1/plants', $input)->assertUnprocessable();
+        $this->assertDatabaseCount('plants', 0);
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $input['batch_size'] = 2;
+        $first = $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonPath('data.0.name', 'Batch plant 1')->assertJsonPath('data.1.name', 'Batch plant 2');
+        $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonPath('data.0.id', $first->json('data.0.id'))->assertJsonPath('data.1.id', $first->json('data.1.id'));
+        $this->assertDatabaseCount('plants', 2);
+        $this->assertDatabaseCount('inventory_movements', 2);
+        $this->assertSame(0, $seeds->fresh()->total_units);
+    }
+
+    public function test_batch_uses_only_authorized_balances_and_rolls_back_if_they_run_out(): void
+    {
+        $seeds = InventoryItem::create(['name' => 'Distributed seeds', 'type' => 'seeds', 'unit' => 'piece']);
+        $seeds->forceFill(['total_units' => 9000])->save();
+        $this->strain->update(['seed_inventory_item_id' => $seeds->id]);
+        $locations = [];
+        foreach ([2000, 1000, 6000] as $index => $quantity) {
+            $storage = StorageLocation::create(['name' => 'Storage '.$index]);
+            $locations[] = $storage->id;
+            InventoryBalance::create(['inventory_item_id' => $seeds->id, 'storage_location_id' => $storage->id, 'quantity_units' => $quantity]);
+        }
+        $this->actingAs(User::factory()->create(['permission_grants' => ['plants.manage'], 'inventory_location_access' => array_slice($locations, 0, 2)]));
+        $input = $this->input(['batch_size' => 4]);
+        $this->postJson('/api/v1/plants', $input)->assertUnprocessable();
+        $this->assertSame(9000, $seeds->fresh()->total_units);
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $this->assertDatabaseCount('plants', 0);
+
+        $input['batch_size'] = 3;
+        $this->postJson('/api/v1/plants', $input)->assertCreated()->assertJsonCount(3, 'data');
+        $this->assertSame(6000, $seeds->fresh()->total_units);
+        $this->assertDatabaseHas('inventory_balances', ['storage_location_id' => $locations[2], 'quantity_units' => 6000]);
+        $this->assertSame([8000, 7000, 6000], $seeds->movements()->withoutGlobalScopes()->orderBy('version')->pluck('total_after')->all());
+    }
+
+    public function test_deletion_does_not_allow_a_create_request_to_spend_stock_again(): void
+    {
+        $seeds = InventoryItem::create(['name' => 'Replay seeds', 'type' => 'seeds', 'unit' => 'piece']);
+        $seeds->forceFill(['total_units' => 10000])->save();
+        $storage = StorageLocation::create(['name' => 'Seed storage']);
+        $this->strain->update(['seed_inventory_item_id' => $seeds->id]);
+        InventoryBalance::create(['inventory_item_id' => $seeds->id, 'storage_location_id' => $storage->id, 'quantity_units' => 10000]);
+        $this->actingAs($this->admin);
+        $url = '/api/v1/plants';
+        $batch = $this->input(['batch_size' => 2]);
+        $created = $this->postJson($url, $batch)->assertCreated();
+        foreach ([1, 0] as $index) {
+            $this->deleteJson($url.'/'.$created->json("data.$index.id"), ['version' => 1])->assertNoContent();
+            $this->postJson($url, $batch)->assertConflict()->assertJsonPath('error.code', 'plants.errors.requestConflict');
+            $this->assertDatabaseCount('plants', $index);
+        }
+        $this->assertSame(8000, $seeds->fresh()->total_units);
+        $single = $this->input();
+        $id = $this->postJson($url, $single)->assertCreated()->json('data.id');
+        $this->deleteJson($url.'/'.$id, ['version' => 1])->assertNoContent();
+        $this->postJson($url, $single)->assertConflict();
+        $this->assertDatabaseCount('inventory_movements', 3);
+        $this->assertSame(7000, $seeds->fresh()->total_units);
     }
 }

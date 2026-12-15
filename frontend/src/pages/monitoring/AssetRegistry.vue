@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import EquipmentCare from '../../components/EquipmentCare.vue';
+import HardwareBatchDeletion from '../../components/HardwareBatchDeletion.vue';
+import HardwareDeletionDialog from '../../components/HardwareDeletionDialog.vue';
+import HomeAssistantDeviceIssues from '../../components/HomeAssistantDeviceIssues.vue';
+import { useOperationsMessages } from '../../lib/operations-messages';
 import { hardwareTabs } from '../../tab-paths';
 import RecordBatchAction from '../../components/RecordBatchAction.vue';
 import ReferenceSelect from '../../components/ReferenceSelect.vue';
@@ -14,6 +19,7 @@ import CollectionTable from '../../components/CollectionTable.vue';
 import CollectionIdentity from '../../components/CollectionIdentity.vue';
 import { categoryIcons } from '../../lib/asset-category';
 import AssetIntegrationTags from '../../components/AssetIntegrationTags.vue';
+import AssetCommandHistory from '../../components/AssetCommandHistory.vue';
 import AssetPowerSettings from '../../components/AssetPowerSettings.vue';
 import AssetPowerControl from '../../components/AssetPowerControl.vue';
 import type { PowerSettings } from '../../api/assets';
@@ -27,6 +33,7 @@ import { useFieldErrors } from '../../lib/field-errors';
 
 import { useCollectionPageSize } from '../../lib/collection-page-size';
 import CollectionPagination from '../../components/CollectionPagination.vue';
+import FilterPanel from '../../components/FilterPanel.vue';
 import ResetFilters from '../../components/ResetFilters.vue';
 import { useCollectionSort, sortOptions } from '../../lib/collection-sorting';
 import SortSelect from '../../components/SortSelect.vue';
@@ -63,9 +70,12 @@ const sort = useCollectionSort('hardware', sortOptions.common);
 const props = defineProps<{ embedded?: boolean; canManage: boolean; canManageSensors?: boolean; canConfigurePower?: boolean }>();
 const emit = defineEmits<{ close: []; accessLost: [error: ApiError] }>();
 const { t, te, locale } = useI18n();
+useOperationsMessages();
+const AssetSchedulesPanel = defineAsyncComponent(() => import('../../components/AssetSchedulesPanel.vue'));
 const SensorConfiguration = defineAsyncComponent(() => import('../../components/SensorConfiguration.vue'));
 const view = ref('devices');
 usePathChoice(view, hardwareTabs);
+const schedules = ref<InstanceType<typeof AssetSchedulesPanel> | null>(null);
 const channelsBoard = ref<{ reload: () => void; create: () => void; loading: boolean; saving: boolean; confirmLeave: () => Promise<boolean> } | null>(null);
 const deviceRoute = useResolvedRecordQuery('asset', assetsApi.show, showError);
 const selectedDevice = deviceRoute.record;
@@ -84,9 +94,16 @@ async function leave() { if (await unsaved.confirmDiscard() && (await channelsBo
 const statuses: AssetStatus[] = ['active', 'maintenance', 'retired'];
 const statusOptions = computed(() => statuses.map(value => ({ value, label: t(`assets.statuses.${value}`), type: value === 'active' ? 'success' as const : value === 'maintenance' ? 'warning' as const : 'default' as const })));
 const records = ref<Asset[]>([]);
+const homeAssistantIds = computed(() => records.value.filter(record => record.status !== 'retired' && record.integrations?.includes('home_assistant')).map(record => record.id));
 const search = ref('');
 const filterCategory = ref<AssetCategory | ''>('');
 const filterStatus = ref('');
+const filterChips = computed(() => {
+ const chips = [];
+ if (filterCategory.value) chips.push({ label: t(`assets.categories.${filterCategory.value}`), clear: () => { filterCategory.value = ''; } });
+ if (filterStatus.value) chips.push({ label: t(`assets.statuses.${filterStatus.value}`), clear: () => { filterStatus.value = ''; } });
+ return chips;
+});
 const page = ref(1); const lastPage = ref(1); const total = ref(0);
 const loading = ref(false); const saving = ref(false);
 const error = ref(''); const success = ref('');
@@ -164,11 +181,14 @@ async function load(target = 1) {
   } catch (cause) { if (sequence === listSequence) showError(cause); }
   finally { if (sequence === listSequence) loading.value = false; }
 }
-async function open(entry: Asset | null = null) {
+function needsPumpSetup(entry: Asset) {
+  return props.canManage && entry.status === 'active' && entry.category === 'pump' && entry.importedControlProvider === 'home_assistant' && !entry.pumpControl;
+}
+async function open(entry: Asset | null = null, tab: 'general' | 'control' = 'general') {
   if (!await unsaved.confirmDiscard()) return;
   editing.value = entry; locations.value = [...(entry?.locations ?? [])];
   Object.assign(form, { name: entry?.name ?? '', category: entry?.category ?? 'other', status: entry?.status ?? 'active', tag: entry?.assetTag ?? '', manufacturer: entry?.manufacturer ?? '', model: entry?.model ?? '', serial: entry?.serialNumber ?? '', description: entry?.description ?? '', pumpControl: entry?.pumpControl ? { ...entry.pumpControl } : null, powerControl: entry?.powerControl ? { ...entry.powerControl } : null });
-  validation.clear(); error.value = success.value = ''; baseline.value = snapshot(); formOpen.value = true;
+  validation.clear(); error.value = success.value = ''; baseline.value = snapshot(); formOpen.value = true; editorTab.value = tab;
   historyFor.value = null; historySequence++;
 }
 async function save() {
@@ -216,32 +236,66 @@ watch(() => historyFor.value?.id, id => { historySequence++; history.value = [];
 
 
 const selectionHeader = ref<HTMLElement | null>(null);
+const deleting = ref<Asset | null>(null);
+async function refreshChannels() {
+ const id = selectedDevice.value?.id;
+ await load(page.value);
+ if (id && id === selectedDevice.value?.id && !records.value.some(row => row.id === id)) {
+  try {
+   const fresh = await assetsApi.show(id);
+   if (selectedDevice.value?.id === id) selectedDevice.value = fresh;
+  } catch (cause) { showError(cause); }
+ }
+}
+
+async function deleted(id: string) {
+ deleting.value = null;
+ if (selectedDevice.value?.id === id) await deviceRoute.close();
+ success.value = 'assets.deleted';
+ await load(page.value);
+}
 </script>
 
-<template><DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
-  <section class="hardware-workspace module-workspace" data-testid="hardware-workspace"><div class="page-heading"><PageTitle icon="device">{{ t('assets.title') }}</PageTitle><div ref="selectionHeader" class="page-actions"><Button v-if="!embedded" :aria-label="t('assets.back')" type="default" @click="leave" :title="t('assets.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button><ListActionButton icon="refresh" :label="t('collection.refresh')" :loading="view === 'devices' ? loading : channelsBoard?.loading" :disabled="view === 'devices' ? saving : !channelsBoard || channelsBoard.saving" @click="view === 'devices' ? load(page) : channelsBoard?.reload()" /><CollectionViewToggle :preference-key="view === 'channels' ? 'channels' : 'equipment'" :disabled="view === 'devices' ? saving || loading : !!channelsBoard?.saving || !!channelsBoard?.loading" /><Button v-if="view === 'devices' ? canManage : (canManageSensors ?? canManage)" attr-type="button" :disabled="view === 'devices' ? saving : !channelsBoard || channelsBoard.saving" @click="view === 'devices' ? open() : channelsBoard?.create()" data-action-icon="plus" :aria-label="t(view === 'devices' ? 'assets.add' : 'sensors.add')" :title="t(view === 'devices' ? 'assets.add' : 'sensors.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></div></div>
+<template>
+<HardwareDeletionDialog v-if="deleting" kind="assets" :target="deleting" @cancel="deleting = null" @deleted="deleted" @access-lost="showError" />
+<DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
+  <section class="hardware-workspace module-workspace" data-testid="hardware-workspace"><div class="page-heading"><PageTitle icon="device">{{ t('assets.title') }}</PageTitle><div ref="selectionHeader" class="page-actions"><Button v-if="!embedded" :aria-label="t('assets.back')" type="default" @click="leave" :title="t('assets.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button><ListActionButton v-if="view === 'schedules'" icon="refresh" :label="t('collection.refresh')" :loading="schedules?.loading" @click="schedules?.reload()" /><template v-else><ListActionButton icon="refresh" :label="t('collection.refresh')" :loading="view === 'devices' ? loading : channelsBoard?.loading" :disabled="view === 'devices' ? saving : !channelsBoard || channelsBoard.saving" @click="view === 'devices' ? load(page) : channelsBoard?.reload()" /><CollectionViewToggle :preference-key="view === 'channels' ? 'channels' : 'equipment'" :disabled="view === 'devices' ? saving || loading : !!channelsBoard?.saving || !!channelsBoard?.loading" /><Button v-if="view === 'devices' ? canManage : (canManageSensors ?? canManage)" attr-type="button" :disabled="view === 'devices' ? saving : !channelsBoard || channelsBoard.saving" @click="view === 'devices' ? open() : channelsBoard?.create()" data-action-icon="plus" :aria-label="t(view === 'devices' ? 'assets.add' : 'sensors.add')" :title="t(view === 'devices' ? 'assets.add' : 'sensors.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></template></div></div>
    <p class="hardware-intro">{{ t('assets.description') }}</p>
-   <AppTabs :value="guardedTabs.value.value" @update:value="guardedTabs.change" animated><NTabPane name="devices" display-directive="show:lazy"><template #tab><AppIcon name="device" />{{ t('assets.devicesView') }}</template><Card class="assets-card"><template #default><p v-if="!canManage">{{ t('assets.readOnly') }}</p>
+   <AppTabs sections :value="guardedTabs.value.value" @update:value="guardedTabs.change" animated><NTabPane name="devices" display-directive="show:lazy"><template #tab><AppIcon name="device" />{{ t('assets.devicesView') }}</template><Card class="assets-card"><template #default><p v-if="!canManage">{{ t('assets.readOnly') }}</p>
       <Message v-if="error && !(formOpen)" closable type="error" role="alert">{{ t(error) }}</Message>
       <Message v-if="success" closable type="success" role="status">{{ t(success) }}</Message>
 
    <form class="assets-filters search-filters" @submit.prevent="applyFilters"><div class="filter-primary"><div class="filter-field"><label for="assets-search">{{ t('assets.search') }}</label><InputText placeholder="" v-model:value="search" maxlength="120" :disabled="saving" :input-props="{ 'id': 'assets-search' }"></InputText></div>
      <SortSelect v-model="sort" :options="sortOptions.common" /></div>
-    <div class="filter-secondary"><div class="filter-field"><label for="assets-category-filter">{{ t('assets.category') }}</label><div class="icon-select"><AppIcon :name="filterCategory ? categoryIcons[filterCategory] : 'equipment'" /><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="assets-category-filter" v-model="filterCategory" :disabled="saving"><option value="">{{ t('assets.allCategories') }}</option><option v-for="value in assetCategories" :key="value" :value="value">{{ t(`assets.categories.${value}`) }}</option></select></div></div>
-     <div class="filter-field"><label for="assets-status-filter">{{ t('assets.status') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="assets-status-filter" v-model="filterStatus" :disabled="saving"><option value="">{{ t('assets.allStatuses') }}</option><option v-for="value in statuses" :key="value" :value="value">{{ t(`assets.statuses.${value}`) }}</option></select></div></div>
+    <FilterPanel scope="hardware" :chips="filterChips" :disabled="saving"><div class="filter-field"><label for="assets-category-filter">{{ t('assets.category') }}</label><div class="icon-select"><AppIcon :name="filterCategory ? categoryIcons[filterCategory] : 'equipment'" /><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="assets-category-filter" v-model="filterCategory" :disabled="saving"><option value="">{{ t('assets.allCategories') }}</option><option v-for="value in assetCategories" :key="value" :value="value">{{ t(`assets.categories.${value}`) }}</option></select></div></div>
+     <div class="filter-field"><label for="assets-status-filter">{{ t('assets.status') }}</label><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="assets-status-filter" v-model="filterStatus" :disabled="saving"><option value="">{{ t('assets.allStatuses') }}</option><option v-for="value in statuses" :key="value" :value="value">{{ t(`assets.statuses.${value}`) }}</option></select></div></FilterPanel>
     <ResetFilters @reset="search = ''; filterCategory = ''; filterStatus = ''; sort = 'name_asc'" /></form>
 
+      <HomeAssistantDeviceIssues v-if="view === 'devices' && canConfigurePower" :asset-ids="homeAssistantIds" :disabled="loading || saving" @removed="load(page)" @access-lost="showError" />
       <p v-if="loading" role="status">{{ t('assets.loading') }}</p>
       <div v-else-if="!records.length" class="resource-empty"><AppIcon name="device" /><span>{{ t('assets.empty') }}</span></div>
       <CollectionTable :selection-target="view === 'devices' ? selectionHeader : null" preference-key="equipment" grid-class="asset-grid resource-grid" v-if="records.length" :aria-busy="loading" :rows="records" :can-select="canManage ? () => true : undefined" :loading="loading || saving" :row-name="row => row.name" :columns="[{ key: 'name', label: t('collection.name') }, { key: 'category', label: t('assets.category') }, { key: 'location', label: t('assets.locations') }, { key: 'channels', label: t('assets.channels') }, { key: 'actions', label: t('collection.actions') }]">
 <template #cards="{ selectionFor }"><ResourceCard :selection="selectionFor(entry)" v-for="entry in records" :key="entry.id" class="asset-node" :icon="categoryIcons[entry.category]" :eyebrow="t(`assets.categories.${entry.category}`)" :tone="entry.status === 'maintenance' ? 'warning' : undefined"><template #title><button class="device-name" type="button" :aria-label="t('assets.openNamed', { name: entry.name })" :disabled="saving" @click="showDevice(entry)">{{ entry.name }}</button></template>
           <template #badge><RecordStatusTag :value="entry.status" :options="statusOptions" :interactive="canManage" :busy="saving || loading" :label="t('collection.changeStatus', { name: entry.name })" @update:value="changeStatus(entry, $event)" /></template>
           <div v-if="entry.integrations?.length" class="device-integration-tags"><AssetIntegrationTags :integrations="entry.integrations" /></div>
-          <DeviceAssignment class="resource-path" :device="entry" />
-          <dl class="resource-facts"><div v-if="entry.assetTag"><dt>{{ t('collection.tag') }}</dt><dd class="card-reference" :title="entry.assetTag">{{ entry.assetTag }}</dd></div><div v-if="entry.manufacturer || entry.model"><dt>{{ t('collection.model') }}</dt><dd>{{ [entry.manufacturer, entry.model].filter(Boolean).join(' · ') }}</dd></div><div v-if="entry.serialNumber" class="resource-wide"><dt>{{ t('collection.serial') }}</dt><dd class="card-reference" :title="entry.serialNumber">{{ entry.serialNumber }}</dd></div></dl>
-          <button class="device-channels-summary" type="button" :aria-label="t('assets.channelsNamed', { name: entry.name })" @click="showDevice(entry)"><AppIcon name="sensor" /><span>{{ t('assets.channelCount', { count: entry.channelsCount ?? 0 }) }}<small>{{ entry.channelsCount ? t('assets.enabledChannelCount', { count: entry.enabledChannelsCount ?? 0 }) : t('assets.optionalChannels') }}</small></span><AppIcon name="arrow" /></button>
+          <dl v-if="entry.assetTag || entry.manufacturer || entry.model || entry.serialNumber" class="resource-facts">
+           <div v-if="entry.assetTag"><dt>{{ t('collection.tag') }}</dt><dd class="card-reference" :title="entry.assetTag">{{ entry.assetTag }}</dd></div>
+           <div v-if="entry.manufacturer || entry.model"><dt>{{ t('collection.model') }}</dt><dd>{{ [entry.manufacturer, entry.model].filter(Boolean).join(' · ') }}</dd></div>
+           <div v-if="entry.serialNumber" class="resource-wide"><dt>{{ t('collection.serial') }}</dt><dd class="card-reference" :title="entry.serialNumber">{{ entry.serialNumber }}</dd></div>
+          </dl>
+          <div class="device-links">
+           <div class="device-assignments">
+            <strong v-if="entry.locations?.length || entry.plants?.length">{{ t('assets.assignments') }}</strong>
+            <DeviceAssignment class="resource-path" :device="entry" />
+           </div>
+           <button class="device-channels-summary" type="button" :aria-label="t('assets.channelsNamed', { name: entry.name })" @click="showDevice(entry)">
+            <AppIcon name="sensor" /><strong>{{ t('assets.channelCount', { count: entry.channelsCount ?? 0 }) }}</strong>
+            <small v-if="entry.channelsCount">{{ t('assets.enabledChannelCount', { count: entry.enabledChannelsCount ?? 0 }) }}</small>
+            <AppIcon name="arrow" />
+           </button>
+          </div>
           <RichNotes v-if="entry.description" class="resource-note" :value="entry.description" />
-          <template #actions><AssetPowerControl v-if="entry.canControlPower && entry.powerControl" :asset-id="entry.id" :name="entry.name" :category="entry.category" :settings="entry.powerControl" /><PumpControl v-if="entry.canActivate" :asset-id="entry.id" :name="entry.name" @access-lost="showError" /><ListActionButton icon="clock" :label="t('assets.historyNamed', { name: entry.name })" :disabled="saving" @click="loadHistory(entry)" /></template><template #management><span class="card-management-actions"><ListActionButton icon="edit" v-if="canManage" :label="t('assets.editNamed', { name: entry.name })" :disabled="saving" @click="open(entry)" /></span></template></ResourceCard></template><template #batch-actions="{ rows: selectedAssets, clear }">
+          <template #actions><AssetPowerControl v-if="entry.canControlPower && entry.powerControl" :asset-id="entry.id" :name="entry.name" :category="entry.category" :settings="entry.powerControl" /><PumpControl v-if="entry.canActivate" :asset-id="entry.id" :name="entry.name" @access-lost="showError" /><ListActionButton v-else-if="needsPumpSetup(entry)" icon="settings" :label="t('assets.pump.configureNamed', { name: entry.name })" :short-label="t('assets.pump.configure')" :disabled="saving" @click="open(entry, 'control')" /><ListActionButton icon="clock" :label="t('assets.historyNamed', { name: entry.name })" :disabled="saving" @click="loadHistory(entry)" /></template><template #management><span class="card-management-actions"><ListActionButton icon="edit" v-if="canManage" :label="t('assets.editNamed', { name: entry.name })" :disabled="saving" @click="open(entry)" /><ListActionButton v-if="canManage && entry.canDelete" icon="trash" :label="t('modalActions.deleteTitle', { name: entry.name })" :short-label="t('actions.delete')" :disabled="saving" @click.stop="deleting = entry" /></span></template></ResourceCard></template><template #batch-actions="{ rows: selectedAssets, clear }">
  <RecordBatchAction :rows="selectedAssets" :action="assignBatchLocation" :name="entry => entry.name" :label="t('assets.addLocation')" icon="location" :disabled="loading || saving" :incomplete="!batchLocation" @applied="clear($event); load(page)" @access-lost="showError">
   <template #default="{ busy }"><LocationSelect id="asset-batch-location" v-model="batchLocation" :disabled="busy" :label="t('assets.locations')" :empty-label="t('selectControl.empty')" @access-lost="showError" /></template>
  </RecordBatchAction>
@@ -249,17 +303,24 @@ const selectionHeader = ref<HTMLElement | null>(null);
   <template #default="{ busy }"><ReferenceSelect v-model="batchPlant" :label="t('collection.batch.assignPlant')" :disabled="busy" :fetch-page="listBatchPlants" @access-lost="showError" /></template>
  </RecordBatchAction>
  <RecordBatchAction :rows="selectedAssets.filter(entry => entry.status !== 'retired')" :action="entry => assetsApi.setStatus(entry.id, 'retired')" :name="entry => entry.name" :label="t('assets.statuses.retired')" icon="archive" :confirmation="t('collection.batch.retireWarning')" :disabled="loading || saving" @applied="clear($event); load(page)" @access-lost="showError" />
+ <HardwareBatchDeletion v-if="selectedAssets.every(entry => entry.canDelete)" :rows="selectedAssets" :disabled="loading || saving"
+  @deleted="clear($event); load(page)" @access-lost="showError" />
 </template><template #name="{ row: entry }"><div class="collection-table-name"><CollectionIdentity :name="entry.name" :reference="entry.assetTag || undefined" :icon="categoryIcons[entry.category]" @open="showDevice(entry)" /><div class="collection-table-tags"><AssetIntegrationTags :integrations="entry.integrations" /><RecordStatusTag :value="entry.status" :options="statusOptions" :interactive="canManage" :busy="saving || loading" :label="t('collection.changeStatus', { name: entry.name })" @update:value="changeStatus(entry, $event)" /></div></div></template>
 <template #category="{ row: entry }">{{ t(`assets.categories.${entry.category}`) }}</template>
 <template #location="{ row: entry }"><DeviceAssignment :device="entry" /></template>
 <template #channels="{ row: entry }">{{ entry.channelsCount ?? 0 }}</template>
-<template #actions="{ row: entry }"><div class="collection-table-actions"><AssetPowerControl v-if="entry.canControlPower && entry.powerControl" :asset-id="entry.id" :name="entry.name" :category="entry.category" :settings="entry.powerControl" /><PumpControl v-if="entry.canActivate" :asset-id="entry.id" :name="entry.name" @access-lost="showError" /><ListActionButton icon="eye" :label="t('assets.openNamed', { name: entry.name })" :disabled="saving" @click="showDevice(entry)" /><ListActionButton icon="clock" :label="t('assets.historyNamed', { name: entry.name })" :disabled="saving" @click="loadHistory(entry)" /><span class="card-management-actions"><ListActionButton icon="edit" v-if="canManage" :label="t('assets.editNamed', { name: entry.name })" :disabled="saving" @click="open(entry)" /></span></div></template></CollectionTable>
-      <CollectionPagination v-model:page-size="pageSize" :page="page" :last-page="lastPage" :total="total" :disabled="saving || loading" :label="t('assets.pagination')" :previous-label="t('assets.previous')" :next-label="t('assets.next')" @page="collectionQuery.go($event)" /></template></Card></NTabPane><NTabPane name="channels" id="workspace-section-sensors" data-testid="workspace-section-sensors" display-directive="show:lazy"><template #tab><AppIcon name="sensor" />{{ t('sensors.title') }}</template><SensorConfiguration v-if="view === 'channels'" ref="channelsBoard" :selection-target="selectionHeader" embedded hide-actions :can-manage="canManageSensors ?? canManage" @changed="load(page)" @access-lost="emit('accessLost', $event)" /></NTabPane></AppTabs></section>
-  <DetailDialog v-if="selectedDevice" module :title="selectedDevice.name" :close-label="t('assets.closeDevice')" :icon="categoryIcons[selectedDevice.category]" @close="closeDevice"><nav class="record-actions" :aria-label="t('recordDetails.actions')"><div class="record-action-group record-care-actions"><AssetPowerControl v-if="selectedDevice.canControlPower && selectedDevice.powerControl" :asset-id="selectedDevice.id" :name="selectedDevice.name" :category="selectedDevice.category" :settings="selectedDevice.powerControl" labeled /><PumpControl v-if="selectedDevice.canActivate" labeled :asset-id="selectedDevice.id" :name="selectedDevice.name" @access-lost="showError" /><Button :aria-label="t('assets.historyNamed', { name: selectedDevice.name })" type="default" data-action-icon="clock" @click="loadHistory(selectedDevice)"><template #icon><AppIcon name="clock" /></template><span>{{ t('assets.history') }}</span></Button></div><div class="record-action-group record-management-actions"><RecordQrButton :record="{ type: 'asset', id: selectedDevice.id, name: selectedDevice.name }" :disabled="saving" /><Button v-if="canManage" :aria-label="t('assets.editNamed', { name: selectedDevice.name })" type="default" data-action-icon="edit" @click="open(selectedDevice)"><template #icon><AppIcon name="edit" /></template><span>{{ t('recordDetails.edit') }}</span></Button></div></nav>
+<template #actions="{ row: entry }"><div class="collection-table-actions"><AssetPowerControl v-if="entry.canControlPower && entry.powerControl" :asset-id="entry.id" :name="entry.name" :category="entry.category" :settings="entry.powerControl" /><PumpControl v-if="entry.canActivate" :asset-id="entry.id" :name="entry.name" @access-lost="showError" /><ListActionButton v-else-if="needsPumpSetup(entry)" icon="settings" :label="t('assets.pump.configureNamed', { name: entry.name })" :short-label="t('assets.pump.configure')" :disabled="saving" @click="open(entry, 'control')" /><ListActionButton icon="eye" :label="t('assets.openNamed', { name: entry.name })" :disabled="saving" @click="showDevice(entry)" /><ListActionButton icon="clock" :label="t('assets.historyNamed', { name: entry.name })" :disabled="saving" @click="loadHistory(entry)" /><span class="card-management-actions"><ListActionButton icon="edit" v-if="canManage" :label="t('assets.editNamed', { name: entry.name })" :disabled="saving" @click="open(entry)" /><ListActionButton v-if="canManage && entry.canDelete" icon="trash" :label="t('modalActions.deleteTitle', { name: entry.name })" :short-label="t('actions.delete')" :disabled="saving" @click.stop="deleting = entry" /></span></div></template></CollectionTable>
+      <CollectionPagination v-model:page-size="pageSize" :page="page" :last-page="lastPage" :total="total" :disabled="saving || loading" :label="t('assets.pagination')" :previous-label="t('assets.previous')" :next-label="t('assets.next')" @page="collectionQuery.go($event)" /></template></Card></NTabPane><NTabPane name="channels" id="workspace-section-sensors" data-testid="workspace-section-sensors" display-directive="show:lazy"><template #tab><AppIcon name="sensor" />{{ t('sensors.title') }}</template><SensorConfiguration v-if="view === 'channels'" ref="channelsBoard" :selection-target="selectionHeader" embedded hide-actions :can-manage="canManageSensors ?? canManage" @changed="refreshChannels" @access-lost="emit('accessLost', $event)" /></NTabPane>
+   <NTabPane name="schedules" display-directive="show:lazy"><template #tab><AppIcon name="clock" />{{ t('operations.schedules.title') }}</template>
+    <AssetSchedulesPanel v-if="view === 'schedules'" ref="schedules" @open="deviceRoute.open" @access-lost="showError" />
+   </NTabPane></AppTabs></section>
+  <DetailDialog v-if="selectedDevice" module :title="selectedDevice.name" :close-label="t('assets.closeDevice')" :icon="categoryIcons[selectedDevice.category]" @close="closeDevice"><nav class="record-actions" :aria-label="t('recordDetails.actions')"><div class="record-action-group record-care-actions"><AssetPowerControl v-if="selectedDevice.canControlPower && selectedDevice.powerControl" :asset-id="selectedDevice.id" :name="selectedDevice.name" :category="selectedDevice.category" :settings="selectedDevice.powerControl" labeled /><PumpControl v-if="selectedDevice.canActivate" labeled :asset-id="selectedDevice.id" :name="selectedDevice.name" @access-lost="showError" /><Button v-else-if="needsPumpSetup(selectedDevice)" :disabled="saving" @click="open(selectedDevice, 'control')"><template #icon><AppIcon name="settings" /></template>{{ t('assets.pump.configure') }}</Button><Button :aria-label="t('assets.historyNamed', { name: selectedDevice.name })" type="default" data-action-icon="clock" @click="loadHistory(selectedDevice)"><template #icon><AppIcon name="clock" /></template><span>{{ t('assets.history') }}</span></Button></div><div class="record-action-group record-management-actions"><RecordQrButton :record="{ type: 'asset', id: selectedDevice.id, name: selectedDevice.name }" :disabled="saving" /><Button v-if="canManage" :aria-label="t('assets.editNamed', { name: selectedDevice.name })" type="default" data-action-icon="edit" @click="open(selectedDevice)"><template #icon><AppIcon name="edit" /></template><span>{{ t('recordDetails.edit') }}</span></Button><Button v-if="canManage && selectedDevice.canDelete" type="error" data-action-icon="trash" @click="deleting = selectedDevice"><template #icon><AppIcon name="trash" /></template>{{ t('actions.delete') }}</Button></div></nav>
    <section class="device-detail-summary"><div class="device-detail-tags"><Tag type="default">{{ t(`assets.categories.${selectedDevice.category}`) }}</Tag><AssetIntegrationTags :integrations="selectedDevice.integrations" /><RecordStatusTag :value="selectedDevice.status" :options="statusOptions" :interactive="canManage" :busy="saving || loading" :label="t('collection.changeStatus', { name: selectedDevice.name })" @update:value="changeStatus(selectedDevice, $event)" /></div><DeviceAssignment class="device-location" :device="selectedDevice" />
     <dl class="device-details"><div v-if="selectedDevice.manufacturer || selectedDevice.model"><dt>{{ t('collection.model') }}</dt><dd>{{ [selectedDevice.manufacturer, selectedDevice.model].filter(Boolean).join(' · ') }}</dd></div><div v-if="selectedDevice.assetTag"><dt>{{ t('collection.tag') }}</dt><dd class="card-reference" :title="selectedDevice.assetTag">{{ selectedDevice.assetTag }}</dd></div><div v-if="selectedDevice.serialNumber"><dt>{{ t('collection.serial') }}</dt><dd class="card-reference" :title="selectedDevice.serialNumber">{{ selectedDevice.serialNumber }}</dd></div></dl><RichNotes v-if="selectedDevice.description" :value="selectedDevice.description" /></section>
+   <EquipmentCare :key="selectedDevice.id + '-maintenance'" :asset-id="selectedDevice.id" :can-manage="canManage" />
+   <AssetCommandHistory :key="selectedDevice.id" :asset-id="selectedDevice.id" @access-lost="showError" />
    <h4 class="device-channel-heading"><AppIcon name="sensor" />{{ t('sensors.title') }}</h4><p>{{ t('assets.channelsHelp') }}</p>
-   <SensorConfiguration ref="contextualChannels" embedded :device="selectedDevice" :can-manage="canManageSensors ?? canManage" @changed="load(page)" @access-lost="emit('accessLost', $event)" /></DetailDialog>
+   <SensorConfiguration ref="contextualChannels" embedded :device="selectedDevice" :can-manage="canManageSensors ?? canManage" @changed="refreshChannels" @access-lost="emit('accessLost', $event)" /></DetailDialog>
       <FormDialog :icon="categoryIcons[form.category]" v-if="formOpen && canManage" :visible="true" :title="t(editing ? 'assets.editTitle' : 'assets.createTitle')" :close-label="t('assets.cancel')" :busy="saving" :error="error ? t(error) : ''" @update:visible="!$event && closeForm()"><form :id="`${dialogId}-0`" @submit.prevent="save" class="dialog-form asset-form" novalidate><AppTabs v-model:value="editorTab" :aria-label="t('actions.edit')"><NTabPane name="general" display-directive="show"><template #tab><AppIcon name="edit" />{{ t('editorTabs.general') }}</template><div class="dialog-form"><fieldset class="dialog-section"><legend>{{ t('modalSections.identity') }}</legend>
 <div class="dialog-form-grid"><div class="field dialog-wide"><label for="asset-name">{{ t('assets.name') }}</label><InputText placeholder="" v-bind="validation.attrs('name')" v-model:value="form.name" maxlength="120" :status="!!fields.name ? 'error' : undefined" :disabled="saving" :input-props="{ 'id': 'asset-name' }"></InputText><small v-if="fields.name" id="asset-name-error" role="alert" class="field-error">{{ t(fields.name) }}</small></div>
 <div class="field"><label for="asset-category">{{ t('assets.category') }}</label><div class="icon-select"><AppIcon :name="categoryIcons[form.category]" /><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty') }" id="asset-category" v-bind="validation.attrs('category')" v-model="form.category" :disabled="saving"><option v-for="value in assetCategories" :key="value" :value="value">{{ t(`assets.categories.${value}`) }}</option></select></div><small>{{ t('assets.categoryHelp') }}</small><small v-if="fields.category" id="asset-category-error" role="alert" class="field-error">{{ t(fields.category) }}</small></div>
@@ -281,7 +342,20 @@ const selectionHeader = ref<HTMLElement | null>(null);
 
 <style scoped>
 .device-integration-tags { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-control-gap); }
-.hardware-intro { color: var(--theme-muted); font-size: .8rem; }.hardware-workspace .page-actions { justify-content: flex-end; }.device-channels-summary { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--theme-border); border-radius: .6rem; background: var(--theme-subtle); color: var(--theme-text); font: inherit; text-align: left; cursor: pointer; }.device-channels-summary > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }.device-channels-summary > svg { flex-shrink: 0; }.device-channels-summary > svg:last-child { margin-left: auto; }.device-channels-summary small { display: block; color: var(--theme-muted); margin-top: var(--space-0-5); }.device-channels-summary:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 2px; }.device-detail-summary { display: grid; gap: var(--space-3); padding-bottom: var(--space-4); border-bottom: 1px solid var(--theme-border); }.device-detail-tags, .device-channel-heading { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }.device-location { margin: 0; color: var(--theme-muted); }.device-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }.device-details dd { margin: 0; font-size: .82rem; }.device-location { font-size: .82rem; }.device-channel-heading + p { color: var(--theme-muted); font-size: .8rem; }.device-channel-heading { margin: var(--ui-content-gap) 0 var(--space-1-5); font-size: .9rem; }
+.hardware-intro { color: var(--theme-muted); font-size: .8rem; }.hardware-workspace .page-actions { justify-content: flex-end; }
+.device-links { min-width: 0; border-radius: .7rem; background: var(--theme-subtle); }
+.device-assignments { display: grid; min-width: 0; gap: var(--space-2); padding: var(--space-3); font-size: .75rem; }
+.device-assignments :deep(.assignment-plant-link) { font-weight: 600; color: var(--theme-text); }
+.device-channels-summary {
+ display: flex; width: 100%; align-items: center; gap: var(--space-2);
+ padding: var(--space-3); border: 0; border-top: 1px solid var(--theme-border); border-radius: 0 0 .7rem .7rem;
+ background: transparent; color: var(--theme-text); font-size: .75rem; text-align: start; cursor: pointer;
+}
+.device-channels-summary:hover { background: color-mix(in srgb, var(--theme-accent) 10%, transparent); }
+.device-channels-summary > svg { width: 1rem; height: 1rem; flex-shrink: 0; color: var(--theme-accent); }
+.device-channels-summary > svg:last-child { margin-inline-start: auto; }
+.device-channels-summary small { color: var(--theme-muted); font-size: .7rem; }
+.device-channels-summary:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: 2px; }.device-detail-summary { display: grid; gap: var(--space-3); padding-bottom: var(--space-4); border-bottom: 1px solid var(--theme-border); }.device-detail-tags, .device-channel-heading { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }.device-location { margin: 0; color: var(--theme-muted); }.device-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }.device-details dd { margin: 0; font-size: .82rem; }.device-location { font-size: .82rem; }.device-channel-heading + p { color: var(--theme-muted); font-size: .8rem; }.device-channel-heading { margin: var(--ui-content-gap) 0 var(--space-1-5); font-size: .9rem; }
 
 .assets-card { padding: var(--space-3); }
 .assets-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--ui-grid-gap); flex-wrap: wrap; }

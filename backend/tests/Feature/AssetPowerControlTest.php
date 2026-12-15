@@ -72,6 +72,29 @@ class AssetPowerControlTest extends TestCase
         return $this->postJson('/api/v1/assets/'.$asset->id.'/power', ['is_on' => $on, 'request_id' => $id ?? (string) Str::uuid()]);
     }
 
+    public function test_schedule_overview_shows_next_due_time_and_only_recorded_automatic_commands(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-03-29T00:00:00Z'));
+        $asset = $this->asset([...$this->settings, 'mode' => 'auto', 'on_at' => '02:30', 'off_at' => '10:00']);
+        $this->asset();
+        $this->asset([...$this->settings, 'mode' => 'auto', 'on_at' => '06:00', 'off_at' => '12:00'])
+            ->forceFill(['name' => 'Retired fixture', 'status' => 'retired'])->save();
+        $base = ['asset_id' => $asset->id, 'actor_uuid' => $this->admin->uuid, 'control' => [], 'status' => 'confirmed'];
+        $scheduled = (string) Str::uuid();
+        DeviceCommand::create([...$base, 'id' => $scheduled, 'is_on' => false,
+            'schedule_key' => str_repeat('a', 64), 'created_at' => now()->subHour()]);
+        DeviceCommand::create([...$base, 'id' => (string) Str::uuid(), 'is_on' => true, 'created_at' => now()->subMinute()]);
+
+        $url = '/api/v1/assets/schedules';
+        $this->getJson($url.'?status=active')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.last.id', $scheduled)->assertJsonPath('data.0.next.isOn', false)
+            ->assertJsonPath('data.0.next.at', '2026-03-29T08:00:00.000000Z')->assertJsonMissingPath('data.0.entity');
+        $this->getJson($url.'?status=retired')->assertOk()->assertJsonPath('data.0.next', null);
+        $this->actingAs(User::factory()->create(['location_access' => []]))->getJson($url)->assertOk()->assertJsonCount(0, 'data');
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('device_commands', 2);
+    }
+
     public function test_manual_off_preserves_an_automatic_schedule(): void
     {
         $asset = $this->asset([...$this->settings, 'mode' => 'auto', 'on_at' => '10:00', 'off_at' => '12:00']);
@@ -108,6 +131,10 @@ class AssetPowerControlTest extends TestCase
         $this->command($asset, true)->assertOk()->assertJsonPath('data.isOn', true)
             ->assertJsonPath('data.status', 'confirmed');
 
+        $url = '/api/v1/assets/'.$asset->id.'/commands';
+        $this->getJson($url.'?per_page=1')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.diagnostic', 'unchanged');
+        $this->getJson($url.'?per_page=101')->assertUnprocessable();
         Http::assertSentCount(2);
         Http::assertNotSent(fn ($request) => $request->method() === 'POST');
     }
@@ -123,7 +150,8 @@ class AssetPowerControlTest extends TestCase
             ->push([])
             ->push(['entity_id' => 'light.fixture', 'state' => 'off'])
             ->push(['entity_id' => 'light.fixture', 'state' => $changes ? 'on' : 'off'])
-            ->whenEmpty(Http::response(['entity_id' => 'light.fixture', 'state' => 'off']));
+            ->push(['entity_id' => 'light.fixture', 'state' => 'off'])
+            ->push(['entity_id' => 'light.fixture', 'state' => 'off']);
 
         $id = (string) Str::uuid();
         if ($changes) {
@@ -134,7 +162,35 @@ class AssetPowerControlTest extends TestCase
             $this->assertNull(DeviceCommand::findOrFail($id)->confirmed_at);
         }
         $this->assertCount(1, Http::recorded(fn ($request) => str_ends_with($request->url(), '/turn_on')));
+        $this->getJson('/api/v1/assets/'.$asset->id.'/commands')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.requestedOn', true)->assertJsonPath('data.0.observedOn', $changes)
+            ->assertJsonPath('data.0.diagnostic', $changes ? 'verified' : 'mismatch')
+            ->assertJsonPath('data.0.status', $changes ? 'confirmed' : 'uncertain')
+            ->assertDontSee('light.fixture')->assertDontSee($id);
         Http::assertSentCount($changes ? 4 : 6);
+    }
+
+    public function test_history_requires_access_to_the_device_and_the_places_it_had_at_command_time(): void
+    {
+        $asset = $this->asset();
+        $url = '/api/v1/assets/'.$asset->id.'/commands';
+        $old = Site::create(['name' => 'Original']);
+        $current = Site::create(['name' => 'Current']);
+        $this->placeAsset($asset, ['site_id' => $old->id]);
+        $this->command($asset, true)->assertOk();
+        $this->travel(2)->seconds();
+        $this->placeAsset($asset, ['site_id' => $current->id]);
+        $this->command($asset, false)->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('meta.total', 2);
+
+        $reader = User::factory()->create(['location_access' => [['type' => 'site', 'id' => $current->id]]]);
+        $this->actingAs($reader)->getJson($url)->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.requestedOn', false);
+        DeviceCommand::where('asset_id', $asset->id)->update(['asset_context_id' => null]);
+        $this->getJson($url)->assertOk()->assertJsonPath('meta.total', 0);
+        $reader->forceFill(['location_access' => [['type' => 'site', 'id' => $old->id]]])->save();
+        app(LocationAccess::class)->clear();
+        $this->getJson($url)->assertNotFound();
     }
 
     public static function readBackOutcomes(): array
@@ -207,6 +263,9 @@ class AssetPowerControlTest extends TestCase
         $this->command($asset, true, $id)->assertStatus(502)->assertJsonPath('error.code', 'assets.power.uncertain')->assertDontSee('private-provider-token');
         $this->command($asset, true, $id)->assertConflict();
         $this->assertSame('uncertain', DeviceCommand::findOrFail($id)->status);
+        $this->getJson('/api/v1/assets/'.$asset->id.'/commands')->assertOk()
+            ->assertJsonPath('data.0.observedOn', null)->assertJsonPath('data.0.diagnostic', 'unconfirmed')
+            ->assertDontSee('private-provider-token');
         $this->assertDatabaseCount('device_commands', 1);
     }
 
@@ -247,6 +306,8 @@ class AssetPowerControlTest extends TestCase
         $jobs = Queue::pushed(RunScheduledDeviceCommand::class);
         $this->assertCount(2, $jobs);
         $jobs[1]->handle($power);
+        $this->getJson('/api/v1/assets/'.$asset->id.'/commands')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.origin', 'scheduled')->assertJsonPath('data.0.observedOn', true);
         Http::assertSentCount(3);
         $this->assertDatabaseCount('device_commands', 1);
         $this->travelTo(CarbonImmutable::parse('2026-10-25T03:30:00Z'));

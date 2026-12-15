@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import RecycleBrowser from './RecycleBrowser.vue';
+import { catalogTabs } from '../tab-paths';
 import { queryField, useCollectionQuery } from '../lib/collection-query';
 import CollectionViewToggle from './CollectionViewToggle.vue';
 import CollectionTable from './CollectionTable.vue';
@@ -86,19 +88,19 @@ onMounted(load); onUnmounted(() => { alive = false; });
 const page = ref(1);
 const lastPage = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)));
 const visibleRows = computed(() => filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
-const collectionQuery = useCollectionQuery({ paths: ['/settings/catalogs'], prefix: 'maintenance.', fields: { q: queryField.text(search), sort: queryField.choice(sort, sortOptions.maintenance) }, page, pageSize, load: target => { page.value = Math.min(target, lastPage.value); } });
+const collectionQuery = useCollectionQuery({ paths: [catalogTabs.maintenance], prefix: 'maintenance.', fields: { q: queryField.text(search), sort: queryField.choice(sort, sortOptions.maintenance) }, page, pageSize, load: target => { page.value = Math.min(target, lastPage.value); } });
 watch(lastPage, value => { if (page.value > value) page.value = value; });
 const selectionHeader = ref<HTMLElement | null>(null);
 </script>
 <template><section class="maintenance-type-settings"><DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
-  <div v-if="!hideActions" class="page-heading"><PageTitle icon="scissors">{{ t('plants.maintenance.catalog') }}</PageTitle><div v-if="!hideActions" ref="selectionHeader" class="page-actions"><ListActionButton icon="refresh" :label="t('plants.reload')" :disabled="loading || saving" @click="reload" /><CollectionViewToggle preference-key="maintenance-types" :disabled="saving || loading" /><Button :disabled="saving" @click="open('create')" data-action-icon="plus" :aria-label="t('plants.maintenance.addType')" :title="t('plants.maintenance.addType')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></div></div>
+  <div v-if="!hideActions" class="page-heading"><PageTitle icon="scissors">{{ t('plants.maintenance.catalog') }}</PageTitle><div v-if="!hideActions" ref="selectionHeader" class="page-actions"><RecycleBrowser @restored="load" /><ListActionButton icon="refresh" :label="t('plants.reload')" :disabled="loading || saving" @click="reload" /><CollectionViewToggle preference-key="maintenance-types" :disabled="saving || loading" /><Button :disabled="saving" @click="open('create')" data-action-icon="plus" :aria-label="t('plants.maintenance.addType')" :title="t('plants.maintenance.addType')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></div></div>
   <p>{{ t('plants.maintenance.catalogHelp') }}</p>
   <Message v-if="error && !mode" type="error" closable>{{ t(error) }}</Message><Message v-if="saved" type="success" closable>{{ t('plants.maintenance.catalogSaved') }}</Message>
   <div class="search-filters"><div class="filter-primary"><div class="filter-field"><label for="maintenance-type-search">{{ t('plants.maintenance.searchTypes') }}</label><InputText placeholder="" v-model:value="search" :input-props="{ 'id': 'maintenance-type-search', type: 'search' }"></InputText></div>
      <SortSelect v-model="sort" :options="sortOptions.maintenance" /></div>
     <ResetFilters @reset="search = ''; sort = 'name_asc'" /></div>
   <p v-if="loading" role="status">{{ t('plants.loading') }}</p>
-  <p v-else-if="!filtered.length" class="resource-empty">{{ t('plants.maintenance.noTypes') }}</p>
+  <p v-else-if="!filtered.length" class="resource-empty"><AppIcon name="scissors" /><span>{{ t('plants.maintenance.noTypes') }}</span></p>
   <CollectionTable preference-key="maintenance-types" :selection-target="selectionTarget ?? selectionHeader" grid-class="resource-grid" v-if="visibleRows.length" :rows="visibleRows" :can-select="() => true" :locked="saving" :row-name="row => row.name" :remove="maintenanceTypesApi.remove" @removed="load" @access-lost="failure" :columns="[{ key: 'name', label: t('collection.name') }, { key: 'actions', label: t('collection.actions') }]">
 <template #cards="{ selectionFor }"><ResourceCard :selection="selectionFor(row)" v-for="row in visibleRows" :key="row.id" icon="scissors" :eyebrow="t('plants.maintenance.customType')"><template #title>{{ row.name }}</template><template #management><ListActionButton icon="edit" :label="t('plants.maintenance.editNamed', { name: row.name })" :disabled="saving" @click="open('edit', row)" /><ListActionButton icon="trash" :label="t('plants.maintenance.removeNamed', { name: row.name })" :disabled="saving" @click="open('remove', row)" /></template></ResourceCard></template><template #name="{ row }"><CollectionIdentity :name="row.name" icon="scissors" :interactive="false" /></template>
 <template #actions="{ row: row }"><div class="collection-table-actions"><ListActionButton icon="edit" :label="t('plants.maintenance.editNamed', { name: row.name })" :disabled="saving" @click="open('edit', row)" /><ListActionButton icon="trash" :label="t('plants.maintenance.removeNamed', { name: row.name })" :disabled="saving" @click="open('remove', row)" /></div></template></CollectionTable>

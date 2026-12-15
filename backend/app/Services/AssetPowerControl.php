@@ -42,7 +42,10 @@ class AssetPowerControl
     {
         $this->authorize($actor, $asset);
         $this->expirePending($asset->id);
-        $last = DeviceCommand::where('asset_id', $asset->id)->orderByDesc('created_at')->orderByDesc('id')->first();
+        $commands = DeviceCommand::where('asset_id', $asset->id)
+            ->where(fn ($query) => $query->whereNull('origin')->orWhereNotIn('origin', ['stop', 'timer']));
+        app(LocationAccess::class)->commandHistory($commands, $actor);
+        $last = $commands->orderByDesc('created_at')->orderByDesc('id')->first();
         try {
             $state = app(DeviceControlClient::class)->state($asset->power_control);
         } catch (Throwable) {
@@ -105,6 +108,7 @@ class AssetPowerControl
                     }
 
                     return [DeviceCommand::create(['id' => $requestId, 'asset_id' => $asset->id, 'actor_uuid' => $current->uuid, 'schedule_key' => $scheduleKey,
+                        'asset_context_id' => AssetCommandHistory::contextId($asset->id), 'origin' => $channel ? 'channel' : 'manual',
                         'is_on' => $on, 'status' => 'pending', 'control' => $control, 'created_at' => now()]), true];
                 });
             };
@@ -120,13 +124,13 @@ class AssetPowerControl
                 return $this->result($command);
             }
             try {
-                app(DeviceControlClient::class)->setState($command->control, $on);
-            } catch (Throwable) {
-                $command->update(['status' => 'uncertain']);
+                $changed = app(DeviceControlClient::class)->setState($command->control, $on);
+            } catch (Throwable $failure) {
+                $command->update(['status' => 'uncertain', ...AssetCommandHistory::failure($failure)]);
                 Log::warning('asset.power_uncertain', ['asset_uuid' => $target->id, 'command_uuid' => $command->id]);
                 throw new AssetException('assets.power.uncertain', 502);
             }
-            $command->update(['status' => 'confirmed', 'confirmed_at' => now()]);
+            $command->update(['status' => 'confirmed', 'confirmed_at' => now(), ...AssetCommandHistory::verified($on, $changed)]);
             Log::notice('asset.power_confirmed', ['asset_uuid' => $target->id, 'command_uuid' => $command->id, 'actor_uuid' => $actor->uuid, 'is_on' => $on]);
 
             return $this->result($command);

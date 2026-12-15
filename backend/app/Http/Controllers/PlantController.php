@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\CorrectPlantEventRequest;
 use App\Http\Requests\ListPlantsRequest;
 use App\Http\Requests\RecordPlantActionRequest;
 use App\Http\Requests\RecordPlantMaintenanceRequest;
@@ -11,11 +12,13 @@ use App\Http\Resources\PlantEventResource;
 use App\Http\Resources\PlantResource;
 use App\Models\Plant;
 use App\Rules\ZonedTimestamp;
+use App\Services\PlantEventCorrections;
 use App\Services\PlantInventory;
 use App\Services\PlantMeasurements;
 use App\Services\PlantTracking;
 use App\Services\PlantWateringNeeds;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
@@ -39,7 +42,17 @@ class PlantController extends Controller
 
     public function store(SavePlantRequest $request, PlantTracking $tracking)
     {
-        return (new PlantResource($tracking->create($request->user(), $request->validated())))->response()->setStatusCode(201);
+        $data = $request->validated();
+        if (isset($data['batch_size'])) {
+            $plants = (new Collection($tracking->createBatch($request->user(), $data)))->loadCount('cuttings');
+            app(PlantWateringNeeds::class)->prepare($plants);
+            app(PlantMeasurements::class)->prepare($plants);
+            $resource = PlantResource::collection($plants);
+        } else {
+            $resource = new PlantResource($tracking->create($request->user(), $data));
+        }
+
+        return $resource->response()->setStatusCode(201);
     }
 
     public function destroy(Request $request, Plant $plant, PlantTracking $service)
@@ -85,11 +98,35 @@ class PlantController extends Controller
         return new PlantResource($tracking->maintain($request->user(), $plant, $request->validated()));
     }
 
+    public function correctEvent(CorrectPlantEventRequest $request, Plant $plant, string $event, PlantEventCorrections $corrections)
+    {
+        $corrections->correct($request->user(), $plant, $event, $request->validated());
+
+        return response()->noContent();
+    }
+
+    public function revisions(Request $request, Plant $plant, string $event): array
+    {
+        Gate::authorize('update', $plant);
+        $input = $request->validate(['page' => ['sometimes', 'integer', 'between:1,100000']]);
+        $changes = $plant->events()->whereKey($event)->firstOrFail()->revisions()
+            ->orderByDesc('plant_version')->paginate(10, ['*'], 'page', $input['page'] ?? 1);
+
+        return ['data' => $changes->getCollection()->map(fn ($revision) => [
+            'version' => $revision->plant_version, 'actorId' => $revision->actor_uuid,
+            'reason' => $revision->reason, 'recordedAt' => $revision->recorded_at->toISOString(),
+            'previous' => $revision->previous, 'corrected' => $revision->corrected,
+        ]), 'meta' => [
+            'current_page' => $changes->currentPage(), 'last_page' => $changes->lastPage(),
+            'total' => $changes->total(), 'per_page' => $changes->perPage(),
+        ]];
+    }
+
     public function events(Request $request, Plant $plant)
     {
         Gate::authorize('view', $plant);
         $data = $request->validate(['page' => ['sometimes', 'integer', 'between:1,100000']]);
 
-        return PlantEventResource::collection($plant->events()->with('documents')->orderByDesc('occurred_at')->orderByDesc('recorded_at')->orderByDesc('plant_version')->orderByDesc('id')->paginate(20, ['*'], 'page', $data['page'] ?? 1));
+        return PlantEventResource::collection($plant->events()->with(['documents', 'latestRevision'])->orderByDesc('occurred_at')->orderByDesc('recorded_at')->orderByDesc('plant_version')->orderByDesc('id')->paginate(20, ['*'], 'page', $data['page'] ?? 1));
     }
 }

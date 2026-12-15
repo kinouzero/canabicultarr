@@ -14,6 +14,7 @@ export interface MeasurementTypeInput { nature: MeasurementNature; name: string;
 export type MeasurementTypeSummary = Pick<MeasurementType, 'id' | 'name' | 'code' | 'unit' | 'nature' | 'decimalPlaces'>;
 export interface SensorDevice extends DeviceAssignment { id: string; name: string; category: AssetCategory; status: AssetStatus }
 export interface Sensor {
+  canDelete?: boolean;
   switchControl?: { kind: 'switch' | 'pump'; canControl: boolean } | null;
   id: string; name: string; channelKey: string; isEnabled: boolean;
   expectedIntervalSeconds: number | null; description: string | null;
@@ -29,6 +30,7 @@ export const measurementTypesApi = {
   update: (id: string, input: MeasurementTypeInput) => apiRequest<MeasurementType>(`measurement-types/${encodeURIComponent(id)}`, input, { method: 'PATCH' }),
 };
 export const sensorsApi = {
+  removeSelected: (ids: string[]) => apiRequest<void>('sensors', { confirm_ids: ids }, { method: 'DELETE' }),
   switchPower: (id: string, on: boolean, requestId: string) => apiRequest<{ status: string; isOn: boolean }>(`sensors/${encodeURIComponent(id)}/switch`, { is_on: on, request_id: requestId }, { method: 'POST' }),
  setEnabled: (id: string, enabled: boolean) => apiRequest<Sensor>(`sensors/${encodeURIComponent(id)}`, { is_enabled: enabled }, { method: 'PATCH' }),
   get: (id: string) => apiRequest<Sensor>(`sensors/${encodeURIComponent(id)}`),

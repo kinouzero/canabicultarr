@@ -10,9 +10,9 @@ use Illuminate\Validation\ValidationException;
 
 class NotificationInbox
 {
-    public function __construct(private NotificationAdministration $administration) {}
+    public function __construct(private NotificationAdministration $administration, private PlantInboxActions $plantActions) {}
 
-    public function feed(User $actor, int $page = 1, bool $summary = false): array
+    public function feed(User $actor, int $page = 1, bool $summary = false, int $actionPage = 1, ?string $actionGroup = null): array
     {
         $current = $this->administration->actor($actor);
         $through = CarbonImmutable::now('UTC');
@@ -22,7 +22,8 @@ class NotificationInbox
         if ($cursor !== null) {
             $unread->whereRaw('COALESCE(resolved_at, opened_at) > ?', [$cursor]);
         }
-        $result = ['unreadCount' => $unread->count(), 'readThrough' => $through->toISOString(), 'items' => [], 'page' => 1, 'lastPage' => 1];
+        $result = ['unreadCount' => $unread->count(), 'maintenanceDue' => app(AssetMaintenance::class)->due($current)->count(), 'readThrough' => $through->toISOString(), 'items' => [], 'page' => 1, 'lastPage' => 1,
+            'actions' => $this->plantActions->feed($current, $through, $actionPage, $summary, $actionGroup)];
         if ($summary) {
             return $result;
         }
@@ -38,6 +39,14 @@ class NotificationInbox
         $result['lastPage'] = $items->lastPage();
 
         return $result;
+    }
+
+    public function snooze(User $actor, string $plantId, int $version): void
+    {
+        DB::transaction(function () use ($actor, $plantId, $version) {
+            $current = $this->administration->actor($actor, lock: true);
+            $this->plantActions->snooze($current, $plantId, $version);
+        });
     }
 
     public function markRead(User $actor, string $through): void

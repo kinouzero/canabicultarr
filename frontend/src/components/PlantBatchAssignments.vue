@@ -46,8 +46,8 @@ async function attach(row: Target) {
   <RecordBatchAction v-if="manageable.length" :rows="manageable" :disabled="disabled" :action="relocate" :name="name" :label="t('collection.batch.relocate')" :trigger-label="t('plants.batch.moveShort')" icon="location" :incomplete="!location" @applied="emit('applied', $event)" @access-lost="emit('accessLost', $event)">
     <template #default="{ busy }"><LocationSelect :disabled="busy" :id="id" v-model="location" :label="t('plants.location')" :empty-label="t('selectControl.empty')" @access-lost="emit('accessLost', $event)" /></template>
   </RecordBatchAction>
-  <RecordBatchAction v-if="manageable.length" :rows="manageable" :disabled="disabled" :action="attach" :name="name" :label="t('plants.addDevice')" :trigger-label="t('plants.batch.equipmentShort')" icon="device" :incomplete="!device" @applied="emit('applied', $event)" @access-lost="emit('accessLost', $event)">
-    <template #default="{ busy }"><ReferenceSelect :disabled="busy" :label="t('plants.addDevice')" :fetch-page="devices" v-model="device" @access-lost="emit('accessLost', $event)" /></template>
+  <RecordBatchAction v-if="manageable.length" :rows="manageable" :disabled="disabled" :action="attach" :name="name" :label="t('assets.addDevice')" :trigger-label="t('plants.batch.equipmentShort')" icon="device" :incomplete="!device" @applied="emit('applied', $event)" @access-lost="emit('accessLost', $event)">
+    <template #default="{ busy }"><ReferenceSelect :disabled="busy" :label="t('assets.addDevice')" :fetch-page="devices" v-model="device" @access-lost="emit('accessLost', $event)" /></template>
   </RecordBatchAction>
   <RecordBatchAction v-if="deletable.length" :rows="deletable" :disabled="disabled" :action="remove" :name="name" :label="t('recordDetails.delete')" icon="trash" destructive @applied="emit('applied', $event)" @access-lost="emit('accessLost', $event)" />
 </template>

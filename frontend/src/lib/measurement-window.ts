@@ -1,5 +1,6 @@
+import { instanceDateInput } from './date-time.ts';
 export function localDateInput(date: Date): string {
- return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+ return instanceDateInput(date).slice(0, 16);
 }
 export function measurementWindow(period: string, from: string, to: string, now = new Date()): Record<string, string> | null {
  let start: Date, end: Date;

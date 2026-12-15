@@ -55,7 +55,7 @@ class PlantInventory
 
     public function options(User $actor, Plant $plant, ?string $actionId = null, ?CarbonImmutable $at = null): array
     {
-        $action = $actionId ? collect(LifecycleDefinition::actions($plant->phase))->firstWhere('id', $actionId) : null;
+        $action = $actionId ? collect(LifecycleDefinition::stageForPlant($plant)['actions'] ?? [])->firstWhere('id', $actionId) : null;
         if ($actionId && ! $action) {
             throw ValidationException::withMessages(['action' => 'plants.errors.actionUnavailable']);
         }
@@ -108,21 +108,30 @@ class PlantInventory
         if ($previous && ! in_array($selection['previous'] ?? null, ['recover', 'discard'], true)) {
             throw ValidationException::withMessages(['container.previous' => 'plants.containers.choosePrevious']);
         }
-        $ids = [$selection['inventory_item_id']];
+        $remove = $selection['remove'] ?? false;
+        if ($remove && (! $previous || $selection['previous'] !== 'recover')) {
+            throw ValidationException::withMessages(['container' => 'plants.containers.invalid']);
+        }
+        $ids = $remove ? [] : [$selection['inventory_item_id']];
         if ($previous && $selection['previous'] === 'recover') {
             $ids[] = $previous['inventoryItemId'];
         }
         $items = InventoryItem::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-        $item = $items->get($selection['inventory_item_id']);
-        if (! $item || $item->type !== 'container' || $item->unit !== 'piece' || ! $item->capacity_liters || $item->is_archived) {
-            throw ValidationException::withMessages(['container' => 'plants.containers.invalid']);
+        $current = $issue = null;
+        $location = ['id' => $previous['storageLocationId'] ?? null];
+        if (! $remove) {
+            $item = $items->get($selection['inventory_item_id']);
+            if (! $item || $item->type !== 'container' || $item->unit !== 'piece' || ! $item->capacity_liters || $item->is_archived) {
+                throw ValidationException::withMessages(['container' => 'plants.containers.invalid']);
+            }
+            $balance = $item->balances()->whereKey($selection['balance_id'])->first();
+            if (! $balance) {
+                throw ValidationException::withMessages(['container' => 'plants.stock.invalidSource']);
+            }
+            $location = ['id' => $balance->storage_location_id];
+            $issue = $this->record($actor, $item, ['kind' => 'issue', 'quantity' => '1', 'version' => $item->version, 'request_id' => (string) Str::uuid(), 'source' => $location, 'reason' => 'Pot change: '.$plant->displayName().' ('.$plant->id.')']);
+            $current = ['inventoryItemId' => $item->id, 'name' => $item->name, 'capacityLiters' => $item->capacity_liters, 'storageLocationId' => $balance->storage_location_id];
         }
-        $balance = $item->balances()->whereKey($selection['balance_id'])->first();
-        if (! $balance) {
-            throw ValidationException::withMessages(['container' => 'plants.stock.invalidSource']);
-        }
-        $location = ['id' => $balance->storage_location_id];
-        $issue = $this->record($actor, $item, ['kind' => 'issue', 'quantity' => '1', 'version' => $item->version, 'request_id' => (string) Str::uuid(), 'source' => $location, 'reason' => 'Pot change: '.$plant->displayName().' ('.$plant->id.')']);
         $return = null;
         if ($previous && $selection['previous'] === 'recover') {
             $old = $items->get($previous['inventoryItemId']);
@@ -132,10 +141,19 @@ class PlantInventory
             $old->refresh();
             $return = $this->record($actor, $old, ['kind' => 'receipt', 'quantity' => '1', 'version' => $old->version, 'request_id' => (string) Str::uuid(), 'destination' => $location, 'reason' => 'Recovered pot: '.$plant->displayName().' ('.$plant->id.')']);
         }
-        $current = ['inventoryItemId' => $item->id, 'name' => $item->name, 'capacityLiters' => $item->capacity_liters];
         $plant->container_snapshot = $current;
 
-        return ['current' => $current, 'previous' => $previous, 'previousDisposition' => $previous ? $selection['previous'] : null, 'issueMovementId' => $issue->id, 'returnMovementId' => $return?->id];
+        return ['current' => $current, 'previous' => $previous, 'previousDisposition' => $previous ? $selection['previous'] : null, 'issueMovementId' => $issue?->id, 'returnMovementId' => $return?->id];
+    }
+
+    public static function dosedUnits(string $dose, string $liters): int
+    {
+        $amount = intdiv(StockQuantity::toUnits($dose) * StockQuantity::toUnits($liters) + 500, 1000);
+        if ($amount < 1 || $amount > StockQuantity::MAX_UNITS) {
+            throw ValidationException::withMessages(['fertilizers' => 'plants.stock.invalidQuantity']);
+        }
+
+        return $amount;
     }
 
     public function consume(User $actor, Plant $plant, array $data, bool $watering = true): array
@@ -160,7 +178,7 @@ class PlantInventory
             if (! $balance) {
                 throw ValidationException::withMessages(['fertilizers' => 'plants.stock.invalidSource']);
             }
-            $amount = $watering ? intdiv(StockQuantity::toUnits($row['dose_per_liter']) * StockQuantity::toUnits($data['water_liters']) + 500, 1000) : StockQuantity::toUnits($row['quantity']);
+            $amount = $watering ? self::dosedUnits($row['dose_per_liter'], $data['water_liters']) : StockQuantity::toUnits($row['quantity']);
             if ($amount < 1 || $amount > StockQuantity::MAX_UNITS) {
                 throw ValidationException::withMessages(['fertilizers' => 'plants.stock.invalidQuantity']);
             }

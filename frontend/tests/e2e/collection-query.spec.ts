@@ -1,7 +1,7 @@
 import { revealTabbedControl } from './navigation';
 import { test, expect } from '../coverage/fixture';
 import { insightRoutes } from './insights-fixture';
-import { openModule } from './navigation';
+import { openModule, selectOptionByText } from './navigation';
 
 test('collection URLs restore criteria and pages through reload, history and reset without writing records', async ({ page }) => {
  const { errors } = await insightRoutes(page);
@@ -54,6 +54,47 @@ test('inventory and strain criteria remain independent and invalid query values 
  expect(errors).toEqual([]);
 });
 
+test('plant and strain search combine and clear triploid, F1 and seed type filters', async ({ page }) => {
+ const { errors } = await insightRoutes(page);
+ const requests: URL[] = [];
+ for (const [path, selector] of [['plants', '#plant-triploid-filter'], ['strains', '#strain-triploid-filter']]) {
+  await page.route(`**/api/v1/${path}?*`, route => {
+   const url = new URL(route.request().url());
+   requests.push(url);
+   return route.fulfill({ json: { data: [], meta: { current_page: Number(url.searchParams.get('page')), last_page: 4, total: 65, per_page: 20 } } });
+  });
+  await page.goto(`/${path}?q=Fictional&triploid=1&f1=0&seed_type=regular&page=3`);
+  const filter = page.locator(selector);
+  await expect(filter).toHaveValue('1');
+  await expect.poll(() => requests.at(-1)?.searchParams.get('is_triploid')).toBe('1');
+  expect(requests.at(-1)?.searchParams.get('page')).toBe('3');
+  expect(requests.at(-1)?.searchParams.get('is_f1')).toBe('0');
+  expect(requests.at(-1)?.searchParams.get('seed_type')).toBe('regular');
+  const f1 = page.locator(selector.replace('triploid', 'f1'));
+  const seed = page.locator(selector.replace('triploid', 'seed-type'));
+  await (await revealTabbedControl(f1)).selectOption('1');
+  await expect.poll(() => requests.at(-1)?.searchParams.get('is_f1')).toBe('1');
+  await (await revealTabbedControl(seed)).selectOption('feminized');
+  await expect.poll(() => requests.at(-1)?.searchParams.get('seed_type')).toBe('feminized');
+  await (await revealTabbedControl(filter)).selectOption('0');
+  await expect.poll(() => new URL(page.url()).searchParams.get('triploid')).toBe('0');
+  await expect.poll(() => requests.at(-1)?.searchParams.get('is_triploid')).toBe('0');
+  expect(requests.at(-1)?.searchParams.get('page')).toBe('1');
+  expect(requests.at(-1)?.searchParams.get('search')).toBe('Fictional');
+  await page.reload();
+  await expect(filter).toHaveValue('0');
+  await expect(f1).toHaveValue('1');
+  await expect(seed).toHaveValue('feminized');
+  await page.getByRole('button', { name: 'Réinitialiser les filtres', exact: true }).click();
+  await expect(filter).toHaveValue('');
+  await expect.poll(() => requests.at(-1)?.searchParams.has('is_triploid')).toBe(false);
+  expect(requests.at(-1)?.searchParams.has('is_f1')).toBe(false);
+  expect(requests.at(-1)?.searchParams.has('seed_type')).toBe(false);
+  await expect.poll(() => new URL(page.url()).searchParams.has('triploid')).toBe(false);
+ }
+ expect(errors).toEqual([]);
+});
+
 test('direct stock, file and hardware links enforce read-only resolution and cannot reopen after Back', async ({ page }) => {
  const { errors } = await insightRoutes(page);
  const stock = { id: 'stock-one', name: 'Fictional stock', type: 'seeds', unit: 'piece', totalQuantity: '4', threshold: null, decimalPlaces: 0, isLowStock: false, isArchived: false, version: 1, canManage: false, description: null, sku: null };
@@ -76,6 +117,12 @@ test('direct stock, file and hardware links enforce read-only resolution and can
   }
   if (path.endsWith('/documents/file-one/image-preview')) return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+c+XcAAAAASUVORK5CYII=', 'base64') });
   if (path.endsWith('/assets/asset-one')) return data(device);
+  if (path.endsWith('/notifications/inbox')) return data({ unreadCount: 0, maintenanceDue: 1, items: [] });
+  if (path.endsWith('/assets/maintenance-due') || path.endsWith('/assets/asset-one/maintenance')) {
+   return route.fulfill({ json: { current_page: 1, last_page: 1, total: 1, data: [
+    { id: 'check-one', asset_id: device.id, asset: device.name, title: 'Replace filter', due: true, due_on: '2026-03-29' },
+   ] } });
+  }
   if (path.endsWith('/assets/gone')) return route.fulfill({ status: 404, json: { error: { code: 'auth.errors.requestFailed' } } });
   return route.fallback();
  });
@@ -87,8 +134,23 @@ test('direct stock, file and hardware links enforce read-only resolution and can
  await page.reload(); await expect(detail).toBeVisible();
  await detail.getByRole('button', { name: 'Fermer les détails', exact: true }).click();
  await expect(detail).toHaveCount(0); expect(new URL(page.url()).searchParams.has('stock')).toBe(false);
- await page.goto('/hardware?asset=asset-one');
- await expect(page.getByRole('dialog', { name: 'Fictional hardware', exact: true })).toBeVisible();
+ await page.goto('/hardware');
+ const bell = page.getByTestId('notification-bell');
+ await expect(bell).toHaveAccessibleName(/Maintenance à effectuer · 1/);
+ await bell.click();
+ const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
+ await expect(inbox.getByRole('tab', { name: /Actions.*1/ })).toHaveAttribute('aria-selected', 'true');
+ await expect(inbox.getByText('Aucune action à effectuer.')).toHaveCount(0);
+ await inbox.getByRole('link', { name: 'Fictional hardware · Replace filter' }).click();
+ await expect(inbox).toBeHidden();
+ await expect(page).toHaveURL(/asset=asset-one/);
+ const hardware = page.getByRole('dialog', { name: 'Fictional hardware', exact: true });
+ await expect(hardware).toBeVisible();
+ await hardware.getByText('Maintenance du matériel', { exact: true }).click();
+ await expect(hardware.getByText('Replace filter', { exact: true })).toBeVisible();
+ await expect(hardware.getByRole('button', { name: /Planifier|Reporter|Terminer/ })).toHaveCount(0);
+ await page.reload();
+ await expect(hardware).toBeVisible();
  await page.setViewportSize({ width: 390, height: 844 });
  await page.goto('/files');
  delayMetadata = true;
@@ -134,6 +196,65 @@ test('Back retains an inventory edit until discard is explicitly accepted', asyn
  await expect(page.locator('#inventory-name')).toHaveCount(0);
  expect(new URL(page.url()).searchParams.has('stock')).toBe(false);
  expect(writes).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('an inventory card saves a stock count without a reason and refreshes the card and history', async ({ page }) => {
+ const { errors } = await insightRoutes(page);
+ const item = { id: 'stock-one', name: 'Fictional stock', type: 'seeds', unit: 'piece', unitLocked: true, totalQuantity: '4', threshold: '2', decimalPlaces: 0, isLowStock: false, isArchived: false, version: 3, canManage: true, canEditCatalog: false, description: 'Fictional notes', sku: 'STOCK-01' };
+ const location = { id: 'shelf-one', name: 'Fictional shelf' };
+ const readonly = { ...item, id: 'stock-two', name: 'Read-only stock', canManage: false };
+ const archived = { ...item, id: 'stock-three', name: 'Archived stock', isArchived: true };
+ let submitted: Record<string, unknown> | undefined;
+ const movements: unknown[] = [];
+
+ await page.route('**/api/v1/**', route => {
+  const { pathname } = new URL(route.request().url());
+  const data = (value: unknown) => route.fulfill({ json: { data: value } });
+  const list = (value: unknown[]) => route.fulfill({ json: { data: value, meta: { current_page: 1, last_page: 1, total: value.length, per_page: 20 } } });
+  if (pathname.endsWith('/inventory/items')) return list([item, readonly, archived]);
+  if (pathname.endsWith('/inventory/locations')) return list([location]);
+  if (pathname.endsWith('/inventory/items/stock-one')) return data(item);
+  if (pathname.endsWith('/inventory/items/stock-one/balances')) return list([{ id: 'balance-one', quantity: item.totalQuantity, location }]);
+  if (pathname.endsWith('/inventory/items/stock-one/movements')) {
+   if (route.request().method() === 'GET') return list(movements);
+   submitted = route.request().postDataJSON();
+   item.totalQuantity = '7';
+   item.version++;
+   const movement = { id: 'count-one', kind: 'count', quantity: '7', unit: 'piece', reason: '', destination: location, destinationBefore: '4', destinationAfter: '7', totalAfter: '7', recordedAt: '2026-12-07T10:00:00Z', actor: { id: 'actor-one', name: 'Stock manager' } };
+   movements.unshift(movement);
+   return data(movement);
+  }
+  return route.fallback();
+ });
+
+ await page.setViewportSize({ width: 390, height: 844 });
+ await page.goto('/inventory');
+ const trigger = page.getByRole('button', { name: 'Mouvement de stock pour Fictional stock', exact: true });
+ await expect(page.getByRole('button', { name: 'Mouvement de stock pour Read-only stock', exact: true })).toHaveCount(0);
+ await expect(page.getByRole('button', { name: 'Mouvement de stock pour Archived stock', exact: true })).toHaveCount(0);
+ await trigger.click();
+ const editor = page.getByRole('dialog', { name: 'Enregistrer un mouvement', exact: true });
+ await expect(editor).toContainText('Fictional stock');
+ await expect(editor.locator('#movement-kind')).toHaveValue('count');
+ await expect(page.getByRole('dialog', { name: 'Fictional stock', exact: true })).toHaveCount(0);
+ expect(new URL(page.url()).searchParams.has('stock')).toBe(false);
+ await editor.locator('#movement-quantity').fill('7');
+ await expect(editor.getByLabel('Motif ou référence (facultatif)')).toHaveValue('');
+ await selectOptionByText(page, '#inventory-destination', location.name);
+ await editor.getByRole('button', { name: 'Valider le mouvement', exact: true }).click();
+ await expect(editor).toHaveCount(0);
+ await expect(page.locator('.resource-card').filter({ has: trigger }).locator('.resource-metric strong')).toHaveText('7');
+ expect(submitted).toMatchObject({ kind: 'count', quantity: '7', destination: { id: location.id }, version: 3, request_id: expect.any(String) });
+ expect(submitted).not.toHaveProperty('reason');
+ await page.getByRole('button', { name: 'Stocks et historique de Fictional stock', exact: true }).click();
+ const detail = page.getByRole('dialog', { name: 'Fictional stock', exact: true });
+ await expect(detail.locator('.stock-total strong')).toHaveText('7 pièces');
+ await expect(detail.getByRole('button', { name: 'Actualiser les détails', exact: true })).toHaveCount(0);
+ await expect(detail.getByText(location.name, { exact: true })).toBeVisible();
+ await detail.locator('.stock-history summary').click();
+ await expect(detail.getByText('Stock manager', { exact: true })).toBeVisible();
+ await expect(detail.locator('.stock-history-reason')).toHaveCount(0);
+ expect(errors).toEqual([]);
 });
 
 test('location trails resolve exact parents and unavailable scopes never fall back to all sites', async ({ page }) => {
@@ -190,9 +311,12 @@ test('file subject scopes resolve before reads and an invalid scope requires an 
 });
 
 test('shared history dates preserve UTC boundaries in another browser time zone', async ({ browser }, testInfo) => {
- const context = await browser.newContext({ timezoneId: 'America/New_York', baseURL: String(testInfo.project.use.baseURL) });
+ const context = await browser.newContext({ timezoneId: 'Asia/Tokyo', baseURL: String(testInfo.project.use.baseURL) });
  try {
   const page = await context.newPage(); const { requests, errors } = await insightRoutes(page);
+  await page.route('**/api/v1/instance-settings', route => route.fulfill({ json: { data: {
+   dateFormat: 'd/m/Y', timeFormat: '24', timezone: 'America/New_York', version: 1,
+  } } }));
   const params = new URLSearchParams({ sensor: 'sensor-0', 'history.period': 'custom', 'history.from': '2026-11-01T06:30:00.000Z', 'history.to': '2026-11-02T06:30:00.000Z', 'history.page': '2' });
   await page.goto(`/measurements?${params}`);
   const dialog = page.getByRole('dialog', { name: 'Historique · Moisture one', exact: true });
@@ -202,7 +326,7 @@ test('shared history dates preserve UTC boundaries in another browser time zone'
   expect(reports().at(-1)?.searchParams.get('date_to')).toBe('2026-11-02T06:30:00.000Z');
   await expect(dialog.getByTestId('report-mean')).toContainText('42');
   const originalReads = reports().length;
-  await (await revealTabbedControl(dialog.locator('select.chart-kind'))).selectOption('bar');
+  await (await revealTabbedControl(dialog.locator('select[aria-label="Graphique"]'))).selectOption('bar');
   await expect.poll(() => new URL(page.url()).searchParams.get('history.chart')).toBe('bar');
   expect(new URL(page.url()).searchParams.get('history.from')).toBe('2026-11-01T06:30:00.000Z');
   expect(new URL(page.url()).searchParams.get('history.page')).toBe('2');

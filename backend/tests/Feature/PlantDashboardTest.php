@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Asset;
 use App\Models\AssetContext;
 use App\Models\Document;
+use App\Models\LifecycleSetting;
 use App\Models\Measurement;
 use App\Models\MeasurementType;
 use App\Models\Plant;
@@ -54,6 +55,114 @@ class PlantDashboardTest extends TestCase
     private function plant(array $extra = []): Plant
     {
         return app(PlantTracking::class)->create($this->admin, ['name' => 'Fictional Dashboard Plant', 'request_id' => (string) Str::uuid(), 'strain_id' => $this->strain->id, 'location' => ['type' => 'site', 'id' => $this->site->id], ...$extra]);
+    }
+
+    public function test_planning_sorts_due_and_future_actions_and_respects_the_location_scope(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 8)->setTime(12, 0));
+        $overdue = $this->plant(['name' => 'Overdue']);
+        $overdue->forceFill(['phase' => 'growth', 'started_at' => now()->subDays(10), 'phase_due_at' => now()->subDay()])->save();
+        $upcoming = $this->plant(['name' => 'Upcoming']);
+        $upcoming->forceFill(['phase' => 'growth', 'started_at' => now(), 'phase_due_at' => now()->addDays(3)])->save();
+        $future = $this->plant(['name' => 'Outside period']);
+        $future->forceFill(['phase' => 'growth', 'started_at' => now(), 'phase_due_at' => now()->addDays(15)])->save();
+        $this->plant(['name' => 'Unscheduled', 'planned' => true]);
+        $other = Site::create(['name' => 'Restricted site']);
+        $hidden = $this->plant(['name' => 'Hidden', 'location' => ['type' => 'site', 'id' => $other->id]]);
+        $hidden->forceFill(['phase' => 'growth', 'started_at' => now()->subDays(10), 'phase_due_at' => now()->subDays(2)])->save();
+        $reader = User::factory()->create(['location_access' => [['type' => 'site', 'id' => $this->site->id]]]);
+
+        $url = '/api/v1/culture/planning';
+        $this->getJson($url)->assertUnauthorized();
+        $this->actingAs($reader)->getJson($url.'?per_page=2')->assertOk()
+            ->assertJsonPath('meta.total', 3)->assertJsonPath('data.0.id', $overdue->id)->assertJsonPath('data.0.kind', 'lifecycle')
+            ->assertJsonPath('data.1.id', $overdue->id)->assertJsonPath('data.1.kind', 'watering');
+        $this->getJson($url.'?per_page=2&page=2')->assertOk()
+            ->assertJsonPath('data.0.id', $upcoming->id)->assertJsonPath('data.0.location.site.id', $this->site->id);
+        $this->getJson($url.'?kind=watering')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($url.'?kind=lifecycle&days=1')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($url.'?location_kind=site&location_id='.$other->id)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($url.'?location_id='.$other->id)->assertUnprocessable();
+    }
+
+    public function test_planning_calendar_groups_recorded_and_expected_work_in_the_local_day(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 8)->setTime(12, 0));
+        $plant = $this->plant();
+        $plant->forceFill(['phase' => 'growth', 'started_at' => now(), 'phase_due_at' => now()->addHours(12)])->save();
+        $event = $plant->events()->create([
+            'kind' => 'maintained', 'plant_version' => 2, 'to_phase' => 'growth',
+            'occurred_at' => now()->subHours(12)->subMinutes(30), 'recorded_at' => now(),
+            'snapshot' => ['location' => $plant->locationDetails(), 'name' => 'Historical name'], 'fields' => [],
+        ]);
+
+        $query = '?from=2026-12-08&range_days=2&timezone=Europe%2FParis&location_kind=site&location_id='.$this->site->id;
+        $this->actingAs($this->admin)->getJson('/api/v1/culture/planning/calendar'.$query)->assertOk()
+            ->assertJsonPath('data.0', ['day' => '2026-12-08', 'kind' => 'maintenance', 'completed' => true, 'count' => 1])
+            ->assertJsonPath('data.1', ['day' => '2026-12-09', 'kind' => 'lifecycle', 'completed' => false, 'count' => 1]);
+        $this->getJson('/api/v1/culture/planning'.$query.'&kind=maintenance&completed=1')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.eventId', $event->id)
+            ->assertJsonPath('data.0.name', 'Historical name')->assertJsonPath('data.0.canManage', false);
+        $this->getJson('/api/v1/culture/planning/calendar?from=2026-12-08&range_days=43')->assertUnprocessable();
+    }
+
+    public function test_planning_totals_cover_all_pages_and_preserve_the_stage_at_the_time_of_the_event(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 8)->setTime(12, 0));
+        $plant = $this->plant();
+        $plant->forceFill(['phase' => 'growth', 'phase_due_at' => null])->save();
+        $other = Site::create(['name' => 'Outside the scope']);
+        $hidden = $this->plant(['location' => ['type' => 'site', 'id' => $other->id]]);
+        // The clocks fall back in Paris on October 25. Both 02:30 occurrences belong to Sunday.
+        foreach (['2026-10-24 21:59:59', '2026-10-24 22:00:00', '2026-10-25 00:30:00', '2026-10-25 01:30:00', '2026-10-25 22:59:59', '2026-10-25 23:00:00'] as $index => $time) {
+            foreach ([$plant, $hidden] as $record) {
+                $record->events()->create([
+                    'kind' => 'maintained', 'plant_version' => $index + 2, 'to_phase' => 'germination',
+                    'occurred_at' => $time, 'recorded_at' => now(), 'fields' => [],
+                    'snapshot' => ['location' => $record->locationDetails(), 'lifecycle_stage' => ['name' => 'Original stage']],
+                ]);
+            }
+        }
+        $reader = User::factory()->create(['location_access' => [['type' => 'site', 'id' => $this->site->id]]]);
+        $this->actingAs($reader);
+        $url = '/api/v1/culture/planning';
+        $query = '?from=2026-10-19&range_days=7&timezone=Europe%2FParis&kind=maintenance&per_page=2';
+        $cells = [
+            ['day' => '2026-10-24', 'kind' => 'maintenance', 'completed' => true, 'count' => 1],
+            ['day' => '2026-10-25', 'kind' => 'maintenance', 'completed' => true, 'count' => 4],
+        ];
+        foreach ([1, 3] as $page) {
+            $this->getJson($url.$query.'&include_calendar=1&page='.$page)->assertOk()
+                ->assertJsonPath('meta.total', 5)->assertJsonPath('meta.last_page', 3)
+                ->assertJsonCount($page === 1 ? 2 : 1, 'data')->assertJsonPath('calendar', $cells)
+                ->assertJsonPath('data.0.phase', 'growth')->assertJsonPath('data.0.eventStage.id', 'germination')
+                ->assertJsonPath('data.0.eventStage.name', 'Original stage');
+        }
+        $this->getJson($url.'/calendar'.$query)->assertOk()->assertJsonPath('data', $cells);
+        $this->getJson($url.$query.'&completed=0&include_calendar=1')->assertOk()->assertJsonPath('meta.total', 0)->assertJsonPath('calendar', []);
+        $this->getJson($url.$query.'&completed=1')->assertOk()->assertJsonPath('meta.total', 5)->assertJsonMissingPath('calendar');
+        $this->getJson($url.'?include_calendar=1')->assertUnprocessable();
+    }
+
+    public function test_planning_watering_shows_recorded_and_recommended_fertilizer_only_in_alternate_mode(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 8)->setTime(12, 0));
+        $plant = $this->plant();
+        $plant->forceFill(['phase' => 'growth', 'started_at' => now()->subDays(10)])->save();
+        $event = $plant->events()->create([
+            'kind' => 'watered', 'plant_version' => 2, 'to_phase' => 'growth',
+            'occurred_at' => now()->subDays(4), 'recorded_at' => now(),
+            'snapshot' => ['location' => $plant->locationDetails(), 'watering' => ['with_products' => true]], 'fields' => [],
+        ]);
+
+        $path = '/api/v1/culture/planning?kind=watering&from=2026-12-04&range_days=5';
+        $this->actingAs($this->admin)->getJson($path)->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.eventId', $event->id)->assertJsonPath('data.0.withProducts', true)
+            ->assertJsonPath('data.1.eventId', null)->assertJsonPath('data.1.withProducts', false);
+
+        LifecycleSetting::whereKey(1)->update(['watering_default_mode' => 'water']);
+        $this->getJson($path)->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.withProducts', null)->assertJsonPath('data.1.withProducts', null);
     }
 
     public function test_location_tiles_hydrate_one_bounded_page_and_offer_the_remaining_channels(): void
@@ -152,15 +261,15 @@ class PlantDashboardTest extends TestCase
         return app(DocumentLibrary::class)->upload($this->admin, ['title' => 'Fictional Plant Photo', 'subject' => ['type' => 'site', 'id' => ($site ?? $this->site)->id]], UploadedFile::fake()->createWithContent('plant.png', $bytes));
     }
 
-    public function test_cards_and_records_expose_current_strain_genetics_without_changing_the_plant(): void
+    public function test_cards_and_records_expose_current_strain_characteristics_without_changing_the_plant(): void
     {
         $plant = $this->plant();
-        $this->strain->update(['classification' => 'indica', 'genetics' => '70% indica /30% sativa']);
+        $this->strain->update(['classification' => 'indica', 'genetics' => '70% indica /30% sativa', 'is_triploid' => true, 'is_f1' => false, 'seed_type' => 'feminized']);
         $this->actingAs($this->admin)->getJson('/api/v1/sites/'.$this->site->id.'/plant-dashboard')
-            ->assertOk()->assertJsonPath('data.0.canDelete', true)->assertJsonPath('data.0.strain.classification', 'indica')->assertJsonPath('data.0.strain.genetics', '70% indica /30% sativa');
-        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.strain.classification', 'indica');
-        $this->strain->update(['classification' => null, 'genetics' => null]);
-        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.strain.classification', null)->assertJsonPath('data.strain.genetics', null);
+            ->assertOk()->assertJsonPath('data.0.canDelete', true)->assertJsonPath('data.0.strain.classification', 'indica')->assertJsonPath('data.0.strain.genetics', '70% indica /30% sativa')->assertJsonPath('data.0.strain.isTriploid', true)->assertJsonPath('data.0.strain.isF1', false)->assertJsonPath('data.0.strain.seedType', 'feminized');
+        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.strain.classification', 'indica')->assertJsonPath('data.strain.isTriploid', true);
+        $this->strain->update(['classification' => null, 'genetics' => null, 'is_triploid' => false]);
+        $this->getJson('/api/v1/plants/'.$plant->id)->assertOk()->assertJsonPath('data.strain.classification', null)->assertJsonPath('data.strain.genetics', null)->assertJsonPath('data.strain.isTriploid', false);
         $this->assertSame($plant->version, $plant->fresh()->version);
     }
 
@@ -310,15 +419,18 @@ class PlantDashboardTest extends TestCase
             ->assertJsonPath('summary.plants', 0)->assertJsonCount(1, 'filterOptions.strains');
     }
 
-    public function test_planned_plants_are_hidden_by_default_and_status_switch_preserves_both_totals(): void
+    public function test_planned_and_maturing_plants_are_excluded_from_active_cards_and_counts(): void
     {
         $this->plant(['planned' => true]);
+        $this->plant()->forceFill(['phase' => 'maturation', 'phase_due_at' => null])->save();
         $this->plant();
         $url = '/api/v1/sites/'.$this->site->id.'/plant-dashboard';
         $this->actingAs($this->admin)->getJson($url)->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.phase', 'sowing')
             ->assertJsonPath('summary.plants', 1)->assertJsonPath('summary.planned', 1);
         $this->getJson($url.'?status=planned')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.phase', 'planned')
             ->assertJsonPath('summary.plants', 1)->assertJsonPath('summary.planned', 1)->assertJsonPath('summary.due', 0);
+        $this->getJson($url.'?status=all&phase=maturation')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.phase', 'maturation')->assertJsonPath('summary.plants', 0)->assertJsonPath('summary.planned', 0);
         $this->getJson($url.'?status=planned&due_only=1')->assertOk()->assertJsonCount(0, 'data');
     }
 
@@ -356,7 +468,7 @@ class PlantDashboardTest extends TestCase
             $zones[] = ['id' => $id, 'room_id' => $room->id, 'code' => 'LARGE-'.$index, 'name' => $name, 'name_key' => Str::lower($name)];
             foreach (['A', 'B'] as $suffix) {
                 $plants[] = [...$attributes, 'id' => (string) Str::uuid(), 'creation_key' => (string) Str::uuid(), 'name' => $name.' '.$suffix, 'name_key' => Str::lower($name.' '.$suffix),
-                    'site_id' => $this->site->id, 'room_id' => $room->id, 'zone_id' => $id, 'phase' => 'maturation', 'phase_due_at' => null];
+                    'site_id' => $this->site->id, 'room_id' => $room->id, 'zone_id' => $id, 'phase' => 'curing', 'phase_due_at' => null];
             }
         }
         foreach (array_chunk($zones, 100) as $chunk) {
@@ -568,7 +680,7 @@ class PlantDashboardTest extends TestCase
             for ($z = 0; $z < 12; $z++) {
                 $id = (string) Str::uuid();
                 $zones[$r][] = ['id' => $id, 'room_id' => $room->id, 'code' => sprintf('ZONE-%02d', $z), 'name' => sprintf('Zone %02d', $z), 'name_key' => sprintf('zone %02d', $z)];
-                $plants[] = [...$attributes, 'id' => (string) Str::uuid(), 'creation_key' => (string) Str::uuid(), 'room_id' => $room->id, 'zone_id' => $id, 'phase' => 'maturation', 'phase_due_at' => null];
+                $plants[] = [...$attributes, 'id' => (string) Str::uuid(), 'creation_key' => (string) Str::uuid(), 'room_id' => $room->id, 'zone_id' => $id, 'phase' => 'curing', 'phase_due_at' => null];
             }
         }
         foreach ($zones as $rows) {

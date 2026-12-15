@@ -19,12 +19,9 @@ use App\Models\MqttMeasurementSource;
 use App\Models\Plant;
 use App\Models\PlantEvent;
 use App\Models\RemoteSensorLink;
-use App\Models\Room;
 use App\Models\Sensor;
-use App\Models\Site;
 use App\Models\Strain;
 use App\Models\User;
-use App\Models\Zone;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -32,7 +29,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 
 class LocationAccess
 {
@@ -73,67 +69,17 @@ class LocationAccess
 
     public function normalize(?array $entries): ?array
     {
-        if ($entries === null) {
-            return null;
-        }
-        $result = [];
-        foreach ($entries as $entry) {
-            $type = $entry['type'] ?? '';
-            $id = strtolower($entry['id'] ?? '');
-            $model = match ($type) {
-                'site' => Site::class, 'room' => Room::class, 'zone' => Zone::class, default => null
-            };
-            if (! $model || ! $model::withoutGlobalScopes()->whereKey($id)->exists()) {
-                throw ValidationException::withMessages(['location_access' => ['locationAccess.errors.invalidSelection']]);
-            }
-            $result[$type.':'.$id] = ['type' => $type, 'id' => $id];
-        }
-        ksort($result);
-
-        return array_values($result);
+        return $entries === null ? null : LocationGrants::normalize($entries);
     }
 
     public function describe(User $user): ?array
     {
-        if (! $this->restricted($user)) {
-            return null;
-        }
-        $result = [];
-        foreach ($user->location_access ?? [] as $entry) {
-            $table = match ($entry['type']) {
-                'site' => 'sites', 'room' => 'rooms', 'zone' => 'zones'
-            };
-            $result[] = [...$entry, 'name' => DB::table($table)->where('id', $entry['id'])->value('name') ?? ''];
-        }
-
-        return $result;
+        return $this->restricted($user) ? LocationGrants::describe($user->location_access) : null;
     }
 
     private function sets(User $user): array
     {
-        $key = $user->id.':'.$user->session_version.':'.json_encode($user->location_access);
-        if (isset($this->cache[$key])) {
-            return $this->cache[$key];
-        }
-        $entries = $user->location_access ?? [];
-        $sites = array_column(array_filter($entries, fn ($e) => $e['type'] === 'site'), 'id');
-        $rooms = array_column(array_filter($entries, fn ($e) => $e['type'] === 'room'), 'id');
-        $zones = array_column(array_filter($entries, fn ($e) => $e['type'] === 'zone'), 'id');
-        $direct = ['site' => $sites, 'room' => $rooms, 'zone' => $zones];
-        // Keep inheritance inside SQL: bindings depend on explicit grants, not descendants.
-        $rooms = DB::table('rooms')->select('id')->whereIn('id', $direct['room'])->orWhereIn('site_id', $sites);
-        $zones = DB::table('zones')->leftJoin('rooms as access_rooms', 'access_rooms.id', '=', 'zones.room_id')
-            ->select('zones.id')->whereIn('zones.id', $direct['zone'])
-            ->orWhereIn('zones.room_id', $direct['room'])->orWhereIn('access_rooms.site_id', $sites);
-        // Navigation adds ancestors of direct grants, not ancestors of another inherited query.
-        $navRooms = DB::table('rooms')->select('id')->whereIn('id', $direct['room'])->orWhereIn('site_id', $sites)
-            ->orWhereIn('id', DB::table('zones')->select('room_id')->whereIn('id', $direct['zone']));
-        $navSites = DB::table('sites')->select('id')->whereIn('id', $sites)
-            ->orWhereIn('id', DB::table('rooms')->select('site_id')->whereIn('id', $direct['room']))
-            ->orWhereIn('id', DB::table('zones')->join('rooms', 'rooms.id', '=', 'zones.room_id')
-                ->select('rooms.site_id')->whereIn('zones.id', $direct['zone']));
-
-        return $this->cache[$key] = ['site' => $sites, 'room' => $rooms, 'zone' => $zones, 'nav_site' => $navSites, 'nav_room' => $navRooms, 'direct' => $direct];
+        return $this->cache[$this->decisionKey($user)] ??= LocationGrants::sets($user->location_access ?? []);
     }
 
     public function allows(?User $user, ?array $location): bool
@@ -452,6 +398,14 @@ class LocationAccess
         });
     }
 
+    public function commandHistory($query, ?User $actor = null): void
+    {
+        $actor ??= $this->actor();
+        if ($actor && $this->restricted($actor)) {
+            $query->whereIn('asset_context_id', $this->allowedContexts($actor));
+        }
+    }
+
     private function allowedContexts(User $user)
     {
         $allowed = DB::table('asset_context_locations')->select('id');
@@ -462,13 +416,14 @@ class LocationAccess
             ->whereNotExists(fn ($outside) => $outside->selectRaw('1')->from('asset_context_locations')->whereColumn('asset_context_id', 'asset_contexts.id')->whereNotIn('id', $allowed));
     }
 
-    private function episode($query, string $table, User $user): void
+    private function historicalContext($query, User $user, string $context, string $marker, string $location): void
     {
-        $query->where(function ($q) use ($table, $user) {
-            $q->where(function ($legacy) use ($table, $user) {
-                $legacy->whereNull($table.'.rule_snapshot->provenanceStatus');
-                $this->snapshot($legacy, $table.'.rule_snapshot->location', $user);
-            })->orWhereIn(DB::raw('CAST('.DB::connection()->getQueryGrammar()->wrap($table.'.rule_snapshot->assetContextId').' AS VARCHAR)'), $this->allowedContexts($user)->select([])->selectRaw('CAST(asset_contexts.id AS VARCHAR)'));
+        $query->where(function ($q) use ($user, $context, $marker, $location) {
+            $q->where(function ($legacy) use ($marker, $location, $user) {
+                $legacy->whereNull($marker);
+                $this->snapshot($legacy, $location, $user);
+            })->orWhereIn(DB::raw('CAST('.DB::connection()->getQueryGrammar()->wrap($context).' AS VARCHAR)'),
+                $this->allowedContexts($user)->select([])->selectRaw('CAST(asset_contexts.id AS VARCHAR)'));
         });
     }
 
@@ -539,16 +494,11 @@ class LocationAccess
             $query->whereIn($table.'.sensor_id', Sensor::select('sensors.id'));
             $this->measurement($query, $table, $user);
         } elseif ($model instanceof AlertEpisode) {
-            $this->episode($query, $table, $user);
+            $this->historicalContext($query, $user, $table.'.rule_snapshot->assetContextId',
+                $table.'.rule_snapshot->provenanceStatus', $table.'.rule_snapshot->location');
         } elseif ($model instanceof EventRevision) {
-
-            $query->where(function ($q) use ($table, $user) {
-                $q->where(function ($legacy) use ($table, $user) {
-                    $legacy->whereNull($table.'.snapshot->subject->assetContextId');
-                    $this->snapshot($legacy, $table.'.snapshot->subject->location', $user);
-                })->orWhereIn(DB::raw('CAST('.DB::connection()->getQueryGrammar()->wrap($table.'.snapshot->subject->assetContextId').' AS VARCHAR)'), $this->allowedContexts($user)->select([])->selectRaw('CAST(asset_contexts.id AS VARCHAR)'));
-            });
-
+            $context = $table.'.snapshot->subject->assetContextId';
+            $this->historicalContext($query, $user, $context, $context, $table.'.snapshot->subject->location');
         }
     }
 }
