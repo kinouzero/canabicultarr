@@ -1,0 +1,16 @@
+CREATE TABLE strain_photo (
+    strain_id TEXT NOT NULL REFERENCES strain(id),
+    document_id TEXT NOT NULL REFERENCES document(id),
+    PRIMARY KEY (strain_id, document_id)
+);
+CREATE INDEX strain_photo_document ON strain_photo(document_id);
+
+CREATE VIEW plant_attachment AS
+SELECT plant_id, document_id FROM plant_file
+UNION ALL SELECT plant_id, document_id FROM journal_entry WHERE document_id IS NOT NULL;
+
+-- Resolve inheritance when reading so new plants see the gallery without materializing copies.
+CREATE VIEW visible_plant_document AS
+SELECT plant_id, document_id FROM plant_attachment
+UNION ALL
+SELECT p.id AS plant_id, f.document_id FROM plant p JOIN strain_photo f ON f.strain_id = p.strain_id;

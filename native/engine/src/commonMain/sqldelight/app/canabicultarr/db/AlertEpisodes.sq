@@ -1,0 +1,32 @@
+-- One row per run, identified by its newest sample. Readings are manual and
+-- unique per channel and timestamp. Use channel_time on older SQLite too.
+episodeHeads:
+SELECT r.id, r.plant_id, r.measured_at, r.value AS sample,
+       n.measured_at AS ended_at, n.plant_id AS ending_plant, n.former_plant_id AS ending_former
+FROM local_reading r
+JOIN asset_channel c ON c.id = r.channel_id
+JOIN site_asset a ON a.id = c.asset_id
+LEFT JOIN local_reading n ON n.id = (
+    SELECT s.id FROM local_reading s
+    WHERE s.channel_id = r.channel_id AND s.measured_at > r.measured_at
+    ORDER BY s.measured_at LIMIT 1
+)
+WHERE r.channel_id = :channel AND r.measured_at >= :since AND r.measured_at <= :until
+  AND (CAST(:currentOnly AS INTEGER) = 0 OR (r.plant_id IS a.plant_id AND r.former_plant_id IS NULL))
+  AND (r.value < c.low OR r.value > c.high)
+  AND (n.id IS NULL OR n.plant_id IS NOT r.plant_id OR n.former_plant_id IS NOT r.former_plant_id
+       OR (r.value < c.low AND n.value >= c.low)
+       OR (r.value > c.high AND n.value <= c.high))
+ORDER BY r.measured_at DESC LIMIT :n OFFSET :off;
+
+-- Seek backward only within the selected run to find the exclusive lower bound.
+beforeEpisode:
+SELECT r.measured_at
+FROM local_reading h
+JOIN asset_channel c ON c.id = h.channel_id
+JOIN local_reading r ON r.channel_id = c.id
+WHERE h.id = ? AND r.measured_at < h.measured_at
+  AND (r.plant_id IS NOT h.plant_id OR r.former_plant_id IS NOT h.former_plant_id
+       OR (h.value < c.low AND r.value >= c.low)
+       OR (h.value > c.high AND r.value <= c.high))
+ORDER BY r.measured_at DESC LIMIT 1;

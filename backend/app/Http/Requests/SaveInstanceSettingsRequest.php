@@ -33,8 +33,8 @@ class SaveInstanceSettingsRequest extends FormRequest
             'theme.preset' => ['required_with:theme', Rule::in(['botanical', 'ocean', 'terracotta', 'slate', 'custom'])],
             'theme.light' => ['required_with:theme', 'array:'.$paletteKeys, 'size:'.count(ThemePalette::KEYS)],
             'theme.dark' => ['required_with:theme', 'array:'.$paletteKeys, 'size:'.count(ThemePalette::KEYS)],
-            'theme.light.*' => ['string', 'regex:/^#[0-9a-fA-F]{6}$/'],
-            'theme.dark.*' => ['string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'theme.light.*' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/D'],
+            'theme.dark.*' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/D'],
             'version' => ['required', 'integer', 'min:1'],
         ];
     }

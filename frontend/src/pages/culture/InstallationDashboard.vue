@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from '../../components/PlantLabel.vue';
 import { useOperationsMessages } from '../../lib/operations-messages';
 import { queryString, usePathChoice, useRecordQuery } from '../../lib/route-query';
 import { registerModuleMessages } from '../../lib/locale-messages';
@@ -204,7 +205,7 @@ watch(tab, value => { if (value === 'overview' && !data.value) void load(); });
       <ul v-if="upcoming.length" class="upcoming-list">
        <li v-for="plant in upcoming" :key="plant.id">
         <button type="button" @click="plantId = plant.id">
-         <span class="upcoming-name"><strong>{{ plant.name }}</strong><small><PlantPhaseIcon :phase="plant.phase" />{{ phaseLabel(plant.phase, t) }}</small></span>
+         <span class="upcoming-name"><PlantLabel :plant="plant" v-slot="{ title }"><strong>{{ title }}</strong></PlantLabel><small><PlantPhaseIcon :phase="plant.phase" />{{ phaseLabel(plant.phase, t) }}</small></span>
          <span class="upcoming-time">
           <time :datetime="plant.dueAt">{{ formatDateTime(plant.dueAt, locale) }}</time>
           <NTag v-if="plant.delay" :type="plant.delay.level === 'danger' ? 'error' : 'warning'">

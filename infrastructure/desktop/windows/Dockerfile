@@ -11,7 +11,8 @@ WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci --no-fund
 COPY frontend/ ./
-RUN npm run build
+COPY backend/resources/theme-presets.json /backend/resources/theme-presets.json
+RUN npm run build && node -p "require('./dist/application.json').version" > /app/version
 
 FROM debian:bookworm-slim AS assets
 RUN apt-get update && apt-get install -y --no-install-recommends binutils-mingw-w64-x86-64 cpp imagemagick && rm -rf /var/lib/apt/lists/*
@@ -28,7 +29,7 @@ COPY --from=assets /assets/icon_windows_amd64.syso ./
 RUN printf 'module canabicultarr-desktop\n\ngo 1.26\n' > go.mod \
  && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o /Canabicultarr.exe .
 
-COPY infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go /src/lan/
+COPY infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go infrastructure/desktop/lan/profile.go /src/lan/
 RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o /desktop-lan.exe ./lan
 
 FROM debian:bookworm-slim AS pack
@@ -45,8 +46,9 @@ COPY --from=assets /assets/Canabicultarr.ico ./payload/
 COPY infrastructure/desktop/router.php infrastructure/desktop/run.php infrastructure/desktop/Configuration.php infrastructure/desktop/ProfileBackup.php infrastructure/desktop/BackupSchedule.php infrastructure/desktop/LanCertificate.php infrastructure/desktop/RuntimeLog.php ./payload/project/infrastructure/desktop/
 COPY frontend/branding/mark.png frontend/branding/palette.json ./payload/branding/
 COPY infrastructure/desktop/windows/installer.nsi ./
-ARG DESKTOP_VERSION=0.2.0-preview.7
-RUN mkdir /out && makensis -V2 "-DDESKTOP_VERSION=$DESKTOP_VERSION" installer.nsi
+COPY --from=frontend /app/version /tmp/desktop-version
+ARG DESKTOP_VERSION
+RUN mkdir /out && makensis -V2 "-DDESKTOP_VERSION=${DESKTOP_VERSION:-$(cat /tmp/desktop-version)}" installer.nsi
 
 FROM debian:trixie-slim AS wine
 RUN apt-get update && apt-get install -y --no-install-recommends wine64 python3 xvfb xauth && rm -rf /var/lib/apt/lists/*

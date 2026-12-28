@@ -1,0 +1,37 @@
+mergeTargets:
+SELECT id, name FROM workspace_preset
+WHERE kind = 'careTypes' AND id <> ? AND instr(name_key, ?) > 0
+ORDER BY name_key LIMIT ? OFFSET ?;
+
+aliases:
+SELECT name FROM workspace_preset WHERE kind = 'careAlias' AND body = ?
+ORDER BY name_key LIMIT ?;
+
+aliasTarget:
+SELECT target.name FROM workspace_preset alias
+JOIN workspace_preset target ON target.id = alias.body AND target.kind = 'careTypes'
+WHERE alias.kind = 'careAlias' AND alias.name_key = ?;
+
+renameType:
+UPDATE workspace_preset SET id = ?, name = ?, name_key = ? WHERE kind = 'careTypes' AND id = ?;
+
+removeType:
+DELETE FROM workspace_preset
+WHERE (kind = 'careTypes' AND id = :source) OR (kind = 'careAlias' AND body = :source);
+
+redirectAliases:
+UPDATE workspace_preset SET body = ? WHERE kind = 'careAlias' AND body = ?;
+
+makeAlias:
+UPDATE workspace_preset SET kind = 'careAlias', body = ? WHERE kind = 'careTypes' AND id = ?;
+
+releaseName:
+DELETE FROM workspace_preset WHERE kind = 'careAlias' AND name_key = ?;
+
+invalidAliases:
+SELECT EXISTS (
+    SELECT 1 FROM workspace_preset alias
+    LEFT JOIN workspace_preset target ON target.id = alias.body
+    LEFT JOIN workspace_preset active ON active.kind = 'careTypes' AND active.name_key = alias.name_key
+    WHERE alias.kind = 'careAlias' AND (target.kind IS NOT 'careTypes' OR active.id IS NOT NULL)
+);

@@ -37,7 +37,7 @@ class RecordPhotoGallery
             ->orderByDesc('created_at')->orderByDesc('id')->paginate(20, ['documents.*'], 'page', $page);
     }
 
-    private function documents(Plant|Strain|Location $record): Builder
+    public function documents(Plant|Strain|Location $record): Builder
     {
         if ($record instanceof Location) {
             return Document::where('format', 'image')->where('is_archived', false)

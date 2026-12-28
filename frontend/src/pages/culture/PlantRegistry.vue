@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from '../../components/PlantLabel.vue';
 import PlantActionIdentity from '../../components/PlantActionIdentity.vue';
 import PlantReview from '../../components/PlantReview.vue';
 import { stageDelay } from '../../lib/action-delay';
@@ -18,6 +19,7 @@ import { registerModuleMessages } from '../../lib/locale-messages';
 import { plantDetailReadings } from '../../lib/plant-readings';
 import PlantHardwareIdentity from '../../components/PlantHardwareIdentity.vue';
 import PumpControl from '../../components/PumpControl.vue';
+import PlantContainerDialog from '../../components/PlantContainerDialog.vue';
 import PlantInventoryFields from '../../components/PlantInventoryFields.vue';
 import PlantActionTabs from '../../components/PlantActionTabs.vue';
 import { emptyInventoryDraft, stockCommentContext, fertilizerPayload, substratePayload, containerPayload } from '../../lib/plant-inventory';
@@ -164,6 +166,7 @@ const {
 } = usePlantEditor(() => props.initialLocation ?? listLocation.value);
 const detailOpen = ref(false); const detailId = ref('');
 const deleting = ref(false);
+const containerTarget = ref<Plant | null>(null);
 const selected = ref<Plant | null>(null); const events = ref<PlantEvent[]>([]); const historyPage = ref(1); const historyLast = ref(1);
 const historyTotal = ref(0);
 const historySection = ref<HTMLDetailsElement>();
@@ -226,7 +229,7 @@ const careValidation = usePlantCareValidation(() => ({
  comment: `plant-${actionFor.value ? 'action' : wateringFor.value ? 'watering' : 'maintenance'}-comment`, document_ids: 'plant-care-attachments',
 }), () => !!actionFor.value?.nextAction && !!actionDefinition(actionFor.value.nextAction)?.requires_harvest_weight, field => { actionTab.value = plantActionTab(field); });
 async function closeCare() { if (busy.value || !await unsaved.confirmDiscard()) return; closeEntry(); if (actionOnly.value) emit('close'); }
-function closeEntry() { if (busy.value) return; actionFor.value = null; wateringFor.value = null; maintenanceFor.value = null; clearAttachments(); }
+function closeEntry() { if (busy.value) return; containerTarget.value = null; actionFor.value = null; wateringFor.value = null; maintenanceFor.value = null; clearAttachments(); }
 let alive = true;
 let careRequestId = ''; let sequence = 0; let interval: ReturnType<typeof setInterval> | undefined;
 const uploadedPhoto = ref(false);
@@ -294,12 +297,22 @@ async function save() {
  } catch (cause) { if (current === sequence) failure(cause); }
  finally { saving.value = false; }
 }
-async function correctionSaved(removed: boolean) {
+async function refreshAfterEvent(message: string, target: number) {
  const id = selected.value?.id;
- feedback.success(t(removed ? 'plants.correction.removed' : 'plants.correction.saved'));
+ feedback.success(t(message));
  await load(page.value, true);
- if (id && selected.value?.id === id && detailOpen.value) await detail({ id }, removed && events.value.length === 1 ? Math.max(1, historyPage.value - 1) : historyPage.value, false);
+ if (id && selected.value?.id === id && detailOpen.value) await detail({ id }, target, false);
  emit('changed');
+}
+function correctionSaved(removed: boolean) {
+ return refreshAfterEvent(removed ? 'plants.correction.removed' : 'plants.correction.saved',
+  removed && events.value.length === 1 ? Math.max(1, historyPage.value - 1) : historyPage.value);
+}
+function containerSaved(updated: Plant) {
+ containerTarget.value = null;
+ if (selected.value?.id !== updated.id) return;
+ selected.value = updated;
+ return refreshAfterEvent('plants.events.container_changed', 1);
 }
 async function detail(plant: Pick<Plant, 'id'>, target = selected.value?.id === plant.id ? historyPage.value : 1, syncRoute = true) {
  if (busy.value) return;
@@ -457,7 +470,7 @@ onMounted(() => { void (async () => {
  }
  const initialId = props.initialPlantId || (!props.detailOnly && queryString(recordRoute.route.query.plant));
  if (alive && initialId) await detail({ id: initialId }, historyPage.value, false);
-})(); interval = setInterval(() => { if (!document.hidden && !loading.value && !busy.value && !maintenanceFor.value && !formOpen.value && !actionFor.value && !wateringFor.value) { if (deleting.value || channelTarget.value) return; if (selected.value) void detail(selected.value, historyPage.value); else if (!props.detailOnly) void load(page.value); } }, 60_000); });
+})(); interval = setInterval(() => { if (!document.hidden && !loading.value && !busy.value && !maintenanceFor.value && !formOpen.value && !actionFor.value && !wateringFor.value) { if (deleting.value || channelTarget.value || containerTarget.value) return; if (selected.value) void detail(selected.value, historyPage.value); else if (!props.detailOnly) void load(page.value); } }, 60_000); });
 watch(() => recordRoute.route.query.plant, value => {
  if (props.detailOnly && (!props.siblings || props.initialAction)) return;
  const id = queryString(value);
@@ -497,7 +510,7 @@ const filterChips = computed(() => {
 </script>
 
 <template><DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
- <ConfirmRecordDeletion v-if="deleting && selected" :name="selected.name" :message="t('plants.deleteHelp')" :busy="busy" :error="error ? t(error) : ''" @cancel="deleting = false; error = ''" @confirm="deleteRecord" />
+ <ConfirmRecordDeletion v-if="deleting && selected" :name="plantTitle(selected)" :reference="selected.givenName === null ? selected.id : undefined" :message="t('plants.deleteHelp')" :busy="busy" :error="error ? t(error) : ''" @cancel="deleting = false; error = ''" @confirm="deleteRecord" />
  <Card class="plant-card" :class="{ 'detail-only': detailOnly }"><template v-if="!detailOnly" #header><div class="card-heading-block"><div class="page-heading"><div class="plant-heading"><PageTitle icon="leaf">{{ t('plants.title') }}</PageTitle></div><div v-if="!detailOnly" ref="selectionHeader" class="page-actions"><Button v-if="!embedded" :aria-label="t('plants.back')" type="default" :disabled="busy" @click="emit('close')" :title="t('plants.back')" class="list-action-button"><template #icon><AppIcon name="arrowLeft" /></template></Button><ListActionButton icon="refresh" v-if="!formOpen && !actionFor && !wateringFor && !maintenanceFor" :label="t('plants.reload')" severity="secondary" :disabled="busy || loading" @click="reload" /><CollectionViewToggle preference-key="plants" :disabled="busy || loading" /><Button v-if="props.canManage" :aria-label="t('plants.add')" :disabled="busy || loading" @click="edit()" data-action-icon="plus" :title="t('plants.add')" class="list-action-button" type="primary"><template #icon><AppIcon name="plus" /></template></Button></div></div><div class="card-subtitle">{{ t('plants.description') }}</div></div></template>
 
   <template #default><Message v-if="error && !actionOnly && !detailOpen && !(formOpen || actionFor || wateringFor || maintenanceFor)" closable type="error" role="alert">{{ t(error) }}</Message><Message v-if="uploadedPhoto && !detailOpen" closable type="info">{{ t('plants.photoUploadRetained') }}</Message><Message v-if="notice && !detailOpen" closable type="success" role="status">{{ t(notice) }}</Message>
@@ -515,7 +528,7 @@ const filterChips = computed(() => {
  <AppTabs v-model:value="editorTab" class="plant-editor-tabs" :aria-label="t('plants.editorTabs.label')">
   <NTabPane name="general" display-directive="show"><template #tab><AppIcon name="leaf" />{{ t('plants.editorTabs.general') }}</template><div class="plant-editor-panel">
 <div v-if="cuttingSource" class="field">
- <strong>{{ t('plants.propagation.from', { name: cuttingSource.name }) }}</strong>
+ <PlantLabel :plant="cuttingSource" v-slot="{ title }"><strong>{{ t('plants.propagation.from', { name: title }) }}</strong></PlantLabel>
  <small>{{ t('plants.propagation.help', { stage: phaseLabel('cutting', t) }) }}</small>
 </div>
 <fieldset class="dialog-section"><legend>{{ t('modalSections.identity') }}</legend>
@@ -630,8 +643,10 @@ const filterChips = computed(() => {
    </form>
 <template #footer><div class="dialog-actions"><Button :aria-label="t('plants.cancel')" type="default" :disabled="busy" @click="closeCare"><template #icon><AppIcon name="close" /></template><span>{{ t('actions.cancel') }}</span></Button><Button :form="`${dialogId}-3`" attr-type="submit" :aria-label="t('plants.maintenance.confirm')" :disabled="busy || !chosenMaintenanceType || attachmentPending" :loading="busy" type="primary"><template #icon><AppIcon name="scissors" /></template><span>{{ t('actions.record') }}</span></Button></div></template></FormDialog>
    <DetailDialog v-if="detailOpen && !formOpen && !actionFor && !wateringFor && !maintenanceFor" record :title="selected?.name ?? t('plants.title')" :close-label="t('plants.closeDetail')" :busy="busy" :error="error ? t(error) : ''" @close="closeDetail"><template #controls><RecordPager v-if="!initialAction" :rows="siblings ?? rows" :current="detailId" :busy="busy || loading" @select="recordRoute.switchRecord" /></template><template #header><div class="record-title"><span class="record-title-symbol"><AppIcon name="leaf" /></span><div><span class="record-eyebrow">{{ t('recordDetails.plantRecord') }}</span><h3>{{ selected ? plantTitle(selected) : t('plants.title') }}</h3><span v-if="selected" class="record-reference card-reference" :title="selected.id">#{{ selected.id.slice(0, 8) }}</span></div></div></template>
-    <DetailDialog v-if="showTrichomes && selected" module icon="microscope" :title="t('plants.trichomes') + ' · ' + selected.name" :close-label="t('actions.close')" @close="showTrichomes = false">
-     <TrichomeLab :key="selected.id" :plant="selected" @access-lost="failure" />
+    <PlantContainerDialog v-if="containerTarget && selected?.id === containerTarget.id" :plant="containerTarget"
+     @close="containerTarget = null" @saved="containerSaved" @access-lost="containerTarget = null; failure($event)" />
+    <DetailDialog v-if="showTrichomes && selected" module icon="microscope" :title="t('plants.trichomes') + ' · ' + plantTitle(selected)" :reference="selected.givenName === null ? selected.id : undefined" :close-label="t('actions.close')" @close="showTrichomes = false">
+     <TrichomeLab :key="selected.id" :plant="{ id: selected.id, name: plantTitle(selected) }" @access-lost="failure" />
     </DetailDialog>
     <Message v-if="uploadedPhoto" closable type="info">{{ t('plants.photoUploadRetained') }}</Message>
     <p v-if="loading" role="status">{{ t('plants.loading') }}</p>
@@ -678,7 +693,7 @@ const filterChips = computed(() => {
      </nav>
      <div class="record-badges stage-tags" :data-delay="selectedStageDelay"><span class="record-badge stage-tag"><PlantPhaseIcon :phase="selected.phase" />{{ phaseLabel(selected.phase, t) }}</span><PlantBadges :plant="selected" /><span v-if="selectedAge" class="record-badge stage-tag" data-testid="plant-age-badge" :aria-label="`${t('recordDetails.phaseAge')} : ${selectedAge}`"><AppIcon name="clock" />{{ selectedAge }}</span></div>
      <PlantExpectedActions class="plant-priorities" :plant="selected" />
-     <dl v-if="selected.sourcePlant || selected.cuttingsCount || selected.isMother || selected.startedAt || selected.phaseStartedAt || selected.phaseDueAt && !['maturation', 'archived'].includes(selected.phase) || selected.container || selected.harvestWeightGrams" class="record-metrics plant-summary-metrics" :aria-label="t('recordDetails.details')">
+     <dl v-if="selected.sourcePlant || selected.cuttingsCount || selected.isMother || selected.startedAt || selected.phaseStartedAt || selected.phaseDueAt && !['maturation', 'archived'].includes(selected.phase) || selected.container || selected.canChangeContainer || selected.harvestWeightGrams" class="record-metrics plant-summary-metrics" :aria-label="t('recordDetails.details')">
       <div v-if="plantPhases.includes('cutting') && selected.cuttingsCount" class="record-metric">
        <dt><AppIcon name="sprout" />{{ t('plants.propagation.quantity') }}</dt>
        <dd>{{ selected.cuttingsCount }}</dd>
@@ -686,14 +701,22 @@ const filterChips = computed(() => {
       <div v-if="plantPhases.includes('cutting') && selected.sourcePlant" class="record-metric">
        <dt><AppIcon name="leaf" />{{ t('plants.propagation.source') }}</dt>
        <dd><button type="button" class="plant-source" data-testid="plant-source" :disabled="busy || loading" @click="detail(selected.sourcePlant)">
-        <span>{{ selected.sourcePlant.name }}</span><AppIcon name="arrow" />
+        <span><PlantLabel :plant="selected.sourcePlant" /></span><AppIcon name="arrow" />
        </button></dd>
       </div>
       <div v-if="selected.startedAt" class="record-metric"><dt><AppIcon :name="plantPhases.includes('cutting') && selected.isCutting ? 'sprout' : 'seed'" />{{ t(plantPhases.includes('cutting') && selected.isCutting ? 'plants.propagation.startedAt' : 'plants.startedAt') }}</dt><dd>{{ date(selected.startedAt) }}</dd></div>
       <div v-if="selected.phaseStartedAt && (selected.phase !== 'cutting' || selected.phaseStartedAt !== selected.startedAt)" class="record-metric"><dt><PlantPhaseIcon :phase="selected.phase" />{{ t('plants.phaseStarted') }}</dt><dd>{{ date(selected.phaseStartedAt) }}</dd></div>
       <div v-if="selected.isMother || (selected.phase === 'cutting' && !selected.phaseDueAt)" class="record-metric"><dt><AppIcon name="clock" />{{ t('plants.due') }}</dt><dd>{{ t('plants.indefinite') }}</dd></div>
       <div v-else-if="selected.phaseDueAt && !['maturation', 'archived'].includes(selected.phase)" class="record-metric"><dt><AppIcon name="clock" />{{ t('plants.due') }}</dt><dd class="stage-due" :data-delay="selectedStageDelay">{{ date(selected.phaseDueAt) }}</dd></div>
-      <div v-if="selected.container" class="record-metric"><dt><AppIcon name="pot" />{{ t('plants.containers.currentLabel') }}</dt><dd>{{ selected.container.name }} · {{ Number(selected.container.capacityLiters) }} L</dd></div>
+      <div v-if="selected.container || selected.canChangeContainer" class="record-metric pot-metric">
+       <dt><AppIcon name="pot" />{{ t('plants.containers.currentLabel') }}</dt>
+       <dd>
+        <span v-if="selected.container">{{ selected.container.name }} · {{ new Intl.NumberFormat(locale).format(Number(selected.container.capacityLiters)) }} L</span>
+        <span v-else>{{ t('plants.containers.none') }}</span>
+        <ListActionButton v-if="selected.canChangeContainer" :icon="selected.container ? 'edit' : 'plus'"
+         :label="t(selected.container ? 'plants.containers.change' : 'plants.containers.assign')" :disabled="busy || loading" @click="containerTarget = selected" />
+       </dd>
+      </div>
       <div v-if="selected.harvestWeightGrams" class="record-metric"><dt><AppIcon name="harvest" />{{ t('recordDetails.harvestWeight') }}</dt><dd>{{ new Intl.NumberFormat(locale, { style: 'unit', unit: 'gram', maximumFractionDigits: 2 }).format(Number(selected.harvestWeightGrams)) }}</dd></div>
      </dl>
      <div class="record-overview"><PhotoGallery :key="`${selected.id}:${selected.version}`" kind="plant" :record-id="selected.id" :name="selected.name" :cover-url="selected.photoUrl" @failure="failure"><template #actions><RecordPhotoActions overlay v-if="selected.canManage" :disabled="busy || loading" :has-photo="selected.hasOwnPhoto" :fetch-photos="photosApi.library" @select="setPhoto" :upload-file="uploadPhoto" :upload-error="error ? t(error) : ''" @access-lost="failure" /></template></PhotoGallery>
@@ -752,6 +775,9 @@ const filterChips = computed(() => {
 
 .detail-only { padding: 0; background: transparent; box-shadow: none; }
 .detail-only :deep(.n-card__content) { padding: 0; gap: 0; }
+.pot-metric dd { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-control-gap); min-width: 0; }
+.pot-metric dd > span { min-width: 0; }
+.pot-metric dd > button { flex-shrink: 0; }
 .plant-detail .plant-priorities { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .plant-priorities :deep(.expected-action) { flex: 1 1 17rem; }
 .plant-priorities :deep(.expected-actions-heading) { margin: 0 var(--space-1) 0 0; }

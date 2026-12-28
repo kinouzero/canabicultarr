@@ -92,18 +92,24 @@ class LocationAdministration
         return $this->persist($actor, $record, $data, true);
     }
 
-    public function update(User $actor, Location $record, array $data): Location
+    public static function revision(Location $record): string
     {
-        return $this->persist($actor, $record, $data, false);
+        return hash('sha256', json_encode($record->only(['id', 'name', 'code', 'description', 'watering_alert_days', 'photo_document_id', 'updated_at']), JSON_THROW_ON_ERROR));
     }
 
-    public function delete(User $actor, Location $record): void
+    public function update(User $actor, Location $record, array $data, ?string $expectedRevision = null): Location
+    {
+        return $this->persist($actor, $record, $data, false, $expectedRevision);
+    }
+
+    public function delete(User $actor, Location $record, ?string $expectedRevision = null): void
     {
         try {
-            DB::transaction(function () use ($actor, $record) {
+            DB::transaction(function () use ($actor, $record, $expectedRevision) {
                 $current = User::whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
                 $location = $record->newQuery()->whereKey($record->id)->lockForUpdate()->firstOrFail();
                 Gate::forUser($current)->authorize('delete', $location);
+                abort_if($expectedRevision !== null && $expectedRevision !== self::revision($location), 409);
                 $location->delete();
                 app(LocationAccess::class)->clear();
             });
@@ -142,10 +148,10 @@ class LocationAdministration
         }
     }
 
-    private function persist(User $actor, Location $record, array $data, bool $creating): Location
+    private function persist(User $actor, Location $record, array $data, bool $creating, ?string $expectedRevision = null): Location
     {
         try {
-            [$saved, $fields] = DB::transaction(function () use ($actor, $record, $data, $creating) {
+            [$saved, $fields] = DB::transaction(function () use ($actor, $record, $data, $creating, $expectedRevision) {
                 $current = User::whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
                 if (! $current->is_active || $current->session_version !== $actor->session_version) {
                     throw new AuthenticationException;
@@ -154,6 +160,9 @@ class LocationAdministration
                     $record = $record->newQuery()->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
                 }
                 Gate::forUser($current)->authorize($creating ? 'create' : 'update', $creating ? $record::class : $record);
+                if ($expectedRevision !== null && $expectedRevision !== self::revision($record)) {
+                    abort(409);
+                }
                 if ($creating) {
                     if ($record instanceof Site) {
                         app(LocationAccess::class)->assertGlobal($current);

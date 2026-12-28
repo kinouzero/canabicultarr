@@ -28,6 +28,9 @@ class PermissionRoleAdministration
     public function search(array $criteria)
     {
         $query = PermissionRole::withCount('users');
+        if (isset($criteria['record_id'])) {
+            $query->where('id', $criteria['record_id']);
+        }
         $status = $criteria['status'] ?? 'active';
         if ($status !== 'all') {
             $query->where('is_archived', $status === 'archived');

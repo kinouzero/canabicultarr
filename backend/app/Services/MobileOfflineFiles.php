@@ -3,9 +3,13 @@
 namespace App\Services;
 
 use App\Models\Document;
+use App\Models\Plant;
+use App\Models\PlantEvent;
+use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use JsonException;
@@ -14,9 +18,15 @@ final class MobileOfflineFiles
 {
     public const MAX_FILES = 4;
 
-    private const MAX_BYTES = 2 * 1024 * 1024;
+    public const MAX_BYTES = 2 * 1024 * 1024;
 
     private const MEDIA = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain', 'text/csv', 'application/csv'];
+
+    public static function supportsCopy(Document $file): bool
+    {
+        return ! $file->is_archived && $file->size_bytes >= 1 && $file->size_bytes <= self::MAX_BYTES
+            && in_array($file->media_type, self::MEDIA, true);
+    }
 
     public function list(string $search): array
     {
@@ -28,6 +38,46 @@ final class MobileOfflineFiles
 
         return $query->orderByDesc('created_at')->orderByDesc('id')->limit(30)->get()
             ->map(fn (Document $file) => $this->metadata($file))->all();
+    }
+
+    /** Both the event and the document must be in the current user's scope. */
+    public function forPlant(User $actor, Plant $plant): array
+    {
+        if (! $actor->can('viewAny', Document::class)) {
+            return ['files' => [], 'excluded' => 0];
+        }
+        $events = PlantEvent::where('plant_id', $plant->id)->select('id');
+        $links = DB::table('plant_event_documents')->whereIn('plant_event_id', $events);
+        $gallery = DB::table('plant_photos')->where('plant_id', $plant->id);
+        $visible = Document::where('is_archived', false)->where(function ($query) use ($gallery, $plant, $links) {
+            $query->whereIn('id', (clone $gallery)->select('document_id'))
+                ->orWhereIn('id', (clone $links)->select('document_id'))
+                ->orWhere('id', $plant->photo_document_id);
+        });
+        $total = (clone $visible)->count();
+        $files = [];
+        if ($total > 0) {
+            $documents = $visible->whereBetween('size_bytes', [1, self::MAX_BYTES])
+                ->whereIn('media_type', ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+                ->orderBy('id')->limit(self::MAX_FILES)->get();
+            app(LocationAccess::class)->prepare($actor, $documents);
+            $ids = $documents->modelKeys();
+            $photos = $gallery->whereIn('document_id', $ids)->pluck('document_id');
+            $byFile = $links->whereIn('document_id', $ids)->orderBy('plant_event_id')
+                ->limit(self::MAX_FILES * MobilePlantImport::LIMIT + 1)->get()->groupBy('document_id');
+            foreach ($documents as $doc) {
+                if (! $actor->can('view', $doc)) {
+                    continue;
+                }
+                $files[] = [
+                    'file' => $this->metadata($doc), 'createdAt' => $doc->created_at->getTimestampMs(),
+                    'gallery' => $doc->id === $plant->photo_document_id || $photos->contains($doc->id),
+                    'eventIds' => $byFile->get($doc->id)?->pluck('plant_event_id')->all() ?? [],
+                ];
+            }
+        }
+
+        return ['files' => $files, 'excluded' => max(0, $total - count($files))];
     }
 
     public function select(array $ids, string $binding): array

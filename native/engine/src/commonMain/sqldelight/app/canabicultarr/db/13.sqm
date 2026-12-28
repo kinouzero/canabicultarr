@@ -1,0 +1,20 @@
+-- Inventory and library records are profile-wide. Share only explicit device grants.
+ALTER TABLE shared_device ADD COLUMN resource_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shared_device ADD COLUMN selection_digest TEXT;
+ALTER TABLE shared_device ADD COLUMN selection_until INTEGER;
+
+CREATE TABLE shared_stock (
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL REFERENCES stock_item(id) ON DELETE CASCADE,
+    PRIMARY KEY (device_id, item_id)
+);
+
+CREATE TABLE shared_file (
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES document(id) ON DELETE CASCADE,
+    sha256 TEXT NOT NULL,
+    PRIMARY KEY (device_id, document_id)
+);
+
+CREATE INDEX IF NOT EXISTS journal_by_document ON journal_entry(document_id);
+CREATE INDEX IF NOT EXISTS plant_file_by_document ON plant_file(document_id);

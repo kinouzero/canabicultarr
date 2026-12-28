@@ -1,0 +1,34 @@
+-- Device-scoped encrypted editor snapshots and durable submissions.
+CREATE TABLE workspace_page (
+    scope TEXT NOT NULL,
+    page_key TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    editable INTEGER NOT NULL,
+    listed INTEGER NOT NULL,
+    content BLOB NOT NULL,
+    PRIMARY KEY (scope, page_key)
+);
+CREATE INDEX workspace_page_time ON workspace_page(scope, saved_at);
+
+CREATE TABLE workspace_change (
+    operation_id TEXT PRIMARY KEY NOT NULL,
+    scope TEXT NOT NULL,
+    page_key TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    retry_at INTEGER,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    content BLOB NOT NULL
+);
+CREATE INDEX workspace_change_queue ON workspace_change(scope, created_at);
+
+-- A Desktop host commits the receipt with the change, never with the downloaded page.
+CREATE TABLE guest_workspace_receipt (
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    operation_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    PRIMARY KEY (device_id, operation_id)
+);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from './PlantLabel.vue';
 import { ref, onUnmounted } from 'vue';
 import { NButton as Button } from 'naive-ui';
 import FormDialog from './FormDialog.vue';
@@ -30,12 +31,12 @@ async function load(target = 1) {
 onUnmounted(close);
 </script>
 <template><span class="device-assignment"><span v-for="location in device.locations" :key="`${location.type}:${location.id}`" class="assignment-row"><LocationTrail :location="location" /></span>
-  <span v-for="plant in device.plants" :key="plant.id" class="assignment-row"><AppIcon name="leaf" /><span><RouterLink class="assignment-plant-link" :to="{ path: panelPaths.plants, query: { plant: plant.id } }" @click.stop>{{ t('assets.linkedPlant', { name: plant.name }) }}</RouterLink><small v-if="plant.location" class="assignment-location"><LocationTrail :location="plant.location" /></small></span></span>
+  <span v-for="plant in device.plants" :key="plant.id" class="assignment-row"><AppIcon name="leaf" /><span><RouterLink class="assignment-plant-link" :to="{ path: panelPaths.plants, query: { plant: plant.id } }" @click.stop><PlantLabel :plant="plant" v-slot="{ title }">{{ t('assets.linkedPlant', { name: title }) }}</PlantLabel></RouterLink><small v-if="plant.location" class="assignment-location"><LocationTrail :location="plant.location" /></small></span></span>
   <span v-if="!device.locations?.length && !device.plants?.length" class="assignment-row"><AppIcon name="location" /><span>{{ t('assets.unassigned') }}</span></span>
   <Button v-if="device.id && (device.plantsCount ?? 0) > device.plants.length" size="small" variant="text" @click.stop="load()" type="primary"><template #icon><AppIcon name="leaf" /></template><span>{{ t('assets.allLinkedPlants', { count: device.plantsCount }) }}</span></Button>
   <FormDialog v-if="open" :visible="true" icon="leaf" size="compact" :title="t('assets.allLinkedPlants', { count: device.plantsCount })" :close-label="t('modalActions.closeForm')" :error="error ? t('auth.errors.requestFailed') : ''" @update:visible="!$event && close()"><div @click.stop><p v-if="loading" role="status">{{ t('assets.loading') }}</p>
     <Button v-if="error" @click="load(page)" type="primary"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button>
-    <ul v-else class="linked-plant-list"><li v-for="plant in rows" :key="plant.id"><AppIcon name="leaf" /><span><RouterLink class="assignment-plant-link" :to="{ path: panelPaths.plants, query: { plant: plant.id } }" @click.stop>{{ plant.name }}</RouterLink><small v-if="plant.location" class="assignment-location"><LocationTrail :location="plant.location" /></small></span></li></ul>
+    <ul v-else class="linked-plant-list"><li v-for="plant in rows" :key="plant.id"><AppIcon name="leaf" /><span><RouterLink class="assignment-plant-link" :to="{ path: panelPaths.plants, query: { plant: plant.id } }" @click.stop><PlantLabel :plant="plant" /></RouterLink><small v-if="plant.location" class="assignment-location"><LocationTrail :location="plant.location" /></small></span></li></ul>
     <CollectionPagination :page="page" :last-page="lastPage" :total="total" :disabled="loading" @page="load" /></div></FormDialog></span></template>
 <style scoped>
 .linked-plant-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-3); }.linked-plant-list li { display: flex; gap: var(--space-2); align-items: start; padding-block: var(--space-2); border-bottom: 1px solid var(--theme-border); }.linked-plant-list li > span { min-width: 0; overflow-wrap: anywhere; }

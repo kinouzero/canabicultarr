@@ -1,0 +1,45 @@
+ALTER TABLE stage_rule ADD COLUMN flush_days INTEGER;
+
+-- A strain can override the flush independently of its stage duration.
+ALTER TABLE strain_stage_rule RENAME TO previous_strain_rule;
+CREATE TABLE strain_stage_rule (
+    strain_id TEXT NOT NULL REFERENCES strain(id),
+    stage TEXT NOT NULL,
+    days INTEGER CHECK (days BETWEEN 0 AND 9999),
+    reminder TEXT,
+    flush_days INTEGER CHECK (flush_days BETWEEN 0 AND 3650),
+    PRIMARY KEY (strain_id, stage),
+    CHECK ((days IS NULL) = (reminder IS NULL)),
+    CHECK (days IS NOT NULL OR flush_days IS NOT NULL)
+);
+INSERT INTO strain_stage_rule(strain_id, stage, days, reminder)
+SELECT strain_id, stage, days, reminder FROM previous_strain_rule;
+DROP TABLE previous_strain_rule;
+
+CREATE TABLE fertilizer_period (
+    sequence INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    stage TEXT NOT NULL,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL CHECK (unit IN ('days', 'weeks', 'percent')),
+    lower_bound INTEGER NOT NULL CHECK (lower_bound >= 0),
+    upper_bound INTEGER CHECK (upper_bound > lower_bound),
+    UNIQUE (stage, id)
+);
+
+DROP INDEX stage_fertilizer_item;
+ALTER TABLE stage_fertilizer RENAME TO previous_fertilizer;
+CREATE TABLE stage_fertilizer (
+    sequence INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    stage TEXT NOT NULL,
+    item_id TEXT NOT NULL REFERENCES stock_item(id),
+    dose_milli INTEGER NOT NULL CHECK (dose_milli BETWEEN 1 AND 1000000000),
+    period_id TEXT,
+    FOREIGN KEY (stage, period_id) REFERENCES fertilizer_period(stage, id) ON DELETE CASCADE,
+    UNIQUE (stage, period_id, item_id)
+);
+INSERT INTO stage_fertilizer(sequence, stage, item_id, dose_milli)
+SELECT sequence, stage, item_id, dose_milli FROM previous_fertilizer;
+DROP TABLE previous_fertilizer;
+CREATE INDEX stage_fertilizer_item ON stage_fertilizer(item_id);
+CREATE UNIQUE INDEX stage_default_product ON stage_fertilizer(stage, item_id) WHERE period_id IS NULL;

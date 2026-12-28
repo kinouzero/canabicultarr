@@ -1,0 +1,32 @@
+-- Match sharedPlants(historyOnly = 1). Read only counts, never notes, actions, or plant names.
+sharedActivity:
+WITH bounds AS (
+    SELECT date(CAST(:cutoff AS INTEGER) / 1000, 'unixepoch', 'localtime') AS today,
+           CAST(strftime('%s', :cutoff / 1000, 'unixepoch', 'localtime', 'start of day',
+                         CAST(:shift AS TEXT), 'utc') AS INTEGER) * 1000 AS since
+), histories AS (
+    SELECT p.id FROM shared_plant_history h JOIN plant p ON p.id = h.plant_id
+    JOIN cycle_entry c ON c.rowid = (
+        SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+    )
+    WHERE h.device_id = :device AND p.site_id = :site AND c.stage <> 'archived'
+    AND NOT EXISTS (SELECT 1 FROM journal_entry j WHERE j.plant_id = p.id AND j.server_action IS NOT NULL)
+), events AS (
+    SELECT e.occurred_at AS at_ms, CASE WHEN e.watering_kind IS NULL THEN 'care' ELSE 'water' END AS kind
+    FROM histories h JOIN journal_entry e ON e.plant_id = h.id
+    WHERE e.local_care IS NOT NULL AND e.occurred_at BETWEEN (SELECT since FROM bounds) AND :cutoff
+    UNION ALL
+    SELECT c.started_at, 'stage'
+    FROM histories h JOIN cycle_entry c ON c.plant_id = h.id
+    WHERE c.started_at BETWEEN (SELECT since FROM bounds) AND :cutoff
+      AND (c.stage <> 'planned' OR EXISTS (
+          SELECT 1 FROM cycle_entry earlier WHERE earlier.plant_id = c.plant_id AND earlier.rowid < c.rowid
+      ))
+)
+SELECT bounds.today, (SELECT count(*) FROM histories) AS shared_count,
+       coalesce(date(events.at_ms / 1000, 'unixepoch', 'localtime'), '') AS activity_day,
+       count(CASE WHEN events.kind = 'water' THEN 1 END) AS waterings,
+       count(CASE WHEN events.kind = 'care' THEN 1 END) AS maintenance,
+       count(CASE WHEN events.kind = 'stage' THEN 1 END) AS transitions
+FROM bounds LEFT JOIN events ON 1 = 1
+GROUP BY activity_day;

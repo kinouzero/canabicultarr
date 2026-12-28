@@ -7,6 +7,7 @@ import { useOperationsMessages } from '../../lib/operations-messages';
 import { hardwareTabs } from '../../tab-paths';
 import RecordBatchAction from '../../components/RecordBatchAction.vue';
 import ReferenceSelect from '../../components/ReferenceSelect.vue';
+import { plantOption } from '../../lib/plant-title';
 import { plantsApi } from '../../api/plants';
 import LocationSelect from '../../components/LocationSelect.vue';
 import RecordStatusTag from '../../components/RecordStatusTag.vue';
@@ -113,7 +114,7 @@ const batchLocation = ref<LocationContext | null>(null);
 const batchPlant = ref('');
 async function listBatchPlants(search: string, page: number) {
  const result = await plantsApi.list(search, page, 'all');
- return { ...result, data: result.data.filter(row => row.canManage).map(row => ({ id: row.id, name: row.name, detail: '' })) };
+ return { ...result, data: result.data.filter(row => row.canManage).map(plantOption) };
 }
 async function assignBatchPlant(entries: Asset[]) {
  const plant = await plantsApi.get(batchPlant.value);

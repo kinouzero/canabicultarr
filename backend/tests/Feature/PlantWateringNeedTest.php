@@ -11,8 +11,11 @@ use App\Models\Sensor;
 use App\Models\Site;
 use App\Models\Strain;
 use App\Models\User;
+use App\Services\LifecycleDefinition;
 use App\Services\LocationAccess;
+use App\Services\LocationOptions;
 use App\Services\MeasurementProvenance;
+use App\Services\MobilePlantCatalog;
 use App\Services\PlantTracking;
 use App\Services\PlantWateringSelection;
 use Database\Seeders\AccessProfileSeeder;
@@ -142,6 +145,71 @@ class PlantWateringNeedTest extends TestCase
         $this->plantResponse($old)->assertJsonPath('data.watering.need.needed', false)->assertJsonPath('data.watering.need.measurement.percent', 90);
         $this->reading($sensor, 70);
         $this->plantResponse($early)->assertJsonPath('data.watering.need.needed', false);
+    }
+
+    public function test_native_catalog_uses_scoped_watering_alerts_only_for_eligible_plants(): void
+    {
+        $dry = $this->plant();
+        $wet = $this->plant(10);
+        $elapsed = $this->plant(4);
+        $harvest = $this->plant(70);
+        $harvest->forceFill(['phase' => 'flowering', 'phase_due_at' => now()])->save();
+        $probe = $this->sensor($dry);
+        $this->reading($probe, 34, 10);
+        $this->reading($this->sensor($wet), 60, 10);
+
+        $read = fn () => collect(app(MobilePlantCatalog::class)
+            ->read($this->admin, [$this->site->id], false, app(LocationOptions::class), true)['plants'])
+            ->pluck('wateringDue', 'id');
+        $alerts = $read();
+        $this->assertTrue($alerts[$dry->id]);
+        $this->assertFalse($alerts[$wet->id]);
+        $this->assertTrue($alerts[$elapsed->id]);
+        $this->assertFalse($alerts[$harvest->id]);
+        $this->reading($probe, 50);
+        $this->assertFalse($read()[$dry->id]);
+    }
+
+    public function test_native_planner_uses_custom_transitions_and_only_shows_the_alternating_watering_hint_when_due(): void
+    {
+        $plant = $this->plant(4);
+        $read = fn () => app(MobilePlantCatalog::class)
+            ->read($this->admin, [$this->site->id], false, app(LocationOptions::class), true)['plants'][0];
+        $this->assertTrue($read()['wateringDue']);
+        $this->assertNull($read()['nextWithProducts']);
+
+        $this->postJson('/api/v1/plants/'.$plant->id.'/waterings', [
+            'version' => $plant->version, 'request_id' => (string) Str::uuid(), 'with_products' => false,
+        ])->assertOk();
+        $this->assertNull($read()['nextWithProducts']);
+        $this->travel(4)->days();
+        $settings = LifecycleDefinition::settings();
+        $settings->watering_default_mode = 'alternate';
+        $this->assertTrue($read()['nextWithProducts']);
+        $settings->watering_default_mode = 'water';
+        $this->assertNull($read()['nextWithProducts']);
+
+        $stages = $settings->stages;
+        foreach ($stages as &$stage) {
+            if ($stage['id'] === 'growth') {
+                $stage['actions'] = [
+                    ['id' => 'check', 'name' => 'Check', 'target' => 'growth'],
+                    ['id' => 'move', 'name' => 'Move', 'target' => 'flowering', 'requires_harvest_weight' => true,
+                        'substrates' => [['inventory_item_id' => 'private']]],
+                    ...$stage['actions'],
+                ];
+            } elseif ($stage['id'] === 'flowering') {
+                $stage['name'] = 'Bloom';
+            }
+        }
+        unset($stage);
+        $settings->stages = $stages;
+        $this->assertSame([
+            'id' => 'move', 'name' => 'Move', 'target' => 'flowering',
+            'targetName' => 'Bloom', 'requiresHarvestWeight' => true,
+        ], $read()['summary']['nextAction']);
+        $plant->refresh()->forceFill(['is_mother' => true, 'phase_due_at' => null])->save();
+        $this->assertNull($read()['summary']['nextAction']);
     }
 
     public function test_imported_moisture_sensor_triggers_a_reminder_between_reports(): void

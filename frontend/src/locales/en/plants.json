@@ -158,6 +158,7 @@
     "start_maturation": "Start maturation"
   },
   "events": {
+    "container_changed": "Pot updated",
     "cuttingCreated": "Cutting created",
     "motherEnabled": "Marked as a mother plant",
     "motherDisabled": "Mother plant status removed",
@@ -166,7 +167,7 @@
     "matured": "Automatic maturation",
     "watered": "Watering recorded",
     "maintained": "Maintenance",
-    "imported": "Imported from Trello",
+    "imported": "Imported history",
     "trello_comment": "Trello comment"
   },
   "errors": {
@@ -373,6 +374,11 @@
     "empty": "No substrate selected. No substrate stock will be deducted."
   },
   "containers": {
+    "change": "Change pot",
+    "assign": "Assign a pot",
+    "none": "No pot",
+    "select": "Choose a pot",
+    "unchanged": "The stage ({stage}) and its dates will stay the same.",
     "title": "New pot",
     "default": "Default pot",
     "remove": "Do not change pot",
@@ -383,7 +389,7 @@
     "recover": "Recover the old pot",
     "discard": "Discard the old pot",
     "returnOnly": "Return the current pot without replacing it",
-    "returnHelp": "The recovered pot is returned to the stock location selected for the new pot.",
+    "returnHelp": "The old pot will be returned to its original stock location.",
     "returnUnavailable": "The previous pot is unavailable in the inventory. Restore its inventory item to recover it.",
     "deduction": "One new pot will be deducted from stock.",
     "current": "Current pot: {name} · {capacity} L",

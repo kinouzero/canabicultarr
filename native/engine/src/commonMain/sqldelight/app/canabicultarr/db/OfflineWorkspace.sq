@@ -1,0 +1,65 @@
+putPage:
+INSERT OR REPLACE INTO workspace_page (scope, page_key, revision, saved_at, expires_at, editable, listed, content)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+page:
+SELECT * FROM workspace_page WHERE scope = ? AND page_key = ? AND revision = ? AND expires_at > ?;
+
+trimPages:
+DELETE FROM workspace_page WHERE rowid IN (
+    SELECT rowid FROM workspace_page WHERE scope = ? ORDER BY saved_at DESC, rowid DESC LIMIT -1 OFFSET 120
+);
+
+deletePage:
+DELETE FROM workspace_page WHERE scope = ? AND page_key = ?;
+
+clearPages:
+DELETE FROM workspace_page WHERE scope = ?;
+
+expirePages:
+DELETE FROM workspace_page WHERE scope = ? AND (revision <> ? OR expires_at <= ? OR expires_at > ?);
+
+queue:
+INSERT INTO workspace_change (operation_id, scope, page_key, revision, created_at, retry_at, content)
+VALUES (?, ?, ?, ?, ?, 0, ?);
+
+pending:
+SELECT * FROM workspace_change WHERE scope = ? ORDER BY created_at, rowid LIMIT 20;
+
+size:
+SELECT count(*) FROM workspace_change WHERE scope = ?;
+
+change:
+SELECT * FROM workspace_change WHERE scope = ? AND operation_id = ?;
+
+failed:
+UPDATE workspace_change SET retry_at = ?, error = ?, attempts = attempts + 1
+WHERE scope = ? AND operation_id = ? AND attempts = ?;
+
+pauseStale:
+UPDATE workspace_change SET retry_at = NULL, error = 'accessDenied', attempts = attempts + 1
+WHERE scope = ? AND revision <> ? AND retry_at IS NOT NULL;
+
+remove:
+DELETE FROM workspace_change WHERE scope = ? AND operation_id = ? AND attempts = ?;
+
+receipt:
+SELECT fingerprint FROM guest_workspace_receipt WHERE device_id = ? AND operation_id = ?;
+
+acknowledge:
+INSERT INTO guest_workspace_receipt (device_id, operation_id, fingerprint) VALUES (?, ?, ?);
+
+stalePages:
+SELECT page_key FROM workspace_page
+WHERE scope = :scope AND revision = :revision AND editable = 0 AND saved_at <= :before_time AND expires_at > :now_time
+AND NOT EXISTS (
+    SELECT 1 FROM workspace_change c WHERE c.scope = workspace_page.scope AND c.page_key = workspace_page.page_key
+)
+ORDER BY saved_at, rowid LIMIT 8;
+
+available:
+SELECT EXISTS(SELECT 1 FROM workspace_page WHERE scope = ? AND revision = ? AND expires_at > ?);
+
+library:
+SELECT page_key FROM workspace_page WHERE scope = ? AND revision = ? AND expires_at > ? AND listed = 1
+ORDER BY saved_at DESC, rowid DESC LIMIT 16 OFFSET ?;

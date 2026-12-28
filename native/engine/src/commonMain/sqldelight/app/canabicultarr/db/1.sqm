@@ -1,0 +1,75 @@
+CREATE TABLE strain (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE plant (
+    id TEXT NOT NULL PRIMARY KEY,
+    site_id TEXT NOT NULL REFERENCES site(id),
+    strain_id TEXT NOT NULL REFERENCES strain(id),
+    name TEXT,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX plant_site ON plant(site_id, created_at DESC, id);
+CREATE INDEX plant_strain ON plant(strain_id);
+
+CREATE TABLE cycle_entry (
+    id TEXT NOT NULL PRIMARY KEY,
+    plant_id TEXT NOT NULL REFERENCES plant(id),
+    stage TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX cycle_history ON cycle_entry(plant_id, started_at DESC);
+
+CREATE TABLE document (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    byte_count INTEGER NOT NULL CHECK (byte_count > 0),
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX document_time ON document(created_at DESC, id);
+
+CREATE TABLE pending_file (
+    id TEXT NOT NULL PRIMARY KEY
+);
+
+CREATE TABLE journal_entry (
+    id TEXT NOT NULL PRIMARY KEY,
+    plant_id TEXT NOT NULL REFERENCES plant(id),
+    note TEXT NOT NULL,
+    document_id TEXT REFERENCES document(id),
+    occurred_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX journal_history ON journal_entry(plant_id, occurred_at DESC, id);
+
+CREATE TABLE reminder (
+    id TEXT NOT NULL PRIMARY KEY,
+    plant_id TEXT NOT NULL REFERENCES plant(id),
+    label TEXT NOT NULL,
+    due_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    completed_at INTEGER
+);
+CREATE INDEX reminder_queue ON reminder(plant_id, completed_at, due_at, id);
+
+CREATE TABLE stock_item (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    decimals INTEGER NOT NULL CHECK (decimals BETWEEN 0 AND 6),
+    balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE stock_movement (
+    id TEXT NOT NULL PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES stock_item(id),
+    delta INTEGER NOT NULL CHECK (delta <> 0),
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX stock_history ON stock_movement(item_id, created_at DESC);

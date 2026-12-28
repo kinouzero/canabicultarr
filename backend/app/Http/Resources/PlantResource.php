@@ -39,6 +39,7 @@ class PlantResource extends LocationAwareResource
             'version' => $this->version, 'canDelete' => $request->user()->can('delete', $this->resource), 'canManage' => $this->phase !== 'archived' && $canEdit,
             'canReviewCorrections' => $canEdit,
             'canConsume' => $canEdit && $request->user()->can('create', InventoryItem::class),
+            'canChangeContainer' => $request->user()->can('changeContainer', $this->resource),
         ];
     }
 

@@ -1,0 +1,14 @@
+-- Profile-wide reminders and files never travel with a shared dashboard card.
+dashboardCards:
+SELECT p.id, a.room_id, a.zone_id, t.label, t.due_at
+FROM plant p JOIN cycle_entry c ON c.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+)
+LEFT JOIN plant_placement a ON a.sequence = (
+    SELECT sequence FROM plant_placement WHERE plant_id = p.id ORDER BY sequence DESC LIMIT 1
+)
+LEFT JOIN reminder t ON t.id = c.id AND t.plant_id = p.id AND t.completed_at IS NULL
+    AND c.stage <> 'planned' AND NOT EXISTS (
+        SELECT 1 FROM plant_origin o WHERE o.plant_id = p.id AND o.mother = 1
+    )
+WHERE p.site_id = :site AND p.id IN :ids AND c.stage <> 'archived';

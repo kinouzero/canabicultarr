@@ -1,4 +1,5 @@
 """Validate release boundaries without publishing or making network requests."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -6,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('release_metadata', Path(__file__).parents[1] / 'release-metadata.py')
 release = importlib.util.module_from_spec(spec)
@@ -55,9 +57,92 @@ class ReleaseMetadataTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, '')
 
+    def test_refreshing_notes_preserves_editorial_text_and_updates_the_native_section_once(self):
+        editorial = "## Highlights\r\n\r\nNotes edited by the maintainer.\r\n"
+        first = release.release_notes(editorial)
+        self.assertTrue(first.endswith(editorial))
+        self.assertIn('TestFlight', first)
+        self.assertIn('NATIVE-CHECKS.md', first)
+        edited = "Intro\n" + first.replace('TestFlight', 'Old link')
+        self.assertEqual(release.release_notes(edited), "Intro\n" + first)
+        self.assertEqual(release.release_notes(first), first)
+
+    def test_ambiguous_release_notes_are_not_overwritten(self):
+        block = release.release_notes()
+        for broken in (block + block, block.split('##')[0], block.split('##')[1]):
+            with self.subTest(broken=broken), self.assertRaisesRegex(ValueError, 'markers'):
+                release.release_notes(broken)
+
+    def test_invalid_notes_block_republication_before_any_uploads(self):
+        for body in ('<!-- canabicultarr-native:start -->', ['unexpected']):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, 'markers|release notes'):
+                self.plan(get=lambda path: {'body': body, 'assets': []}, republish_sha=SHA)
+
+    def test_moved_tag_stops_publication_after_preflight(self):
+        version = json.loads((release.ROOT / 'frontend/package.json').read_text())['version']
+        env = dict(RELEASE_TAG='v' + version, GITHUB_REPOSITORY='owner/repo', RELEASE_SHA=SHA)
+        initial = {'object': {'type': 'commit', 'sha': SHA}}
+        moved = {'object': {'type': 'commit', 'sha': 'b' * 40}}
+        with patch.dict(os.environ, env), patch.object(release, 'github_get', side_effect=[initial, moved]):
+            release.main(['--check-ref'])
+            with self.assertRaisesRegex(ValueError, 'does not point'):
+                release.main(['--check-ref'])
+
+    def test_unapproved_retry_cannot_silently_skip_verification(self):
+        version = json.loads((release.ROOT / 'frontend/package.json').read_text())['version']
+        env = dict(GITHUB_REPOSITORY='kinouzero/canabicultarr', RELEASE_TAG='v' + version, RELEASE_SHA=SHA,
+                   DOCKERHUB_USERNAME='example', REPUBLISH_RELEASE_SHA='', GITHUB_RUN_ATTEMPT='2')
+        with patch.dict(os.environ, env), patch.object(release, 'github_get', return_value={'draft': False}):
+            with self.assertRaisesRegex(SystemExit, 'REPUBLISH_RELEASE_SHA'):
+                release.main([])
+
+    def test_published_manifest_alone_does_not_prove_installers_are_available(self):
+        digest = hashlib.sha256(b'signed Android build').hexdigest()
+        manifest = f'{digest}  Android.apk\n'.encode()
+        checksums = {'name': 'SHA256SUMS.txt', 'state': 'uploaded',
+                     'digest': 'sha256:' + hashlib.sha256(manifest).hexdigest()}
+        apk = {'name': 'Android.apk', 'state': 'uploaded', 'digest': 'sha256:' + digest}
+        release.verify_release_assets({'assets': [checksums, apk]}, manifest)
+        for assets in ([checksums], [checksums, dict(apk, state='starter')],
+                       [checksums, dict(apk, digest='sha256:' + '0' * 64)],
+                       [dict(checksums, digest=None), apk]):
+            with self.subTest(assets=assets), self.assertRaisesRegex(ValueError, 'checksum'):
+                release.verify_release_assets({'assets': assets}, manifest)
+
+    def test_android_update_prefers_the_replaced_build_then_the_latest_stable(self):
+        def published(version):
+            return {'tag_name': f'v{version}', 'assets': [
+                {'name': f'Canabicultarr-Native-{version}-android.apk', 'state': 'uploaded',
+                 'digest': 'sha256:' + 'a' * 64},
+            ]}
+
+        def get(path):
+            if path.endswith('/releases/latest'):
+                return published('0.1.0')
+            if '/releases/tags/' in path:
+                return published('0.2.0') if path.endswith('v0.2.0') else None
+            return {'object': {'type': 'commit', 'sha': SHA}}
+
+        retry = self.plan('0.2.0', get, republish_sha=SHA)
+        self.assertEqual(retry['android_path'], 'v0.2.0/Canabicultarr-Native-0.2.0-android.apk')
+        new = self.plan('0.3.0', get)
+        self.assertEqual(new['android_path'], 'v0.1.0/Canabicultarr-Native-0.1.0-android.apk')
+        self.assertEqual(new['android_sha256'], 'a' * 64)
+        self.assertNotIn('android_path', self.plan('0.2.0', get))
+        self.assertEqual(release.android_baseline({'assets': [{'name': 'Desktop.exe'}]}), {})
+
+    def test_broken_published_apk_cannot_be_treated_as_a_first_install(self):
+        apk = {'name': 'Canabicultarr-Native-0.2.0-android.apk', 'state': 'uploaded',
+               'digest': 'sha256:' + 'b' * 64}
+        for assets in ([{'name': 'NATIVE-CHECKS.md'}], [{'name': 'Canabicultarr-Native-0.2.0-windows-x64.exe'}],
+                       [apk, apk], [dict(apk, state='starter')],
+                       [dict(apk, digest=None)], [dict(apk, name='../other.apk')]):
+            with self.subTest(assets=assets), self.assertRaises(ValueError):
+                release.android_baseline({'tag_name': 'v0.2.0', 'assets': assets})
+
     def test_published_versions_require_approval_for_the_tested_commit(self):
         def existing(path):
-            return {'draft': False} if '/releases/' in path else {'object': {'type': 'commit', 'sha': SHA}}
+            return {'draft': False, 'assets': []} if '/releases/' in path else {'object': {'type': 'commit', 'sha': SHA}}
 
         self.assertEqual(self.plan(get=existing)['publish'], 'false')
         self.assertEqual(self.plan(get=existing, republish_sha='b' * 40)['publish'], 'false')

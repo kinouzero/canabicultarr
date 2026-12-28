@@ -1,0 +1,409 @@
+-- Only standalone records belong in an archive. Never copy the database file.
+totals:
+SELECT (SELECT count(*) FROM site) AS sites,
+       (SELECT count(*) FROM strain) AS strains,
+       (SELECT count(*) FROM plant) AS plants,
+       (SELECT count(*) FROM cycle_entry) AS stages,
+       (SELECT count(*) FROM journal_entry) AS entries,
+       (SELECT count(*) FROM reminder) AS reminders,
+       (SELECT count(*) FROM stock_item) AS items,
+       (SELECT count(*) FROM stock_movement) AS movements,
+       (SELECT count(*) FROM site_journal) AS notes,
+       (SELECT count(*) FROM document) AS documents,
+       (SELECT coalesce(sum(byte_count), 0) FROM document) AS bytes,
+       (SELECT count(*) FROM plant_file) AS links,
+       (SELECT count(*) FROM local_room) AS rooms,
+       (SELECT count(*) FROM local_zone) AS zones,
+       (SELECT count(*) FROM plant_placement) AS placements,
+       (SELECT count(*) FROM workspace_preset) AS presets,
+       (SELECT count(*) FROM item_settings) AS itemSettings,
+       (SELECT count(*) FROM seed_stock) AS seedStocks,
+       (SELECT count(*) FROM plant_origin) AS origins,
+       (SELECT count(*) FROM stage_rule) AS rules,
+       (SELECT count(*) FROM site_asset) AS assets,
+       (SELECT count(*) FROM asset_channel) AS channels,
+       (SELECT count(*) FROM local_reading) AS readings,
+       (SELECT count(*) FROM equipment_window) AS windows,
+       (SELECT count(*) FROM strain_stage_rule) AS strainRules,
+       (SELECT count(*) FROM stage_destination) AS destinations,
+       (SELECT count(*) FROM asset_place) AS assetPlaces,
+       (SELECT count(*) FROM alert_receipt) AS acknowledgments,
+       (SELECT count(*) FROM strain_photo) AS strainPhotos,
+       (SELECT count(*) FROM document_folder) AS folders,
+       (SELECT count(*) FROM document_location) AS fileLocations,
+       (SELECT count(*) FROM archived_document) AS archivedFiles,
+       (SELECT count(*) FROM document_version) AS fileVersions,
+       (SELECT count(*) FROM document_info) AS fileInfo,
+       (SELECT count(*) FROM location_photo) AS locationPhotos,
+       (SELECT count(*) FROM stock_allocation) AS allocations,
+       (SELECT count(*) FROM stock_relocation) AS relocations,
+       (SELECT count(*) FROM stage_path) AS stagePaths,
+       (SELECT count(*) FROM custom_stage) AS customStages,
+       (SELECT count(*) FROM stage_fertilizer) AS stageFertilizers,
+       (SELECT count(*) FROM fertilizer_period) AS fertilizerPeriods,
+       (SELECT count(*) FROM stage_substrate) AS stageSubstrates,
+       (SELECT count(*) FROM repot_event) AS repots,
+       (SELECT count(*) FROM substrate_use) AS substrateUses,
+       (SELECT count(*) FROM journal_correction) AS corrections,
+       (SELECT count(*) FROM archived_strain) AS archivedStrains,
+       (SELECT count(*) FROM channel_alert_policy) AS alertPolicies;
+
+alertPolicies:
+SELECT channel_id, enabled, severity, missing_minutes, started_at FROM channel_alert_policy
+WHERE channel_id > :lastId ORDER BY channel_id LIMIT :pageSize;
+
+archivedStrains:
+SELECT strain_id FROM archived_strain
+WHERE strain_id > :lastId ORDER BY strain_id LIMIT :pageSize;
+
+corrections:
+SELECT * FROM journal_correction WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+invalidCorrections:
+SELECT EXISTS(SELECT 1 FROM journal_correction c JOIN journal_entry j ON j.id = c.entry_id
+              WHERE j.server_action IS NOT NULL);
+
+stageSubstrates:
+SELECT * FROM stage_substrate WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+repots:
+SELECT * FROM repot_event WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+substrateUses:
+SELECT * FROM substrate_use WHERE movement_id > ? ORDER BY movement_id LIMIT ?;
+
+invalidRepots:
+SELECT EXISTS (
+    SELECT 1 FROM repot_event e
+    JOIN journal_entry j ON j.id = e.entry_id
+    LEFT JOIN stock_movement m ON m.id = e.issue_id
+    LEFT JOIN stock_item i ON i.id = m.item_id
+    LEFT JOIN workspace_preset l ON l.id = e.place_id
+    LEFT JOIN stock_movement r ON r.id = e.receipt_id
+    LEFT JOIN repot_event prev ON prev.sequence = (
+        SELECT p.sequence FROM repot_event p WHERE p.plant_id = e.plant_id AND p.sequence < e.sequence
+        AND (p.issue_id IS NOT NULL OR p.receipt_id IS NOT NULL) ORDER BY p.sequence DESC LIMIT 1)
+    LEFT JOIN stock_movement old ON old.id = prev.issue_id
+    WHERE j.plant_id <> e.plant_id OR j.local_care IS NOT NULL OR j.server_action IS NOT NULL
+       OR (e.place_id IS NOT NULL AND l.kind IS NOT 'places')
+       OR (e.issue_id IS NOT NULL AND (m.delta <> -1 OR i.decimals <> 0 OR m.created_at <> j.created_at))
+       OR (e.receipt_id IS NOT NULL AND (r.delta <> 1 OR r.item_id IS NOT old.item_id OR r.created_at <> j.created_at))
+       OR (e.issue_id IS NOT NULL AND ((prev.issue_id IS NULL) <> (e.disposition IS NULL)))
+       OR (e.issue_id IS NULL AND e.receipt_id IS NULL AND NOT EXISTS (
+           SELECT 1 FROM substrate_use u WHERE u.entry_id = e.entry_id))
+    UNION ALL
+    SELECT 1 FROM substrate_use u JOIN stock_movement m ON m.id = u.movement_id
+    JOIN journal_entry j ON j.id = u.entry_id LEFT JOIN repot_event p ON p.issue_id = m.id
+    WHERE m.delta >= 0 OR m.created_at <> j.created_at OR p.entry_id IS NOT NULL
+    UNION ALL
+    SELECT 1 FROM stage_substrate a LEFT JOIN item_settings s ON s.item_id = a.item_id
+    WHERE s.kind IS NOT 'stockSoil'
+);
+
+fertilizerPeriods:
+SELECT * FROM fertilizer_period WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+stageFertilizers:
+SELECT * FROM stage_fertilizer WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+stagePaths:
+SELECT id, source, target, name, position, requires_harvest_weight FROM stage_path WHERE id > ? ORDER BY id LIMIT ?;
+
+allocations:
+SELECT * FROM stock_allocation WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+relocations:
+SELECT * FROM stock_relocation WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+assignOldBalances:
+INSERT INTO stock_allocation(item_id, place_id, units)
+SELECT i.id, s.location_id, i.balance FROM stock_item i JOIN item_settings s ON s.item_id = i.id
+WHERE s.location_id IS NOT NULL AND i.balance > 0;
+
+invalidAllocations:
+SELECT EXISTS (
+    SELECT 1 FROM stock_allocation a
+    LEFT JOIN workspace_preset p ON p.id = a.place_id
+    LEFT JOIN stock_item i ON i.id = a.item_id
+    GROUP BY a.item_id HAVING sum(a.units) > i.balance OR i.id IS NULL
+        OR count(CASE WHEN p.kind IS NOT 'places' THEN 1 END) > 0
+) OR EXISTS (
+    SELECT 1 FROM stock_relocation r
+    LEFT JOIN workspace_preset s ON s.id = r.source_id
+    LEFT JOIN workspace_preset t ON t.id = r.target_id
+    LEFT JOIN stock_item i ON i.id = r.item_id
+    WHERE i.id IS NULL OR (r.source_id IS NOT NULL AND s.kind IS NOT 'places')
+        OR (r.target_id IS NOT NULL AND t.kind IS NOT 'places')
+);
+
+locationPhotos:
+SELECT sequence, site_id, room_id, zone_id, document_id FROM location_photo
+WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+fileVersions:
+SELECT document_id, series_id, revision FROM document_version WHERE document_id > ? ORDER BY document_id LIMIT ?;
+
+fileInfo:
+SELECT document_id, title, description, metadata_version FROM document_info
+WHERE document_id > ? ORDER BY document_id LIMIT ?;
+
+invalidFileVersions:
+SELECT EXISTS (
+    SELECT 1 FROM document_version GROUP BY series_id
+    HAVING min(revision) <> 1 OR max(revision) <> count(*) OR count(*) < 2
+) OR EXISTS (
+    SELECT 1 FROM historical_document h WHERE
+        EXISTS(SELECT 1 FROM document_location WHERE document_id = h.document_id)
+        OR EXISTS(SELECT 1 FROM archived_document WHERE document_id = h.document_id)
+        OR EXISTS(SELECT 1 FROM journal_entry WHERE document_id = h.document_id)
+        OR EXISTS(SELECT 1 FROM plant_file WHERE document_id = h.document_id)
+        OR EXISTS(SELECT 1 FROM strain_photo WHERE document_id = h.document_id)
+        OR EXISTS(SELECT 1 FROM location_photo WHERE document_id = h.document_id)
+        OR EXISTS(SELECT 1 FROM shared_file WHERE document_id = h.document_id)
+);
+
+archivedFiles:
+SELECT document_id FROM archived_document WHERE document_id > ? ORDER BY document_id LIMIT ?;
+
+folders:
+SELECT id, name, parent_id, version, created_at FROM document_folder WHERE id > ? ORDER BY id LIMIT ?;
+
+fileLocations:
+SELECT document_id, folder_id FROM document_location WHERE document_id > ? ORDER BY document_id LIMIT ?;
+
+-- Every folder must be reachable exactly once from a root, even for an imported archive.
+reachableFolders:
+WITH RECURSIVE tree(id, depth) AS (
+    SELECT id, 1 FROM document_folder WHERE parent_id IS NULL
+    UNION ALL SELECT f.id, t.depth + 1 FROM tree t JOIN document_folder f ON f.parent_id = t.id
+    WHERE t.depth < :limitDepth
+)
+SELECT count(*) FROM tree;
+
+assetPlaces:
+SELECT asset_id, room_id, zone_id FROM asset_place WHERE asset_id > ? ORDER BY asset_id LIMIT ?;
+
+acknowledgments:
+SELECT reading_id, acknowledged_at FROM alert_receipt WHERE reading_id > ? ORDER BY reading_id LIMIT ?;
+
+strainRules:
+SELECT rowid AS seq, strain_id, stage, days, reminder, flush_days FROM strain_stage_rule WHERE rowid > ? ORDER BY rowid LIMIT ?;
+
+destinations:
+SELECT rowid AS seq, site_id, stage, room_id, zone_id FROM stage_destination WHERE rowid > ? ORDER BY rowid LIMIT ?;
+
+invalidPlans:
+SELECT EXISTS (
+    SELECT 1 FROM strain_stage_rule o LEFT JOIN strain s ON s.id = o.strain_id WHERE s.id IS NULL
+    UNION ALL
+    SELECT 1 FROM stage_destination d
+    LEFT JOIN local_room r ON r.id = d.room_id LEFT JOIN local_zone z ON z.id = d.zone_id
+    LEFT JOIN site s ON s.id = d.site_id
+    WHERE s.id IS NULL OR r.site_id IS NOT d.site_id OR (d.zone_id IS NOT NULL AND z.room_id IS NOT d.room_id)
+);
+
+windows:
+SELECT asset_id, start_minute, end_minute FROM equipment_window WHERE asset_id > ? ORDER BY asset_id LIMIT ?;
+
+rooms:
+SELECT id, site_id, name FROM local_room WHERE id > ? ORDER BY id LIMIT ?;
+
+zones:
+SELECT id, room_id, name FROM local_zone WHERE id > ? ORDER BY id LIMIT ?;
+
+placements:
+SELECT sequence, plant_id, room_id, zone_id, changed_at FROM plant_placement
+WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+invalidPlacements:
+SELECT EXISTS (
+    SELECT 1 FROM plant_placement a JOIN plant p ON p.id = a.plant_id
+    LEFT JOIN local_room r ON r.id = a.room_id LEFT JOIN local_zone z ON z.id = a.zone_id
+    WHERE (a.room_id IS NOT NULL AND (r.id IS NULL OR r.site_id != p.site_id))
+       OR (a.zone_id IS NOT NULL AND (z.id IS NULL OR z.room_id != r.id))
+);
+
+strainPhotos:
+SELECT rowid AS seq, strain_id, document_id FROM strain_photo WHERE rowid > ? ORDER BY rowid LIMIT ?;
+
+links:
+SELECT sequence, plant_id, document_id, event_id FROM plant_file
+WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+sites:
+SELECT id, name, created_at, overview_layout FROM site WHERE id > ? ORDER BY id LIMIT ?;
+
+strains:
+SELECT id, name, created_at, version, traits FROM strain WHERE id > ? ORDER BY id LIMIT ?;
+
+plants:
+SELECT id, site_id, strain_id, name, created_at FROM plant WHERE id > ? ORDER BY id LIMIT ?;
+
+-- Plant transfers, stage history and stock movements use insertion order to break timestamp ties.
+stages:
+SELECT id, plant_id, stage, started_at, created_at, action_name, harvest_weight_grams FROM cycle_entry
+WHERE rowid > coalesce((SELECT rowid FROM cycle_entry WHERE id = ?), 0)
+ORDER BY rowid LIMIT ?;
+
+documents:
+SELECT id, name, mime_type, byte_count, created_at FROM document WHERE id > ? ORDER BY id LIMIT ?;
+
+entries:
+SELECT id, plant_id, note, document_id, occurred_at, created_at, server_action, local_care
+FROM journal_entry
+WHERE rowid > coalesce((SELECT rowid FROM journal_entry WHERE id = ?), 0)
+ORDER BY rowid LIMIT ?;
+
+reminders:
+SELECT id, plant_id, label, due_at, created_at, completed_at FROM reminder WHERE id > ? ORDER BY id LIMIT ?;
+
+items:
+SELECT id, name, unit, decimals, balance, created_at FROM stock_item WHERE id > ? ORDER BY id LIMIT ?;
+
+movements:
+SELECT id, item_id, delta, created_at FROM stock_movement
+WHERE rowid > coalesce((SELECT rowid FROM stock_movement WHERE id = ?), 0)
+ORDER BY rowid LIMIT ?;
+
+notes:
+SELECT sequence, id, site_id, title, body, occurred_at FROM site_journal
+WHERE sequence > ? ORDER BY sequence LIMIT ?;
+
+invalidBalances:
+SELECT EXISTS (
+    SELECT 1 FROM stock_item AS i
+    WHERE i.balance != coalesce((SELECT sum(delta) FROM stock_movement WHERE item_id = i.id), 0)
+);
+
+invalidPhotos:
+SELECT EXISTS (
+    SELECT 1 FROM journal_entry AS j JOIN document AS d ON j.document_id = d.id
+    WHERE d.mime_type NOT LIKE 'image/%'
+    UNION ALL
+    SELECT 1 FROM location_photo f JOIN document d ON d.id = f.document_id
+    WHERE d.mime_type NOT IN ('image/jpeg', 'image/png', 'image/webp')
+    UNION ALL
+    SELECT 1 FROM strain_photo f JOIN document d ON d.id = f.document_id
+    WHERE d.mime_type NOT IN ('image/jpeg', 'image/png', 'image/webp')
+    UNION ALL
+    SELECT 1 FROM plant_file f JOIN document d ON d.id = f.document_id
+    LEFT JOIN journal_entry j ON j.id = f.event_id AND j.plant_id = f.plant_id
+    WHERE (f.event_id IS NULL AND d.mime_type NOT LIKE 'image/%')
+       OR (f.event_id IS NOT NULL AND (j.id IS NULL OR f.document_id = j.document_id))
+);
+
+presets:
+SELECT id, kind, name, body FROM workspace_preset WHERE id > ? ORDER BY id LIMIT ?;
+
+itemSettings:
+SELECT item_id, kind, location_id, minimum, capacity_ml FROM item_settings WHERE item_id > ? ORDER BY item_id LIMIT ?;
+
+seedStocks:
+SELECT strain_id, item_id FROM seed_stock WHERE strain_id > ? ORDER BY strain_id LIMIT ?;
+
+origins:
+SELECT plant_id, parent_id, seed_movement, mother FROM plant_origin WHERE plant_id > ? ORDER BY plant_id LIMIT ?;
+
+rules:
+SELECT stage, days, next_stage, reminder, icon, watering, maintenance, water_ml, flush_days FROM stage_rule WHERE stage > ? ORDER BY stage LIMIT ?;
+
+assets:
+SELECT id, site_id, plant_id, name, kind, enabled FROM site_asset WHERE id > ? ORDER BY id LIMIT ?;
+
+channels:
+-- Only carry the tile that belongs to the equipment's current plant or location.
+SELECT c.id, c.asset_id, c.name, c.kind, c.unit, c.low, c.high, c.enabled, c.favorite_rank, t.scope, t.position
+FROM asset_channel c
+JOIN site_asset a ON a.id = c.asset_id
+LEFT JOIN asset_place p ON p.asset_id = a.id
+LEFT JOIN channel_tile t ON t.channel_id = c.id AND t.scope = CASE
+    WHEN a.plant_id IS NOT NULL THEN 'plant:' || a.plant_id
+    WHEN p.zone_id IS NOT NULL THEN 'zone:' || p.zone_id
+    WHEN p.room_id IS NOT NULL THEN 'room:' || p.room_id
+    ELSE 'site:' || a.site_id END
+WHERE c.id > ? ORDER BY c.id LIMIT ?;
+
+invalidRestoredTiles:
+SELECT EXISTS (
+    SELECT 1 FROM channel_tile t
+    JOIN asset_channel c ON c.id = t.channel_id
+    JOIN site_asset a ON a.id = c.asset_id
+    LEFT JOIN asset_place p ON p.asset_id = a.id
+    WHERE t.scope <> CASE
+        WHEN a.plant_id IS NOT NULL THEN 'plant:' || a.plant_id
+        WHEN p.zone_id IS NOT NULL THEN 'zone:' || p.zone_id
+        WHEN p.room_id IS NOT NULL THEN 'room:' || p.room_id
+        ELSE 'site:' || a.site_id END
+);
+
+restoreReading:
+INSERT INTO local_reading (id, channel_id, plant_id, measured_at, received_at, value, source, quality, former_plant_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+readings:
+SELECT id, channel_id, plant_id, measured_at, received_at, value, source, quality, former_plant_id
+FROM local_reading WHERE id > ? ORDER BY id LIMIT ?;
+
+invalidStockSettings:
+SELECT EXISTS (
+    SELECT 1 FROM item_settings s
+    LEFT JOIN stock_item i ON i.id = s.item_id
+    LEFT JOIN workspace_preset p ON p.id = s.location_id
+    WHERE i.id IS NULL OR (s.kind = 'stockSeed' AND i.decimals != 0)
+       OR (s.capacity_ml IS NOT NULL AND (s.kind <> 'stockPot' OR i.decimals <> 0))
+       OR (s.location_id IS NOT NULL AND p.kind IS NOT 'places')
+    UNION ALL
+    SELECT 1 FROM seed_stock l
+    LEFT JOIN item_settings s ON s.item_id = l.item_id
+    LEFT JOIN strain v ON v.id = l.strain_id
+    WHERE s.kind IS NOT 'stockSeed' OR v.id IS NULL
+    UNION ALL
+    SELECT 1 FROM stage_fertilizer f LEFT JOIN item_settings s ON s.item_id = f.item_id
+    WHERE s.kind IS NOT 'stockFertilizer'
+);
+
+invalidOrigins:
+SELECT EXISTS (
+    SELECT 1 FROM plant_origin o
+    LEFT JOIN plant p ON p.id = o.plant_id
+    LEFT JOIN plant parent ON parent.id = o.parent_id
+    LEFT JOIN stock_movement m ON m.id = o.seed_movement
+    LEFT JOIN stock_item i ON i.id = m.item_id
+    WHERE p.id IS NULL
+       OR (o.parent_id IS NOT NULL AND (parent.site_id IS NOT p.site_id OR parent.strain_id IS NOT p.strain_id))
+       OR (o.seed_movement IS NOT NULL AND (m.delta IS NOT -1 OR i.decimals IS NOT 0))
+       OR (o.mother = 1 AND (SELECT stage FROM cycle_entry WHERE plant_id = p.id
+                              ORDER BY started_at DESC, rowid DESC LIMIT 1) IS NOT 'growth')
+);
+
+-- A reading retains its historical plant even if an asset moves within the site.
+invalidEquipment:
+SELECT EXISTS (
+    SELECT 1 FROM site_asset a LEFT JOIN site s ON s.id = a.site_id LEFT JOIN plant p ON p.id = a.plant_id
+    WHERE s.id IS NULL OR (a.plant_id IS NOT NULL AND p.site_id IS NOT a.site_id)
+    UNION ALL
+    SELECT 1 FROM asset_place d
+    LEFT JOIN site_asset a ON a.id = d.asset_id
+    LEFT JOIN local_room r ON r.id = d.room_id LEFT JOIN local_zone z ON z.id = d.zone_id
+    WHERE a.id IS NULL OR a.plant_id IS NOT NULL OR r.site_id IS NOT a.site_id
+       OR (d.zone_id IS NOT NULL AND z.room_id IS NOT d.room_id)
+    UNION ALL
+    SELECT 1 FROM channel_alert_policy p LEFT JOIN asset_channel c ON c.id = p.channel_id
+    WHERE c.id IS NULL
+    UNION ALL
+    SELECT 1 FROM alert_receipt a LEFT JOIN local_reading m ON m.id = a.reading_id
+    WHERE m.id IS NULL
+    UNION ALL
+    SELECT 1 FROM equipment_window w LEFT JOIN site_asset a ON a.id = w.asset_id
+    WHERE a.id IS NULL OR a.kind = 'sensor'
+    UNION ALL
+    SELECT 1 FROM asset_channel c LEFT JOIN site_asset a ON a.id = c.asset_id
+    LEFT JOIN workspace_preset p ON p.id = c.kind
+    WHERE a.id IS NULL OR (length(c.kind) = 36 AND p.kind IS NOT 'measureTypes')
+    UNION ALL
+    SELECT 1 FROM local_reading r
+    LEFT JOIN asset_channel c ON c.id = r.channel_id
+    LEFT JOIN site_asset a ON a.id = c.asset_id
+    LEFT JOIN plant p ON p.id = r.plant_id
+    WHERE c.id IS NULL OR (r.plant_id IS NOT NULL AND p.site_id IS NOT a.site_id)
+);

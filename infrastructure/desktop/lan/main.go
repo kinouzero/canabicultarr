@@ -24,6 +24,10 @@ func main() {
 	switch {
 	case len(os.Args) == 1:
 		err = serve()
+	case len(os.Args) == 2 && os.Args[1] == "addresses":
+		err = profileAddresses(os.Stdout)
+	case len(os.Args) == 4 && os.Args[1] == "profile":
+		err = serveProfile(os.Args[2], os.Args[3], os.Stdin, os.Stdout)
 	case len(os.Args) == 4 && os.Args[1] == "issue":
 		err = issueCertificate(os.Args[2], os.Args[3])
 	default:
@@ -112,6 +116,10 @@ func newGateway(target *url.URL, host, token string, subnet netip.Prefix) http.H
 			http.Error(w, "Desktop server unavailable", http.StatusBadGateway)
 		},
 	}
+	return restrictLAN(host, subnet, proxy)
+}
+
+func restrictLAN(host string, subnet netip.Prefix, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		client, _, err := net.SplitHostPort(request.RemoteAddr)
 		ip, parseErr := netip.ParseAddr(client)
@@ -139,6 +147,6 @@ func newGateway(target *url.URL, host, token string, subnet netip.Prefix) http.H
 			return
 		}
 		request.Body = http.MaxBytesReader(w, request.Body, maxRequest)
-		proxy.ServeHTTP(w, request)
+		next.ServeHTTP(w, request)
 	})
 }

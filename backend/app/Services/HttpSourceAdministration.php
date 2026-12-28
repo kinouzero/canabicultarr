@@ -37,6 +37,9 @@ class HttpSourceAdministration
         Gate::forUser($actor->fresh())->authorize('integrations.manage');
 
         $query = HttpMeasurementSource::with([...SensorAdministration::relations('sensor.'), 'issuer.permissionRoles']);
+        if (isset($criteria['record_id'])) {
+            $query->where('id', $criteria['record_id']);
+        }
 
         return IntegrationChannelFilters::apply($query, $criteria)->orderBy('created_at')->orderBy('id')->paginate(CollectionPagination::size($criteria), ['*'], 'page', $criteria['page'] ?? 1);
     }

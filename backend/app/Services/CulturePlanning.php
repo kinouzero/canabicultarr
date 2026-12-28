@@ -65,7 +65,7 @@ class CulturePlanning
         }
         if ($range && $completed !== false) {
             $events = PlantEvent::query()
-                ->whereNotIn('kind', ['created', 'updated', 'imported', 'trello_comment'])
+                ->whereNotIn('kind', ['created', 'updated', 'imported', 'trello_comment', 'container_changed'])
                 ->where('occurred_at', '>=', $range[0]->utc())->where('occurred_at', '<', $range[1]->utc())
                 ->where('occurred_at', '<=', $now->format('Y-m-d H:i:s.u'))
                 ->selectRaw("plant_id AS id, occurred_at AS due_at, CASE WHEN kind = 'watered' THEN 'watering' WHEN kind = 'maintained' THEN 'maintenance' ELSE 'lifecycle' END AS kind, plant_events.id AS event_id");
@@ -157,10 +157,9 @@ class CulturePlanning
     private function groupDays(QueryBuilder $tasks, array $range): array
     {
         CalendarDays::select($tasks, 'due_at', ...$range);
-        $tasks->selectRaw('kind, CASE WHEN event_id IS NULL THEN 0 ELSE 1 END AS completed');
 
-        return DB::query()->fromSub($tasks, 'calendar_tasks')
-            ->selectRaw('day, kind, completed, COUNT(*) AS count')
+        // Group the task union directly to stay within SQLite's parser depth for scoped calendars.
+        return $tasks->selectRaw('kind, CASE WHEN event_id IS NULL THEN 0 ELSE 1 END AS completed, COUNT(*) AS count')
             ->groupBy('day', 'kind', 'completed')->orderBy('day')->orderBy('completed')->orderBy('kind')
             ->get()->map(fn ($row) => [
                 'day' => $row->day, 'kind' => $row->kind, 'completed' => (bool) $row->completed, 'count' => (int) $row->count,

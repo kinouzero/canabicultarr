@@ -1,0 +1,14 @@
+ALTER TABLE cycle_entry ADD COLUMN action_name TEXT;
+
+CREATE TABLE stage_path (
+    id TEXT NOT NULL PRIMARY KEY,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 9999),
+    CHECK (source <> target),
+    UNIQUE (source, name_key)
+);
+
+CREATE INDEX stage_path_display ON stage_path(source, position, name_key);

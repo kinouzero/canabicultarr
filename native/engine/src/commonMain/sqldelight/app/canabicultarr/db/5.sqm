@@ -1,0 +1,2 @@
+CREATE INDEX reminder_agenda ON reminder(completed_at, due_at, id);
+CREATE INDEX stock_catalog ON stock_item(name, id);

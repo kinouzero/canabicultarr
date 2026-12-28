@@ -49,10 +49,11 @@ function eventLabel(event: PlantEvent) {
  if (event.kind === 'created' && phaseKeys.value.includes('cutting') && event.snapshot.is_cutting) return t('plants.events.cuttingCreated');
  if (event.snapshot.strain_change) return t('plants.strainChanged');
  if (event.snapshot.lifecycle_action) return actionLabel(event.kind, t, event.snapshot.lifecycle_action);
- return t(['imported', 'trello_comment', 'created', 'updated', 'matured', 'watered', 'maintained'].includes(event.kind) ? `plants.events.${event.kind}` : `plants.actions.${event.kind}`);
+ return t(['imported', 'trello_comment', 'created', 'updated', 'matured', 'watered', 'maintained', 'container_changed'].includes(event.kind) ? `plants.events.${event.kind}` : `plants.actions.${event.kind}`);
 }
 function icon(event: PlantEvent) {
  if (event.kind === 'created' && phaseKeys.value.includes('cutting') && event.snapshot.is_cutting) return 'sprout';
+ if (event.kind === 'container_changed') return 'pot';
  if (event.snapshot.lifecycle_action) return event.snapshot.lifecycle_action.icon;
  return event.kind === 'watered' ? 'water' : event.kind === 'maintained' ? 'scissors' : event.kind === 'trello_comment' ? 'message' : event.kind === 'updated' ? 'edit' : plantActionIcon(event.kind);
 }
@@ -112,7 +113,8 @@ function url(document: PlantAttachment) { return `/api/v1/documents/${encodeURIC
     </template>
    </NTimelineItem></NTimeline>
   </section>
-  <PlantEventCorrection v-if="plant && editing" :plant="plant" :event="editing" @saved="editing = null; emit('corrected', $event)" @close="editing = null" @access-lost="editing = null; emit('accessLost', $event)" />
+  <PlantEventCorrection v-if="plant && editing" :plant="plant" :event="editing" :action="editing.watering ? t('plants.watering.title') : eventLabel(editing)" :action-icon="icon(editing)"
+   @saved="editing = null; emit('corrected', $event)" @close="editing = null" @access-lost="editing = null; emit('accessLost', $event)" />
   <FilePreview v-if="preview" :file="preview" @close="preview = null" @access-lost="emit('accessLost', $event)" />
  </div>
 </template>

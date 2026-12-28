@@ -1,0 +1,25 @@
+CREATE TABLE shared_device (
+    id TEXT NOT NULL PRIMARY KEY,
+    site_id TEXT NOT NULL REFERENCES site(id),
+    label TEXT,
+    code_digest TEXT UNIQUE,
+    token_digest TEXT UNIQUE,
+    expires_at INTEGER NOT NULL,
+    CHECK ((code_digest IS NOT NULL AND token_digest IS NULL AND label IS NULL) OR
+           (code_digest IS NULL AND token_digest IS NOT NULL AND label IS NOT NULL))
+);
+CREATE INDEX shared_devices_by_site ON shared_device(site_id, expires_at);
+
+CREATE TABLE site_journal (
+    sequence INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    site_id TEXT NOT NULL REFERENCES site(id),
+    device_id TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL,
+    UNIQUE (device_id, operation_id)
+);
+CREATE INDEX site_journal_feed ON site_journal(site_id, sequence);
+CREATE INDEX site_journal_recent ON site_journal(site_id, occurred_at DESC, id DESC);

@@ -1,0 +1,5 @@
+lastTemplateAction:
+SELECT id, plant_id, note, document_id, occurred_at, created_at, server_action, local_care
+FROM current_journal
+WHERE plant_id = ? AND (local_care IS NOT NULL OR server_action IS NOT NULL)
+ORDER BY occurred_at DESC, id LIMIT 1;

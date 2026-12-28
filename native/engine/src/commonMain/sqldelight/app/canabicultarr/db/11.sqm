@@ -1,0 +1,2 @@
+-- Local actions stay eligible for plant import and must never be treated as server history.
+ALTER TABLE journal_entry ADD COLUMN local_care TEXT;

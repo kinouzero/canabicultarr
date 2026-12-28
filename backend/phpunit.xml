@@ -16,7 +16,7 @@
     </source>
     <php>
         <!-- Full-suite framework and mock metadata outlive individual test cases. -->
-        <ini name="memory_limit" value="256M"/>
+        <ini name="memory_limit" value="512M"/>
         <env name="OIDC_PROVIDER_NAME" value="" force="true"/>
         <env name="APP_ENV" value="testing"/>
         <env name="TZ" value="" force="true"/>

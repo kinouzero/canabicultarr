@@ -102,7 +102,7 @@ async function session(page: Page, canManage = true, rich = false, age: { day?: 
 }
 
 test('notification bell keeps due plant actions after marking alerts read and opens the plant', async ({ page }) => {
- const { errors, plants: [plant] } = await session(page, false);
+ const { errors, plants: [plant] } = await session(page, false, false, { name: 'Fictional Strain · #plant-on', givenName: null });
  const through = '2026-11-25T12:00:00Z';
  let read = false;
  await page.route('**/api/v1/notifications/inbox?*', route => {
@@ -122,10 +122,13 @@ test('notification bell keeps due plant actions after marking alerts read and op
  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
  const bell = page.getByTestId('notification-bell');
  await expect(bell.locator('.notification-badge')).toHaveText('2');
+ if (!await bell.isVisible()) await page.getByRole('button', { name: 'Ouvrir le menu', exact: true }).click();
  await bell.click();
  const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
  await expect(inbox.getByRole('tab', { name: /Actions.*1/ })).toHaveAttribute('aria-selected', 'true');
- const entry = inbox.getByRole('link', { name: /Fictional Plant/ });
+ const entry = inbox.getByRole('link', { name: /Fictional Strain/ });
+ await expect(entry.getByText('Fictional Strain', { exact: true })).toBeVisible();
+ await expect(entry.getByText('#plant-on', { exact: true })).toBeVisible();
  await expect(inbox.getByText('1 plante', { exact: true })).toBeVisible();
  await expect(inbox.getByText('Arrosage à effectuer', { exact: true })).toBeVisible();
  await expect(inbox.getByText('Rempoter avant la floraison')).toBeVisible();
@@ -196,6 +199,12 @@ test('unnamed plants show the short reference once and keep it separate from the
  const detail = page.getByRole('dialog', { name, exact: true });
  await expect(detail.getByRole('heading', { name: 'Fictional Strain', exact: true })).toBeVisible();
  await expect(detail.locator('.record-title .record-reference')).toHaveText('#plant-on');
+ await detail.getByRole('button', { name: 'Trichome', exact: true }).click();
+ const lab = page.getByRole('dialog', { name: `Trichome · ${name}`, exact: true });
+ await expect(lab.getByRole('heading', { name: 'Suivi local de Fictional Strain', exact: true })).toBeVisible();
+ await expect(lab.getByText('#plant-on', { exact: true })).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(lab).toHaveCount(0);
  await page.keyboard.press('Escape');
  await expect(detail).toHaveCount(0);
  await expect(card.locator('.open-plant')).toHaveAccessibleName('Ouvrir Fictional Strain (plant-on)');
@@ -204,6 +213,11 @@ test('unnamed plants show the short reference once and keep it separate from the
  await expect(watering.getByText('#plant-on', { exact: true })).toBeVisible();
  await page.keyboard.press('Escape');
  await expect(watering).toHaveCount(0);
+ await card.getByRole('button', { name: `Supprimer ${name}`, exact: true }).click();
+ const confirmation = page.getByRole('dialog', { name: /Supprimer Fictional Strain/ });
+ await expect(confirmation.getByText('#plant-on', { exact: true })).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(confirmation).toHaveCount(0);
  await openModule(page, 'plants');
  await page.getByRole('button', { name: 'Tableau', exact: true }).click();
  const row = page.getByRole('table').getByRole('button', { name: `Ouvrir ${name}`, exact: true });
@@ -2567,7 +2581,9 @@ function consumptionProduct(id: string, unit: string, quantity: string) { return
 
 test('watering prefills stage volume and doses, checks stock and sends actual edited consumption', async ({ page }) => {
  const { errors, mutations } = await session(page);
- await page.route('**/api/v1/plants/*/consumables', route => route.fulfill({ json: { data: { waterLiters: '1.5', canConsume: true, products: [consumptionProduct('fertilizer', 'ml', '2.333')], container: null, currentContainer: null } } }));
+ await page.route('**/api/v1/plants/*/consumables', route => route.fulfill({ json: { data: { waterLiters: '1.5', canConsume: true,
+  schedule: { durationDays: 14, periods: [{ id: 'period', name: 'Test period', unit: 'days', start: 0, end: 14, startDays: 0, endDays: 14, products: [] }] },
+  products: [consumptionProduct('fertilizer', 'ml', '2.333')], container: null, currentContainer: null } } }));
  await page.getByTestId('plant-card-plant-one').locator('button[data-action-icon="water"]').click();
  const dialog = page.locator('.form-dialog'); await (await revealTabbedControl(dialog.locator('#plant-watering-choice'))).selectOption('with');
  const stock = dialog.getByTestId('watering-fertilizers'); await expect(stock.getByLabel('Volume d’eau (L par plante)')).toHaveValue('1.5');
@@ -2575,6 +2591,15 @@ test('watering prefills stage volume and doses, checks stock and sends actual ed
   for (const width of [1280, 390]) { await page.setViewportSize({ width, height: 1000 }); await dialog.screenshot({ path: test.info().outputPath(`canabicultarr-modal-watering-${width}.png`), animations: 'disabled' }); }
   await page.setViewportSize({ width: 1280, height: 900 });
  }
+ const schedule = stock.locator('details');
+ await schedule.locator('summary').click();
+ await expect(schedule).toHaveJSProperty('open', true);
+ await dialog.getByRole('button', { name: 'Fermer le formulaire', exact: true }).click();
+ await page.getByRole('button', { name: 'Abandonner les modifications' }).click();
+ await expect(dialog).toHaveCount(0);
+ await page.getByTestId('plant-card-plant-one').locator('button[data-action-icon="water"]').click();
+ await (await revealTabbedControl(dialog.locator('#plant-watering-choice'))).selectOption('with');
+ await expect(schedule).toHaveJSProperty('open', true);
  await expect(stock).toContainText('3.500 ml');
  await stock.getByLabel('Dosage (ml/L)', { exact: true }).fill('200');
  await dialog.getByRole('button', { name: 'Enregistrer l’arrosage', exact: true }).click(); await expect(stock.page().getByRole('alert').filter({ hasText: 'Stock insuffisant' }).first()).toContainText('Stock insuffisant'); expect(mutations).toHaveLength(0);
@@ -2588,6 +2613,51 @@ test('watering prefills stage volume and doses, checks stock and sends actual ed
  await expect(stock.getByLabel('Volume d’eau (L par plante)')).toHaveValue('2');
  await dialog.getByRole('button', { name: 'Enregistrer l’arrosage', exact: true }).click(); await expect(dialog).toHaveCount(0);
  expect(mutations[0]?.input).toMatchObject({ with_products: true, water_liters: '2', fertilizers: [{ inventory_item_id: 'fertilizer', balance_id: 'fertilizer-balance', dose_per_liter: '3', unit: 'ml' }] }); expect(errors).toEqual([]);
+});
+
+test('change the pot from plant details without triggering a lifecycle action', async ({ page }) => {
+ await page.setViewportSize({ width: 375, height: 812 });
+ const { errors, plants, mutations } = await session(page);
+ const small = { inventoryItemId: 'small', name: 'Fictional 1', capacityLiters: '1' };
+ const large = { inventoryItemId: 'large', name: 'Fictional 2', capacityLiters: '5' };
+ const item = { id: 'large', name: large.name, capacityLiters: large.capacityLiters, type: 'container', unit: 'piece' };
+ const meta = { current_page: 1, last_page: 1, total: 1, per_page: 20 };
+ const plant = { ...plants[0], container: small, canChangeContainer: true };
+ const changes: Record<string, unknown>[] = [];
+ await page.route('**/api/v1/plants/plant-one', route => route.fulfill({ json: { data: plant } }));
+ await page.route('**/api/v1/inventory/items?**', route => {
+  expect(new URL(route.request().url()).searchParams.get('type')).toBe('container');
+  return route.fulfill({ json: { data: [item], meta } });
+ });
+ await page.route('**/api/v1/inventory/items/large', route => route.fulfill({ json: { data: item } }));
+ await page.route('**/api/v1/inventory/items/large/balances?*', route => route.fulfill({ json: { data: [
+  { id: 'balance', quantity: '3', location: { id: 'store', name: 'Fictional storage' } },
+ ], meta } }));
+ await page.route('**/api/v1/plants/plant-one/container', route => {
+  changes.push(route.request().postDataJSON());
+  plant.version++;
+  plant.container = large;
+  return route.fulfill({ json: { data: plant } });
+ });
+ await openModule(page, 'plants');
+ await page.getByRole('button', { name: 'Ouvrir Fictional Plant', exact: true }).click();
+ await page.getByRole('button', { name: 'Changer de pot' }).click();
+ const form = page.getByRole('dialog', { name: 'Changer de pot' });
+ await expect(form).toContainText('Croissance');
+ const save = form.getByRole('button', { name: 'Enregistrer' });
+ await expect(save).toBeDisabled();
+ await form.getByLabel('Choisir un autre pot').and(form.locator('select')).selectOption('large');
+ const previous = form.getByLabel('Ancien pot', { exact: true }).and(form.locator('select'));
+ await expect(previous).toBeAttached();
+ await expect(save).toBeDisabled();
+ await previous.selectOption('recover');
+ await save.click();
+ await expect(form).toHaveCount(0);
+ await expect(page.locator('.plant-summary-metrics')).toContainText('Fictional 2 · 5 L');
+ expect(changes).toEqual([{ version: plants[0].version, request_id: expect.any(String),
+  container: { inventory_item_id: 'large', balance_id: 'balance', previous: 'recover' } }]);
+ expect(mutations).toEqual([]);
+ expect(errors).toEqual([]);
 });
 
 test('repotting proposes substrate and pot defaults and requires the previous pot disposition', async ({ page }, testInfo) => {
@@ -2669,22 +2739,24 @@ test('batch watering applies the stage recipe per plant and preserves doses on r
 });
 
 test('pump control starts once, resumes unfinished watering, stops manually and records fertilizer choice', async ({ page }) => {
- const { errors, mutations } = await session(page, true, false, { devices: [{ id: 'pump-one', name: 'Synthetic pump', status: 'active', category: 'pump', canActivate: true }] });
+ const { errors, mutations } = await session(page, true, false, { name: 'Fictional Strain · #plant-on', givenName: null, devices: [{ id: 'pump-one', name: 'Synthetic pump', status: 'active', category: 'pump', canActivate: true }] });
  const activation = { id: 'synthetic-activation', plantId: 'plant-one', occurredAt: '2026-11-10T02:00:00Z', mode: 'manual', stopDueAt: null, stoppedAt: null as string | null, stopStatus: null as string | null };
  let starts = 0, stops = 0;
  await page.route('**/api/v1/assets/pump-one/**', route => {
   const path = new URL(route.request().url()).pathname;
-  if (path.endsWith('/pump-context')) return route.fulfill({ json: { data: { plantsMeta: { current_page: 1, last_page: 1, total: 1, per_page: 20 }, plants: [{ id: 'plant-one', name: 'Fictional Plant', activation: starts && !mutations.length ? activation : null }], stoppable: starts && !stops ? activation : null, running: starts && !stops ? activation : null } } });
+  if (path.endsWith('/pump-context')) return route.fulfill({ json: { data: { plantsMeta: { current_page: 1, last_page: 1, total: 1, per_page: 20 }, plants: [{ id: 'plant-one', name: 'Fictional Strain · #plant-on', activation: starts && !mutations.length ? activation : null }], stoppable: starts && !stops ? activation : null, running: starts && !stops ? activation : null } } });
   if (path.endsWith('/pump-status')) return route.fulfill({ json: { data: { stoppable: starts && !stops ? activation : null, running: starts && !stops ? activation : null } } });
   if (path.endsWith('/activate')) { starts++; return route.fulfill({ json: { data: activation } }); }
   if (path.endsWith('/stop')) { stops++; activation.stoppedAt = '2026-11-10T02:01:00Z'; activation.stopStatus = 'confirmed'; return route.fulfill({ json: { data: activation } }); }
   throw new Error(`Unexpected pump route ${path}`);
  });
  await page.getByTestId('plant-card-plant-one').locator('.open-plant').click();
- const record = page.getByRole('dialog', { name: 'Fictional Plant', exact: true });
+ const record = page.getByRole('dialog', { name: 'Fictional Strain · #plant-on', exact: true });
  await record.locator('.plant-hardware-details > summary').click();
  await record.getByRole('button', { name: 'Commander Synthetic pump', exact: true }).click();
  const control = page.getByRole('dialog', { name: 'Synthetic pump', exact: true });
+ await expect(control.getByText('Fictional Strain', { exact: true })).toBeVisible();
+ await expect(control.getByText('#plant-on', { exact: true })).toBeVisible();
  await control.getByRole('button', { name: 'Démarrer', exact: true }).click();
  await expect(control.getByRole('button', { name: 'Déclarer l’arrosage', exact: true })).toBeVisible();
  await expect(page.getByTestId('watering-form')).toHaveCount(0);
@@ -3926,18 +3998,7 @@ for (const view of ['home', 'plants'] as const) test(`plant card location links 
  expect(mutations).toEqual([]); expect(errors).toEqual([]);
 });
 
-async function calibrateLight(page: Page, unit: string, value: string) {
- await page.getByRole('button', { name: 'Étalonner · ' + unit }).click();
- const form = page.getByRole('dialog');
- const confirm = form.getByRole('button', { name: 'Valider' });
- await form.getByRole('textbox').fill('0');
- await expect(confirm).toBeDisabled();
- await form.getByRole('textbox').fill(value);
- await confirm.click();
- await expect(form).toBeHidden();
-}
-
-test('light meter prefers the ambient sensor, accepts zero lux and only estimates PPFD with a reference', async ({ page }) => {
+test('light meter reads zero lux and estimates PPFD only with a reference captured at tap time', async ({ page }) => {
  const { errors, mutations } = await session(page);
  await page.evaluate(() => {
   Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => {
@@ -3961,8 +4022,15 @@ test('light meter prefers the ambient sensor, accepts zero lux and only estimate
  await expect(page.getByTestId('ambient-lux')).toHaveText('300');
  await expect(page.locator('body')).not.toHaveAttribute('data-camera', 'started');
  await expect(page.getByTestId('estimated-ppfd')).toHaveText('—');
- await calibrateLight(page, 'PPFD', '12,4');
+ await page.getByRole('button', { name: 'Étalonner · PPFD' }).click();
+ const form = page.getByRole('dialog');
+ const confirm = form.getByRole('button', { name: 'Valider' });
+ await form.getByRole('textbox').fill('0');
+ await expect(confirm).toBeDisabled();
+ await form.getByRole('textbox').fill('12,4');
  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lux-test', { detail: 150 })));
+ await confirm.click();
+ await expect(form).toBeHidden();
  await expect(page.getByTestId('estimated-ppfd')).toHaveText('6,2');
  await page.evaluate(() => window.dispatchEvent(new CustomEvent('lux-test', { detail: 0 })));
  await expect(page.getByTestId('ambient-lux')).toHaveText('0');
@@ -3974,115 +4042,66 @@ test('light meter prefers the ambient sensor, accepts zero lux and only estimate
  await page.getByRole('button', { name: 'Démarrer le capteur' }).click();
  await expect(page.getByTestId('ambient-lux')).toHaveText('300');
  await expect(page.getByTestId('estimated-ppfd')).toHaveText('—');
- await page.getByRole('button', { name: 'Utiliser la caméra' }).click();
- await expect(page.locator('body')).toHaveAttribute('data-sensor', 'stopped');
- await expect(page.locator('body')).toHaveAttribute('data-camera', 'started');
+ await page.getByRole('button', { name: 'Arrêter le capteur' }).click();
+ await expect(page.getByTestId('ambient-lux')).toHaveText('—');
+ await expect(page.locator('body')).not.toHaveAttribute('data-camera', 'started');
  expect(mutations).toEqual([]);
  expect(errors).toEqual([]);
 });
 
-test('light meter samples a live camera continuously and captures each reference at tap time', async ({ page }) => {
- await page.setViewportSize({ width: 390, height: 844 });
- const { errors, mutations } = await session(page);
- await page.evaluate(() => {
-  Object.defineProperty(window, 'AmbientLightSensor', { configurable: true, value: undefined });
-  const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 360;
-  const ctx = canvas.getContext('2d')!;
-  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async (constraints: MediaStreamConstraints) => {
-   if (constraints.audio !== false) throw new Error('Unexpected audio permission');
-   document.body.dataset.camera = 'started';
-   const stream = canvas.captureStream(10);
-   const timer = setInterval(() => {
-    if (!stream.active) { clearInterval(timer); document.body.dataset.camera = 'stopped'; return; }
-    ctx.fillStyle = document.body.dataset.light ?? '#808080';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-   }, 60);
-   return stream;
-  } } });
+for (const scenario of ['no-sensor', 'blocked', 'denied', 'silent', 'lost'] as const) {
+ test('light meter never opens the camera when the sensor is ' + scenario, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { errors, mutations } = await session(page);
+  await page.evaluate(scenario => {
+   Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => {
+    document.body.dataset.camera = 'started';
+    throw new DOMException('Denied', 'NotAllowedError');
+   } } });
+   Object.defineProperty(window, 'AmbientLightSensor', { configurable: true, value: scenario === 'no-sensor' ? undefined : class extends EventTarget {
+    illuminance: number | null = 300;
+    constructor() {
+     super();
+     if (scenario === 'blocked') throw new DOMException('Policy', 'SecurityError');
+    }
+    start() {
+     if (scenario === 'denied') {
+      this.dispatchEvent(Object.assign(new Event('error'), { error: new DOMException('Denied', 'NotAllowedError') }));
+     } else if (scenario === 'lost') {
+      this.dispatchEvent(new Event('reading'));
+      window.addEventListener('disconnect-sensor', () => {
+       this.illuminance = null;
+       this.dispatchEvent(new Event('reading'));
+      });
+     }
+    }
+    stop() { document.body.dataset.sensor = 'stopped'; }
+   } });
+  }, scenario);
+  await openModule(page, 'lightMeter');
+  await expect(page).toHaveURL(/\/tools\/light$/);
+  if (scenario === 'lost') {
+   await page.getByRole('button', { name: 'Étalonner · PPFD' }).click();
+   await expect(page.getByRole('dialog')).toBeVisible();
+   await page.evaluate(() => window.dispatchEvent(new Event('disconnect-sensor')));
+   await expect(page.getByRole('dialog')).toBeHidden();
+  }
+  const message = scenario === 'no-sensor' ? /Ce navigateur ne donne pas accès/ :
+   scenario === 'blocked' || scenario === 'denied' ? /Accès au capteur de luminosité bloqué/ :
+   /Le capteur de luminosité ne fournit aucune mesure/;
+  await expect(page.getByText(message)).toBeVisible({ timeout: 8000 });
+  if (scenario !== 'no-sensor' && scenario !== 'blocked') {
+   await expect(page.locator('body')).toHaveAttribute('data-sensor', 'stopped');
+   await expect(page.getByRole('button', { name: 'Démarrer le capteur' })).toBeVisible();
+  }
+  await expect(page.getByTestId('ambient-lux')).toHaveCount(0);
+  await expect(page.getByTestId('estimated-ppfd')).toHaveCount(0);
+  await expect(page.locator('video, input[type=file]')).toHaveCount(0);
+  await expect(page.locator('body')).not.toHaveAttribute('data-camera', 'started');
+  expect(mutations).toEqual([]);
+  expect(errors).toEqual([]);
  });
- await openModule(page, 'lightMeter');
- await expect(page).toHaveURL(/\/tools\/light$/);
- await expect(page.getByTestId('brightness')).toHaveText(/2[0-3](,\d)? %/);
- await expect(page.getByTestId('estimated-lux')).toHaveText('—');
- await expect(page.getByTestId('estimated-ppfd')).toHaveText('—');
- await calibrateLight(page, 'PPFD', '45,5');
- await expect(page.getByTestId('estimated-ppfd')).toHaveText('45,5');
- await expect(page.getByTestId('estimated-lux')).toHaveText('—');
- await page.getByRole('button', { name: 'Étalonner · Éclairement' }).click();
- await page.evaluate(() => { document.body.dataset.light = '#404040'; });
- await expect(page.getByTestId('brightness')).toHaveText(/[45](,\d)? %/);
- await page.locator('#reference-value').fill('1000');
- await page.getByRole('button', { name: 'Valider' }).click();
- await expect(page.getByTestId('estimated-lux')).toHaveText(/^2\d\d(,\d)?$/);
- await expect(page.getByTestId('estimated-ppfd')).toHaveText(/^1[01](,\d)?$/);
- await page.evaluate(() => { document.body.dataset.light = '#ffffff'; });
- await expect(page.getByText(/Zone surexposée/)).toBeVisible();
- await expect(page.getByTestId('estimated-lux')).toHaveText('—');
- await page.evaluate(() => { document.body.dataset.light = '#808080'; });
- await expect(page.getByTestId('estimated-lux')).toHaveText(/1\s000/);
- for (const width of [1440, 390, 320]) {
-  await page.setViewportSize({ width, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
- }
- await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
- await expect(page.locator('body')).toHaveAttribute('data-camera', 'stopped');
- await expect(page.getByTestId('estimated-lux')).toHaveText('—');
- await expect(page.getByRole('button', { name: 'Démarrer la caméra' })).toBeVisible();
- expect(mutations).toEqual([]);
- expect(errors).toEqual([]);
-});
-
-test('light meter falls back on sensor denial and offers camera retry without a photo upload', async ({ page }) => {
- const { errors, mutations } = await session(page);
- await page.evaluate(() => {
-  Object.defineProperty(window, 'AmbientLightSensor', { configurable: true, value: class extends EventTarget {
-   start() { queueMicrotask(() => this.dispatchEvent(new Event('error'))); }
-   stop() { document.body.dataset.sensor = 'stopped'; }
-  } });
-  Object.defineProperty(navigator, 'mediaDevices', { value: {
-   getUserMedia: async () => { throw new DOMException('Denied', 'NotAllowedError'); },
-  } });
- });
- await openModule(page, 'lightMeter');
- await expect(page.locator('body')).toHaveAttribute('data-sensor', 'stopped');
- await expect(page.getByText(/La vidéo en direct est indisponible/)).toBeVisible();
- await expect(page.getByRole('button', { name: 'Démarrer la caméra' })).toBeVisible();
- await expect(page.getByRole('button', { name: 'Importer une photo' })).toHaveCount(0);
- await expect(page.getByTestId('estimated-lux')).toHaveText('—');
- expect(mutations).toEqual([]);
- expect(errors).toEqual([]);
-});
-
-test('light meter releases a late camera stream after a silent sensor and page exit', async ({ page }) => {
- const { errors, mutations } = await session(page);
- await page.evaluate(() => {
-  Object.defineProperty(window, 'AmbientLightSensor', { configurable: true, value: class extends EventTarget {
-   start() {}
-   stop() { document.body.dataset.sensor = 'stopped'; }
-  } });
-  Object.defineProperty(navigator, 'mediaDevices', { value: {
-   getUserMedia: () => new Promise(resolve => {
-    document.body.dataset.camera = 'pending';
-    window.addEventListener('grant-camera', () => resolve({
-     getTracks: () => [{ stop: () => { document.body.dataset.camera = 'stopped'; } }],
-    }), { once: true });
-   }),
-  } });
- });
- await openModule(page, 'lightMeter');
- await expect(page.locator('body')).toHaveAttribute('data-camera', 'pending', { timeout: 8000 });
- await expect(page.locator('body')).toHaveAttribute('data-sensor', 'stopped');
- await page.evaluate(() => {
-  window.dispatchEvent(new Event('pagehide'));
-  window.dispatchEvent(new Event('grant-camera'));
- });
- await expect(page.locator('body')).toHaveAttribute('data-camera', 'stopped');
- await expect(page.getByTestId('brightness')).toHaveCount(0);
- expect(mutations).toEqual([]);
- expect(errors).toEqual([]);
-});
+}
 
 test('trichome camera applies supported lens controls and freezes the visible crop if device zoom fails', async ({ page }) => {
  await page.setViewportSize({ width: 390, height: 844 });
@@ -4400,6 +4419,12 @@ test('plant action corrections require a reason and leave immutable history avai
  await form.getByLabel('Volume d’eau').fill('1.5');
  await form.getByLabel('Commentaire').fill('Updated');
  await form.getByLabel('Motif de la correction').fill('Wrong volume');
+ await form.getByRole('button', { name: 'Supprimer', exact: true }).click();
+ await expect(form.getByRole('button', { name: 'Confirmer la suppression' })).toBeVisible();
+ await expect(page.getByRole('tooltip')).toHaveCount(0);
+ await form.getByRole('button', { name: 'Annuler', exact: true }).click();
+ await expect(form.getByLabel('Volume d’eau')).toHaveValue('1.5');
+ await expect(form.getByLabel('Motif de la correction')).toHaveValue('Wrong volume');
  await save.click();
  await expect(form).toBeHidden();
  await expect(page.locator('.timeline-event')).toContainText('Updated');

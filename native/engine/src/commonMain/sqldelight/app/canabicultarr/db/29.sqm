@@ -1,0 +1,13 @@
+CREATE TABLE document_info (
+    document_id TEXT NOT NULL PRIMARY KEY REFERENCES document(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT,
+    search_key TEXT NOT NULL,
+    metadata_version INTEGER NOT NULL CHECK (metadata_version > 0)
+);
+
+CREATE VIEW local_document AS
+SELECT d.id, d.name, d.mime_type, d.byte_count, d.created_at, v.revision, i.title, i.description, i.metadata_version
+FROM document d
+LEFT JOIN document_version v ON v.document_id = d.id
+LEFT JOIN document_info i ON i.document_id = d.id;

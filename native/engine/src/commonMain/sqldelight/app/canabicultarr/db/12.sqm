@@ -1,0 +1,2 @@
+-- Only a newly issued invitation may grant read access to plant summaries.
+ALTER TABLE shared_device ADD COLUMN share_plants INTEGER NOT NULL DEFAULT 0;

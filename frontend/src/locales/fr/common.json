@@ -820,6 +820,10 @@
     "lock": "Verrouiller la copie"
   },
   "mobilePairing": {
+    "native": "Application native",
+    "nativeIssue": "Connecter l’application native",
+    "nativeHelp": "Scannez ce QR code ou collez le lien dans votre application native. Toute personne disposant du lien peut accéder à votre compte. Gardez-le confidentiel. Il expire dans cinq minutes et ne fonctionne qu’une fois.",
+    "reauthenticate": "Reconnectez-vous avant d’associer une application native.",
     "useLink": "Utiliser un lien d’association",
     "invalidLink": "Saisissez un lien d’association pour ce serveur.",
     "continue": "Continuer",

@@ -42,18 +42,40 @@ class LocationOptions
             ->orderBy('zone_key')->orderBy('id')->paginate(CollectionPagination::size($criteria), ['*'], 'page', $criteria['page'] ?? 1);
     }
 
-    public function offlineChoices(User $actor, array $siteIds, int $limit): array
+    public function offlineChoices(User $actor, array $siteIds, int $limit, int $offset): array
     {
         $candidates = $this->query()->whereIn('site_id', $siteIds)
             ->orderBy('site_key')->orderBy('site_id')->orderBy('room_key')->orderBy('room_id')
-            ->orderBy('zone_key')->orderBy('id')->limit($limit)->get();
+            ->orderBy('zone_key')->orderBy('id')->offset($offset)->limit($limit + 1)->get();
+        $page = $candidates->take($limit);
         $access = app(LocationAccess::class);
-        $access->prepare($actor, $candidates);
+        $access->prepare($actor, $page);
 
-        return $candidates->filter(fn ($row) => $access->allows($actor, ['type' => $row->kind, 'id' => $row->id]))
-            ->map(fn ($row) => ['type' => $row->kind, 'id' => $row->id,
-                'name' => implode(' › ', array_filter([$row->site_name, $row->room_name, $row->zone_name], fn ($name) => $name !== null))])
-            ->values()->all();
+        // A visible ancestor is not necessarily an authorized destination.
+        $visible = $page->filter(fn ($row) => $access->allows($actor, ['type' => $row->kind, 'id' => $row->id]))->values();
+        $choices = $visible->map(self::offlineChoice(...))->all();
+        $codes = $visible->mapWithKeys(fn ($row) => [$row->id => match ($row->kind) {
+            'zone' => $row->zone_code,
+            'room' => $row->room_code,
+            default => null,
+        }])->all();
+
+        return [$choices, $candidates->count() > $limit, $codes];
+    }
+
+    public function offlineDestination(User $actor, array $siteIds, array $location): array
+    {
+        $row = $this->query()->whereIn('site_id', $siteIds)
+            ->where('kind', $location['type'])->where('id', $location['id'])->first();
+        abort_unless($row && app(LocationAccess::class)->allows($actor, ['type' => $row->kind, 'id' => $row->id]), 403);
+
+        return self::offlineChoice($row);
+    }
+
+    private static function offlineChoice(object $row): array
+    {
+        return ['type' => $row->kind, 'id' => $row->id,
+            'name' => implode(' › ', array_filter([$row->site_name, $row->room_name, $row->zone_name], fn ($name) => $name !== null))];
     }
 
     public function find(string $kind, string $id): object

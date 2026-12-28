@@ -6,7 +6,9 @@ use App\Exceptions\DocumentException;
 use App\Models\Document;
 use App\Models\User;
 use App\Rules\DocumentFile;
+use Closure;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
@@ -52,58 +54,37 @@ class DocumentLibrary
         return $query->orderByDesc('id')->paginate(CollectionPagination::size($criteria), ['*'], 'page', $criteria['page'] ?? 1);
     }
 
-    public function upload(User $actor, array $data, UploadedFile $file, ?MobileAttachmentUpload $mobile = null): Document
+    public function upload(User $actor, array $data, UploadedFile $file, ?MobileAttachmentUpload $mobile = null, ?Closure $afterCreate = null): Document
     {
-        // Service callers must enforce the same boundary as HTTP uploads.
-        [$format, $extension, $mime] = DocumentFile::validatedMetadata($file);
-        $disk = $data['disk'] ?? config('documents.disk');
-        if (! in_array($disk, app(DocumentStorage::class)->disks(), true)) {
-            throw new DocumentException('documents.errors.storageUnavailable', 503);
-        }
-        $sha = hash_file('sha256', $file->getRealPath());
-        if ($sha === false) {
-            throw new DocumentException('documents.errors.storageUnavailable', 503);
-        }
-        $name = $this->filename($file->getClientOriginalName());
+        $metadata = $this->uploadMetadata($file, $data['disk'] ?? config('documents.disk'));
+        $sha = $metadata['sha256'];
+        $name = $metadata['original_name'];
+        $id = $metadata['id'];
         $prepare = fn () => $this->prepareUpload($actor, $data, $mobile, $sha, $name);
         [, $candidate] = DB::transaction($prepare);
         if ($candidate->exists) {
             return $candidate->load('uploader:id,uuid,name');
         }
 
-        // A private object has no public URL or database reference until the final commit.
-        $id = (string) Str::uuid();
-        $path = $id.'/original.'.$extension;
-        $stream = fopen($file->getRealPath(), 'rb');
-        if ($stream === false) {
-            throw new DocumentException('documents.errors.storageUnavailable', 503);
-        }
-        $metadata = ['id' => $id, 'disk' => $disk, 'path' => $path, 'original_name' => $name,
-            'format' => $format, 'media_type' => $mime, 'size_bytes' => $file->getSize(), 'sha256' => $sha];
         try {
-            try {
-                if (! Storage::disk($disk)->put($path, $stream, ['visibility' => 'private', 'ContentType' => $mime])) {
-                    throw new DocumentException('documents.errors.storageUnavailable', 503);
-                }
-            } catch (Throwable) {
-                throw new DocumentException('documents.errors.storageUnavailable', 503);
-            } finally {
-                fclose($stream);
-            }
-
+            $this->writePrivate($file, $metadata);
             // Permissions, folder, subject and mobile receipt may have changed during the transfer.
-            $document = DB::transaction(function () use ($prepare, $metadata, $mobile, $sha, $name) {
+            $document = DB::transaction(function () use ($prepare, $metadata, $mobile, $sha, $name, $afterCreate) {
                 [$current, $document] = $prepare();
                 if (! $document->exists) {
                     $document->forceFill($metadata)->save();
                     $mobile?->record($current, $document, $sha, $name);
+                    // A failed association must roll back the document and discard its private object.
+                    if ($afterCreate) {
+                        $afterCreate($current, $document);
+                    }
                 }
 
                 return $document;
             });
         } finally {
             if (! isset($document) || $document->id !== $id) {
-                $this->discardUpload($disk, $path, $id);
+                $this->discardUpload($metadata['disk'], $metadata['path'], $id);
             }
         }
         if ($document->id === $id) {
@@ -111,6 +92,87 @@ class DocumentLibrary
         }
 
         return $document->load('uploader:id,uuid,name');
+    }
+
+    private function uploadMetadata(UploadedFile $file, string $disk): array
+    {
+        [$format, $extension, $mime] = DocumentFile::validatedMetadata($file);
+        if (! in_array($disk, app(DocumentStorage::class)->disks(), true)) {
+            throw new DocumentException('documents.errors.storageUnavailable', 503);
+        }
+        $sha = hash_file('sha256', $file->getRealPath());
+        if ($sha === false) {
+            throw new DocumentException('documents.errors.storageUnavailable', 503);
+        }
+        $id = (string) Str::uuid();
+
+        return ['id' => $id, 'disk' => $disk, 'path' => $id.'/original.'.$extension,
+            'original_name' => $this->filename($file->getClientOriginalName()), 'format' => $format,
+            'media_type' => $mime, 'size_bytes' => $file->getSize(), 'sha256' => $sha];
+    }
+
+    private function writePrivate(UploadedFile $file, array $metadata): void
+    {
+        $stream = fopen($file->getRealPath(), 'rb');
+        if ($stream === false) {
+            throw new DocumentException('documents.errors.storageUnavailable', 503);
+        }
+        try {
+            if (! Storage::disk($metadata['disk'])->put($metadata['path'], $stream, [
+                'visibility' => 'private', 'ContentType' => $metadata['media_type'],
+            ])) {
+                throw new DocumentException('documents.errors.storageUnavailable', 503);
+            }
+        } catch (Throwable) {
+            throw new DocumentException('documents.errors.storageUnavailable', 503);
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /** Stage private objects outside the database transaction. A retry may already have committed other IDs. */
+    public function withPlantPhotos(array $manifest, array $uploads, Closure $commit): mixed
+    {
+        abort_unless(count($uploads) === count($manifest), 422);
+        $staged = [];
+        try {
+            foreach ($manifest as $entry) {
+                $event = $entry['eventId'];
+                abort_unless(isset($uploads[$event]) && ! isset($staged[$event]), 422);
+                $file = $uploads[$event];
+                $meta = $this->uploadMetadata($file, config('documents.disk'));
+                abort_unless($meta['format'] === 'image' && $meta['size_bytes'] === $entry['size']
+                    && $meta['media_type'] === $entry['mediaType'] && hash_equals($entry['sha256'], $meta['sha256']), 422);
+                $staged[$event] = $meta;
+                $this->writePrivate($file, $meta);
+            }
+
+            return $commit($staged);
+        } finally {
+            if ($staged) {
+                $saved = Document::withoutGlobalScopes()->whereIn('id', array_column($staged, 'id'))->pluck('id');
+                foreach ($staged as $meta) {
+                    if (! $saved->contains($meta['id'])) {
+                        $this->discardUpload($meta['disk'], $meta['path'], $meta['id']);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Called inside the plant import transaction after rechecking the paired actor and location. */
+    public function attachPlantPhotos(User $actor, array $location, array $staged): void
+    {
+        [, $template] = $this->prepareUpload($actor, ['subject' => $location], null, '', '');
+        $links = [];
+        foreach ($staged as $event => $meta) {
+            $document = clone $template;
+            $document->title = mb_substr($meta['original_name'], 0, 160);
+            $document->forceFill($meta)->save();
+            $links[] = ['plant_event_id' => $event, 'document_id' => $document->id];
+            DB::afterCommit(fn () => Log::notice('document.uploaded', ['actor_uuid' => $actor->uuid, 'document_uuid' => $document->id]));
+        }
+        DB::table('plant_event_documents')->insert($links);
     }
 
     /** @return array{User, Document} */
@@ -210,14 +272,32 @@ class DocumentLibrary
         return $response;
     }
 
-    public function download(Document $document)
+    public function download(Document $document, ?Request $rangeRequest = null)
     {
-        return $this->stream($document);
+        return $this->stream($document, rangeRequest: $rangeRequest);
     }
 
-    private function stream(Document $document, ?int $limit = null)
+    private function stream(Document $document, ?int $limit = null, ?Request $rangeRequest = null)
     {
         Gate::authorize('view', $document);
+        $size = (int) $document->size_bytes;
+        $offset = 0;
+        $headers = [];
+        if ($rangeRequest !== null) {
+            $etag = '"'.$document->sha256.'"';
+            $headers = ['Accept-Ranges' => 'bytes', 'ETag' => $etag];
+            $range = $rangeRequest->header('Range');
+            if ($range !== null && $rangeRequest->header('If-Range', $etag) === $etag
+                && preg_match('/^bytes=(\d*)-(\d*)$/iD', trim($range), $match)) {
+                $offset = $match[1] === '' ? max(0, $size - (int) $match[2]) : (int) $match[1];
+                $end = $match[1] === '' || $match[2] === '' ? $size - 1 : min($size - 1, (int) $match[2]);
+                if ($offset > $end) {
+                    return response('', 416, ['Content-Range' => "bytes */$size", 'Cache-Control' => 'private, no-store']);
+                }
+                $limit = $end - $offset + 1;
+                $headers['Content-Range'] = "bytes $offset-$end/$size";
+            }
+        }
         try {
             $disk = Storage::disk($document->disk);
             if (! $disk->exists($document->path)) {
@@ -233,17 +313,30 @@ class DocumentLibrary
             throw new DocumentException('documents.errors.storageUnavailable', 503);
         }
 
-        return response()->streamDownload(function () use ($stream, $limit) {
+        $response = response()->streamDownload(function () use ($stream, $offset, $limit) {
             $output = fopen('php://output', 'wb');
             try {
+                // Object storage can return a forward-only stream. Skip in bounded reads.
+                if ($offset > 0 && (! stream_get_meta_data($stream)['seekable'] || fseek($stream, $offset) !== 0)) {
+                    while ($offset > 0) {
+                        $chunk = fread($stream, min(65536, $offset));
+                        if ($chunk === false || $chunk === '') {
+                            throw new DocumentException('documents.errors.storageUnavailable', 503);
+                        }
+                        $offset -= strlen($chunk);
+                    }
+                }
                 stream_copy_to_stream($stream, $output, $limit ?? -1);
             } finally {
                 fclose($stream);
                 fclose($output);
             }
         }, $document->original_name, [
+            ...$headers,
             'Content-Type' => $document->media_type, 'Content-Length' => (string) min($document->size_bytes, $limit ?? $document->size_bytes), 'X-Content-Type-Options' => 'nosniff',
             'Content-Security-Policy' => "sandbox; default-src 'none'", 'Referrer-Policy' => 'no-referrer', 'Cache-Control' => 'private, no-store',
         ]);
+
+        return isset($headers['Content-Range']) ? $response->setStatusCode(206) : $response;
     }
 }

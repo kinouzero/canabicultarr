@@ -1,0 +1,7 @@
+CREATE TABLE channel_tile (
+    scope TEXT NOT NULL,
+    channel_id TEXT NOT NULL REFERENCES asset_channel(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK (position BETWEEN 0 AND 100),
+    PRIMARY KEY (scope, channel_id)
+);
+CREATE INDEX tiles_by_channel ON channel_tile(channel_id);

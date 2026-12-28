@@ -1,0 +1,37 @@
+entry:
+SELECT j.id, j.plant_id, j.note, j.revision, j.occurred_at, j.server_action,
+       original.note AS original_note, coalesce(p.name, s.name) AS subject,
+       (SELECT stage FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1) AS stage
+FROM current_journal j JOIN journal_entry original ON original.id = j.id
+JOIN plant p ON p.id = j.plant_id JOIN strain s ON s.id = p.strain_id
+WHERE j.id = ?;
+
+correct:
+INSERT INTO journal_correction(entry_id, note, reason, corrected_at) VALUES (?, ?, ?, ?);
+
+revisions:
+SELECT note, reason, corrected_at FROM journal_correction
+WHERE entry_id = ? ORDER BY sequence DESC LIMIT ? OFFSET ?;
+
+linkedFiles:
+SELECT d.id, d.name, d.title, d.mime_type, d.byte_count FROM local_document d
+WHERE d.id IN (
+    SELECT document_id FROM journal_entry WHERE id = :entry
+    UNION SELECT document_id FROM plant_file WHERE event_id = :entry AND plant_id = :plant
+)
+ORDER BY d.created_at DESC, d.id LIMIT :n OFFSET :off;
+
+availableFiles:
+SELECT d.id, d.name, d.title, d.mime_type, d.byte_count FROM local_document d
+WHERE (:file IS NULL OR d.id = :file)
+AND NOT EXISTS (SELECT 1 FROM archived_document a WHERE a.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM historical_document h WHERE h.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM shared_file f JOIN shared_device sd ON sd.id = f.device_id
+                WHERE f.document_id = d.id AND sd.expires_at > :now)
+AND NOT EXISTS (SELECT 1 FROM journal_entry j WHERE j.id = :entry AND j.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM plant_file pf WHERE pf.plant_id = :plant AND pf.event_id = :entry AND pf.document_id = d.id)
+AND (:term = '' OR instr(lower(d.name), :term) > 0 OR instr(lower(coalesce(d.title, '')), :term) > 0)
+ORDER BY d.created_at DESC, d.id LIMIT :n OFFSET :off;
+
+additionalFileCount:
+SELECT count(*) FROM plant_file WHERE plant_id = ? AND event_id IS NOT NULL;

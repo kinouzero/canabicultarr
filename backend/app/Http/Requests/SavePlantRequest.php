@@ -36,8 +36,15 @@ class SavePlantRequest extends FormRequest
 
     public function rules(): array
     {
-        $editing = $this->route('plant') !== null;
+        return self::plantRules(
+            editing: $this->route('plant') !== null,
+            planned: $this->boolean('planned'),
+            hasSource: $this->filled('source_plant_id'),
+        );
+    }
 
+    public static function plantRules(bool $editing, bool $planned = false, bool $hasSource = false): array
+    {
         return [
             'name' => ['sometimes', 'nullable', 'string', 'max:120'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -47,12 +54,12 @@ class SavePlantRequest extends FormRequest
             'strain_change_reason' => [$editing ? 'sometimes' : 'prohibited', 'nullable', 'string', 'max:2000'],
             'duration_overrides' => [$editing ? 'sometimes' : 'prohibited', 'array:'.implode(',', array_diff(LifecycleDefinition::durationKeys(), ['flush']))],
             'duration_overrides.*' => ['nullable', 'integer', 'between:1,3650'],
-            'source_plant_id' => [Rule::prohibitedIf($editing || $this->boolean('planned')), 'uuid'],
-            'is_mother' => [$editing || $this->filled('source_plant_id') ? 'sometimes' : 'prohibited', 'boolean'],
+            'source_plant_id' => [Rule::prohibitedIf($editing || $planned), 'uuid'],
+            'is_mother' => [$editing || $hasSource ? 'sometimes' : 'prohibited', 'boolean'],
             'planned' => [$editing ? 'prohibited' : 'sometimes', 'boolean'],
             'batch_size' => [$editing ? 'prohibited' : 'sometimes', 'integer', 'between:2,20'],
             'use_selected_location' => [$editing ? 'prohibited' : 'sometimes', 'boolean'],
-            'started_at' => [Rule::prohibitedIf($editing || $this->boolean('planned')), 'nullable', new ZonedTimestamp('plants.validation.invalid')],
+            'started_at' => [Rule::prohibitedIf($editing || $planned), 'nullable', new ZonedTimestamp('plants.validation.invalid')],
             'location' => [$editing ? 'sometimes' : 'required', 'required', 'array:type,id', 'required_array_keys:type,id'],
             'location.type' => ['required_with:location', Rule::in(['site', 'room', 'zone'])],
             'location.id' => ['required_with:location', 'uuid'],

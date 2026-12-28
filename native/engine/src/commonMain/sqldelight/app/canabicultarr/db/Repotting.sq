@@ -1,0 +1,73 @@
+setCapacity:
+UPDATE item_settings SET capacity_ml = ? WHERE item_id = ? AND kind = 'stockPot';
+
+pots:
+SELECT i.id, i.name, i.balance, s.capacity_ml FROM stock_item i
+JOIN item_settings s ON s.item_id = i.id
+WHERE s.kind = 'stockPot' AND s.capacity_ml IS NOT NULL AND i.decimals = 0 AND i.balance > 0
+ORDER BY i.name, i.id LIMIT 101;
+
+-- Stock that has not been allocated to a named place is also a selectable source.
+potSources:
+WITH models AS (
+    SELECT i.id, i.name, i.balance, s.capacity_ml FROM stock_item i
+    JOIN item_settings s ON s.item_id = i.id
+    WHERE s.kind = 'stockPot' AND s.capacity_ml > 0 AND i.decimals = 0 AND i.balance > 0
+        AND (:model = '' OR i.id = :model)
+), sources AS (
+    SELECT m.id, m.name, m.balance, m.capacity_ml, a.place_id, p.name AS place_name, a.units
+    FROM models m JOIN stock_allocation a ON a.item_id = m.id JOIN workspace_preset p ON p.id = a.place_id
+    UNION ALL
+    SELECT m.id, m.name, m.balance, m.capacity_ml, '@base', '',
+        m.balance - coalesce((SELECT sum(a.units) FROM stock_allocation a WHERE a.item_id = m.id), 0)
+    FROM models m
+)
+SELECT * FROM sources
+WHERE units > 0 AND (:source = '' OR place_id = :source)
+    AND (:term = '' OR instr(lower(name), :term) > 0 OR instr(lower(place_name), :term) > 0)
+ORDER BY name, id, place_name, place_id LIMIT :n OFFSET :off;
+
+lastEvent:
+SELECT entry_id FROM repot_event WHERE plant_id = ? ORDER BY sequence DESC LIMIT 1;
+
+currentPot:
+SELECT i.id, i.name, e.capacity_ml, e.place_id, p.id AS plant_id
+FROM plant p JOIN repot_event e ON e.sequence = (
+    SELECT sequence FROM repot_event WHERE plant_id = p.id AND (issue_id IS NOT NULL OR receipt_id IS NOT NULL)
+    ORDER BY sequence DESC LIMIT 1
+)
+JOIN stock_movement m ON e.issue_id = m.id JOIN stock_item i ON i.id = m.item_id
+WHERE p.id IN :plants;
+
+linked:
+SELECT EXISTS(SELECT 1 FROM stage_substrate WHERE item_id = :item)
+    OR EXISTS(SELECT 1 FROM stock_movement m JOIN repot_event e ON e.issue_id = m.id
+        WHERE m.item_id = :item AND NOT EXISTS (SELECT 1 FROM repot_event r
+            WHERE r.plant_id = e.plant_id AND (r.issue_id IS NOT NULL OR r.receipt_id IS NOT NULL)
+            AND r.sequence > e.sequence));
+
+addEvent:
+INSERT INTO repot_event(entry_id, plant_id, issue_id, capacity_ml, place_id, disposition, receipt_id)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+useSubstrate:
+INSERT INTO substrate_use VALUES (?, ?);
+
+setSubstrate:
+INSERT OR REPLACE INTO stage_substrate(stage, item_id, units) VALUES (?, ?, ?);
+
+removeSubstrate:
+DELETE FROM stage_substrate WHERE stage = ? AND item_id = ?;
+
+substrate:
+SELECT units FROM stage_substrate WHERE stage = ? AND item_id = ?;
+
+substrates:
+SELECT i.id, i.name, i.unit, i.decimals, i.balance, a.units FROM stock_item i
+JOIN item_settings s ON s.item_id = i.id
+LEFT JOIN stage_substrate a ON a.item_id = i.id AND a.stage = :stage
+WHERE s.kind = 'stockSoil' AND instr(lower(i.name), :term) > 0
+ORDER BY a.units IS NULL, i.name, i.id LIMIT :n OFFSET :off;
+
+presetCount:
+SELECT count(*) FROM stage_substrate WHERE stage = ?;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from './PlantLabel.vue';
 import { computed, ref, useId } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { LocationContext } from '../api/types';
@@ -47,7 +48,7 @@ function detail(row: Entry) {
    <AppIcon v-else :name="icons[row.kind]" />
    <div class="activity-main">
     <small>{{ formatDateTime(row.at,locale) }} · {{ t('followUp.' + row.kind) }}</small>
-    <RouterLink v-if="row.target" :to="{path: destinations[row.kind][0], query: { [destinations[row.kind][1]]: row.target }}" @click="open = false">{{ row.title }}</RouterLink>
+    <RouterLink v-if="row.target" :to="{path: destinations[row.kind][0], query: { [destinations[row.kind][1]]: row.target }}" @click="open = false"><PlantLabel v-if="row.kind === 'plant' && row.title" :plant="{ id: row.target, name: row.title }" /><template v-else>{{ row.title }}</template></RouterLink>
     <span v-if="row.detail">{{ detail(row) }}</span>
    </div>
   </ActivityList>

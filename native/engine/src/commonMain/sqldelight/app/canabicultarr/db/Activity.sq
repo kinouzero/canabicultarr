@@ -1,0 +1,49 @@
+calendarTimes:
+SELECT activity_at FROM agenda_activity ev
+WHERE activity_at >= :since AND activity_at < :until
+AND (:site IS NULL OR EXISTS (SELECT 1 FROM plant selected WHERE selected.id = ev.plant_id AND selected.site_id = :site))
+ORDER BY activity_at;
+
+history:
+SELECT a.source, a.id, a.plant_id, a.activity_at, a.created_at, p.name AS plant_name,
+       s.name AS strain_name, site.name AS site_name, e.note, e.server_action, e.local_care,
+       c.stage, r.label, c.harvest_weight_grams, c.action_name, custom.name AS stage_name
+FROM (
+    SELECT ev.* FROM agenda_activity ev
+    WHERE ev.activity_at >= :since AND ev.activity_at < :until
+    AND (:site IS NULL OR EXISTS (SELECT 1 FROM plant selected WHERE selected.id = ev.plant_id AND selected.site_id = :site))
+    ORDER BY activity_at DESC, id DESC, source LIMIT :count OFFSET :start
+) a
+JOIN plant p ON p.id = a.plant_id
+JOIN strain s ON s.id = p.strain_id
+JOIN site ON site.id = p.site_id
+LEFT JOIN current_journal e ON a.source = 'entry' AND e.id = a.id
+LEFT JOIN cycle_entry c ON a.source = 'stage' AND c.id = a.id
+LEFT JOIN custom_stage custom ON c.stage = custom.id
+LEFT JOIN reminder r ON a.source = 'reminder' AND r.id = a.id
+ORDER BY a.activity_at DESC, a.id DESC, a.source;
+
+siteTotals:
+SELECT count(*) AS total, count(DISTINCT a.plant_id) AS plants,
+       count(CASE WHEN a.source = 'entry' THEN 1 END) AS entries,
+       count(CASE WHEN a.source = 'stage' THEN 1 END) AS stages,
+       count(CASE WHEN a.source = 'reminder' THEN 1 END) AS completed
+FROM agenda_activity a
+JOIN plant p ON p.id = a.plant_id
+WHERE p.site_id = :site AND a.activity_at BETWEEN :since AND :until;
+
+-- Imported stage changes also have a journal row. Only the journal carries their action kind.
+dailyEvents:
+SELECT e.occurred_at AS at_ms, e.watering_kind, e.server_action, 'entry' AS source
+FROM journal_entry e JOIN plant p ON p.id = e.plant_id
+WHERE p.site_id = :site AND e.occurred_at >= :since AND e.occurred_at < :before
+AND (e.local_care IS NOT NULL OR e.server_action IS NOT NULL)
+UNION ALL
+SELECT c.started_at, NULL, NULL, 'stage'
+FROM cycle_entry c JOIN plant p ON p.id = c.plant_id
+WHERE p.site_id = :site AND c.started_at >= :since AND c.started_at < :before
+AND NOT EXISTS (SELECT 1 FROM journal_entry e WHERE e.id = c.id AND e.plant_id = c.plant_id AND e.server_action IS NOT NULL)
+-- Skip the initial planned record, even when a later insertion backdates a transition.
+AND (c.stage <> 'planned' OR EXISTS (
+    SELECT 1 FROM cycle_entry earlier WHERE earlier.plant_id = c.plant_id AND earlier.rowid < c.rowid
+));

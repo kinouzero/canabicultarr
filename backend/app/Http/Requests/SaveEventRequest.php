@@ -22,8 +22,8 @@ class SaveEventRequest extends FormRequest
         $presence = $updating ? 'sometimes' : 'required';
 
         return [
-            'title' => [$presence, 'required', 'string', 'max:160'],
-            'body' => [$presence, 'required', 'string', 'max:10000'],
+            'title' => [$presence, 'required', 'string', 'max:160', 'not_regex:/\x00/'],
+            'body' => [$presence, 'required', 'string', 'max:10000', 'not_regex:/\x00/'],
             'category' => [$presence, 'required', Rule::enum(EventCategory::class)],
             'event_type_id' => ['sometimes', 'nullable', 'uuid'],
             'severity' => [$presence, 'required', Rule::enum(EventSeverity::class)],

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { Plant } from '../api/plants';
-import { plantTitle } from '../lib/plant-title';
+import { plantTitle, type PlantIdentity } from '../lib/plant-title';
 
-defineProps<{ plant: Pick<Plant, 'id' | 'name' | 'givenName' | 'strain'> }>();
+defineProps<{ plant: PlantIdentity }>();
 </script>
 
 <template>

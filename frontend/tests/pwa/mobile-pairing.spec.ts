@@ -26,6 +26,7 @@ test('a mobile pairing link stays local and requires an explicit confirmation', 
       case 'auth/login': signedIn = true; return data(user);
       case 'account/security': return data({ localPasswordAvailable: true, otherSessions: 0 });
       case 'account/mobile-devices': return data(paired ? [{ id, label: 'Test phone', current: true }] : []);
+      case 'account/mobile-devices/native-pairing':
       case 'account/mobile-devices/pairing': return data({ code, expires_at: '2026-11-19T21:00:00Z' }, 201);
       case 'account/mobile-devices/redeem':
         expect(signedIn).toBe(true);
@@ -52,6 +53,15 @@ test('a mobile pairing link stays local and requires an explicit confirmation', 
   await page.goto(origin + '/account/security');
   await expect(offline).toContainText('Pair this browser');
   await expect(offline.getByLabel('Offline passphrase')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Connect native app' }).click();
+  const nativeLink = await page.getByLabel('Pairing link').inputValue();
+  expect(nativeLink).toBe(`${origin}/#native-pairing=${code}`);
+  await expect(page.getByRole('dialog')).toContainText('Anyone with the link');
+  await page.goto(nativeLink);
+  await expect(page).toHaveURL(origin + '/');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(paired).toBe(false);
+  await page.goto(origin + '/account/security');
   await page.getByRole('button', { name: 'Pair a phone', exact: true }).click();
   const link = await page.getByLabel('Pairing link').inputValue();
   expect(link).toBe(`${origin}/#mobile-pairing=${code}`);

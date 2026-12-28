@@ -1,0 +1,4 @@
+-- Decimal grams are stored as canonical strings so the value survives JSON and SQLite without rounding.
+ALTER TABLE cycle_entry ADD COLUMN harvest_weight_grams TEXT;
+CREATE INDEX cycle_weights ON cycle_entry(plant_id, started_at) WHERE harvest_weight_grams IS NOT NULL;
+ALTER TABLE stage_path ADD COLUMN requires_harvest_weight INTEGER NOT NULL DEFAULT 0;

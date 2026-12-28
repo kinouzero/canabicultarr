@@ -20,11 +20,31 @@ const tabRoutes = [
  { panel: 'alerts', paths: Object.values(alertTabs) },
  { panel: 'inventory', paths: Object.values(inventoryTabs) },
 ] as const;
+// Paired clients pass public record IDs only. The destination requires its own signed-in browser session.
+const recordLinks = [
+ ['/hardware/device', panelPaths.assets, 'asset'],
+ ['/files/document', panelPaths.documents, 'file'],
+ ['/integrations/http/channel', panelPaths.http, 'channel'],
+ ['/integrations/http/source', panelPaths.http, 'source'],
+ ['/users/edit', panelPaths.users, 'edit'],
+ ['/access-profiles/edit', panelPaths.profiles, 'edit'],
+] as const;
+const recordIdPattern = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const recordId = new RegExp('^' + recordIdPattern + '$');
+
+export function linkedRecordPath(path: string | null) {
+ return path && recordLinks.some(([prefix]) => path.startsWith(prefix + '/') && recordId.test(path.slice(prefix.length + 1))) ? path : undefined;
+}
+
 const mainPaths = new Set<string>(Object.values(panelPaths));
 
 export const router = createRouter({
  history: createWebHistory(),
  routes: [
+  ...recordLinks.map(([prefix, path, key]) => ({
+   path: prefix + '/:id(' + recordIdPattern + ')',
+   redirect: (to: import('vue-router').RouteLocationGeneric) => ({ path, query: { [key]: to.params.id } }),
+  })),
   ...Object.entries(panelPaths).map(([panel, path]) => ({ path, name: panel, component: { render: () => null }, meta: { panel } })),
   ...tabRoutes.flatMap(({ panel, paths }) => [...new Set<string>(paths)]
    .filter(path => !mainPaths.has(path))

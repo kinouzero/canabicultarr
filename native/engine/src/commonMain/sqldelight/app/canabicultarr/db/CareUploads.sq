@@ -1,0 +1,45 @@
+enqueue:
+INSERT INTO care_upload (operation_id, scope, plant_id, version, created_at, byte_count, payload)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+pending:
+SELECT * FROM care_upload WHERE scope = ? AND sent_at IS NULL ORDER BY rowid LIMIT 20;
+
+addBlock:
+INSERT INTO care_block VALUES (?, ?, ?);
+
+blocks:
+SELECT b.start_at, b.content FROM care_block b JOIN care_upload u ON u.operation_id = b.operation_id
+WHERE u.scope = ? AND u.operation_id = ? AND u.version = ? AND u.document_id IS NULL
+ORDER BY b.start_at LIMIT 8;
+
+attached:
+UPDATE care_upload SET document_id = :receipt
+WHERE scope = :scope AND operation_id = :operation AND document_id IS NULL AND sent_at IS NULL
+AND NOT EXISTS (SELECT 1 FROM gallery_upload WHERE scope = :scope AND document_id = :receipt)
+AND NOT EXISTS (SELECT 1 FROM care_upload WHERE scope = :scope AND document_id = :receipt);
+
+removeBlocks:
+DELETE FROM care_block WHERE operation_id = ?;
+
+lastSent:
+SELECT sent_at FROM care_upload WHERE scope = ? AND sent_at IS NOT NULL ORDER BY sent_at DESC LIMIT 1;
+
+acknowledge:
+UPDATE care_upload SET payload = NULL, sent_at = ?, retry_at = NULL, error = NULL
+WHERE scope = ? AND operation_id = ? AND sent_at IS NULL;
+
+pauseAttachment:
+UPDATE care_upload SET error = ?, retry_at = NULL, attempts = attempts + 1
+WHERE scope = ? AND operation_id = ? AND sent_at IS NULL AND document_id IS NULL AND attempts = ? AND version = ?;
+
+failed:
+UPDATE care_upload SET error = ?, retry_at = ?, attempts = attempts + 1
+WHERE scope = ? AND operation_id = ? AND sent_at IS NULL AND attempts = ? AND version = ?;
+
+resume:
+UPDATE care_upload SET version = ?, retry_at = 0, error = NULL
+WHERE scope = ? AND operation_id = ? AND plant_id = ? AND attempts = ? AND retry_at IS NULL AND sent_at IS NULL;
+
+discardPaused:
+DELETE FROM care_upload WHERE scope = ? AND operation_id = ? AND attempts = ? AND retry_at IS NULL AND sent_at IS NULL;

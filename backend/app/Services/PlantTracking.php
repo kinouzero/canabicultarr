@@ -191,6 +191,22 @@ class PlantTracking
         return (new Collection($plants))->loadMissing($this->relations())->all();
     }
 
+    public function assertPlannedStock(User $current, Strain $strain): void
+    {
+        if ($strain->seed_inventory_item_id) {
+            $stock = InventoryItem::whereKey($strain->seed_inventory_item_id)->lockForUpdate()->first();
+            $quantity = $stock?->total_units ?? 0;
+            if ($stock && app(InventoryLocations::class)->restricted($current)) {
+                $balances = InventoryBalance::withoutGlobalScopes()->where('inventory_item_id', $stock->id);
+                app(InventoryLocations::class)->scope($balances, $current);
+                $quantity = (int) $balances->sum('quantity_units');
+            }
+            if ($quantity <= 0) {
+                throw new PlantException('plants.errors.seedStockEmpty', 422);
+            }
+        }
+    }
+
     private function insertPlants(User $current, array $input, array $requests): array
     {
         $time = $this->changes->eventTime($input['started_at']);
@@ -211,17 +227,8 @@ class PlantTracking
             throw new PlantException('plants.errors.strainUnavailable', 422);
         }
         $planned = $input['planned'] ?? false;
-        if ($planned && $strain->seed_inventory_item_id) {
-            $stock = InventoryItem::whereKey($strain->seed_inventory_item_id)->lockForUpdate()->first();
-            $quantity = $stock?->total_units ?? 0;
-            if ($stock && app(InventoryLocations::class)->restricted($current)) {
-                $balances = InventoryBalance::withoutGlobalScopes()->where('inventory_item_id', $stock->id);
-                app(InventoryLocations::class)->scope($balances, $current);
-                $quantity = (int) $balances->sum('quantity_units');
-            }
-            if ($quantity <= 0) {
-                throw new PlantException('plants.errors.seedStockEmpty', 422);
-            }
+        if ($planned) {
+            $this->assertPlannedStock($current, $strain);
         }
         $prototype = new Plant(['notes' => $input['notes'], 'strain_id' => $strain->id, 'started_at' => $planned ? null : $time,
             'duration_snapshot' => ['durations' => array_replace($settings->durations, $strain->duration_overrides ?? []), 'settings_version' => $settings->version, 'strain_version' => $strain->version]]);
@@ -440,6 +447,11 @@ class PlantTracking
     public function action(User $actor, Plant $target, array $data): Plant
     {
         return $this->actions->action($actor, $target, $data)->load($this->relations());
+    }
+
+    public function changeContainer(User $actor, Plant $target, array $data): Plant
+    {
+        return $this->actions->changeContainer($actor, $target, $data)->load($this->relations());
     }
 
     public function water(User $actor, Plant $target, array $data, bool $offline = false): Plant

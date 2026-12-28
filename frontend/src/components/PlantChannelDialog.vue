@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { plantHeading } from '../lib/plant-title';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NButton } from 'naive-ui';
@@ -16,6 +17,7 @@ const emit = defineEmits<{ close: []; saved: []; accessLost: [cause: ApiError] }
 const { t, te } = useI18n();
 const feedback = useFeedback();
 const plant = ref<Plant | null>(null);
+const heading = computed(() => plantHeading(plant.value ?? { id: props.plantId, name: props.name }));
 const selection = ref<string[] | null>(null);
 const devicesWithChannels = computed(() => {
  const ids = new Set(plant.value?.measurements.map(reading => reading.device.id));
@@ -72,7 +74,7 @@ async function save() {
 
 <template>
  <DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
- <FormDialog size="compact" icon="sensor" :visible="true" :title="t('plants.measurements.configure', { name })"
+ <FormDialog size="compact" icon="sensor" :visible="true" :title="t('plants.measurements.configure', { name: heading.title })" :reference="heading.reference"
   :close-label="t('actions.close')" :busy="saving" :error="error ? t(error) : ''" @update:visible="!$event && close()">
   <PlantChannelSelection v-if="plant?.measurements.length" v-model="selection" :devices="devicesWithChannels" :readings="plant.measurements" :disabled="saving" />
   <p v-else-if="!error" role="status">{{ t(plant ? 'plants.measurements.noChannels' : 'plants.loading') }}</p>

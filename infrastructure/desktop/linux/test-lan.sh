@@ -7,7 +7,7 @@ trap 'docker network rm "$network" >/dev/null 2>&1 || :' EXIT
 docker run --rm --platform linux/arm64 --network "$network" --network-alias cana-desktop.test \
     -v "$PWD/.desktop-build:/packages:ro" -v "$PWD/infrastructure/desktop:/checks:ro" \
     python:3.13-slim-bookworm sh -eu -c '
-    dpkg -i /packages/canabicultarr-desktop_0.2.0-preview_arm64.deb
+    dpkg -i /packages/canabicultarr-desktop-preview_arm64.deb
     runtime=/opt/canabicultarr/runtime
     export CANABICULTARR_TEST_LAN=1
     export CANABICULTARR_TEST_PHP="$runtime/php" CANABICULTARR_TEST_DESKTOP_LAUNCHER=/opt/canabicultarr/project/infrastructure/desktop/run.php

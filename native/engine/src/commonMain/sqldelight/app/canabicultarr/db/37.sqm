@@ -1,0 +1,10 @@
+ALTER TABLE stage_rule ADD COLUMN water_ml INTEGER;
+
+CREATE TABLE stage_fertilizer (
+    sequence INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    stage TEXT NOT NULL,
+    item_id TEXT NOT NULL REFERENCES stock_item(id),
+    dose_milli INTEGER NOT NULL CHECK (dose_milli BETWEEN 1 AND 1000000000),
+    UNIQUE (stage, item_id)
+);
+CREATE INDEX stage_fertilizer_item ON stage_fertilizer(item_id);

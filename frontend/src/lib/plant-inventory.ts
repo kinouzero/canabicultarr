@@ -23,6 +23,20 @@ export interface SubstrateUsage { inventory_item_id: string; balance_id: string;
 export function substratePayload(draft: PlantInventoryDraft): SubstrateUsage[] { return draft.rows.map(row => ({ inventory_item_id: row.product.id, balance_id: row.balanceId, unit: row.product.unit!, quantity: row.quantity })); }
 
 export type ContainerUsage = { remove: true; previous: 'recover' } | { inventory_item_id: string; balance_id: string; previous: string | null }
+export function containerError(draft: PlantInventoryDraft, canConsume: boolean): string {
+ if (!draft.removeContainer && !draft.container) return '';
+ if (!canConsume) return 'plants.stock.permission';
+ if (draft.removeContainer) return draft.currentContainer ? '' : 'plants.containers.invalid';
+ const selection = draft.container;
+ if (!selection?.product.available) return 'plants.containers.invalid';
+ const balances = selection.product.balances;
+ if (!balances.length) return 'plants.stock.insufficientStock';
+ const balance = balances.find(row => row.id === selection.balanceId);
+ if (!balance) return 'plants.stock.invalidSource';
+ if (Number(balance.quantity) < 1) return 'plants.stock.insufficientStock';
+ return draft.currentContainer && !selection.previous ? 'plants.containers.choosePrevious' : '';
+}
+
 export function containerPayload(draft: PlantInventoryDraft): ContainerUsage | null {
  if (draft.removeContainer) return { remove: true, previous: 'recover' };
  return draft.container ? { inventory_item_id: draft.container.product.id, balance_id: draft.container.balanceId, previous: draft.container.previous || null } : null; }

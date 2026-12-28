@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from './PlantLabel.vue';
 import { computed, useId } from 'vue';
 import { NButton as Button } from 'naive-ui';
 import { RouterLink } from 'vue-router';
@@ -96,7 +97,7 @@ const groups = computed(() => {
    <ul class="inbox-action-list">
     <li v-for="item in group.plants" :key="item.id">
      <RouterLink class="inbox-action-link" :to="{ path: panelPaths.plants, query: { plant: item.id } }" @click="emit('open')">
-      <strong :title="item.name">{{ item.name }}<AppIcon class="inbox-chevron" name="chevron" /></strong>
+      <PlantLabel :plant="item" v-slot="{ title }"><strong :title="title">{{ title }}<AppIcon class="inbox-chevron" name="chevron" /></strong></PlantLabel>
       <LocationTrail v-if="current || grouping !== 'location'" plain :location="item.location" />
      </RouterLink>
      <div class="plant-tasks">

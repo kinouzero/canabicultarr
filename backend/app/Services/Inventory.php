@@ -11,6 +11,7 @@ use App\Models\Plant;
 use App\Models\Strain;
 use App\Models\User;
 use App\Rules\StockQuantity;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Arr;
@@ -114,7 +115,7 @@ class Inventory
             throw new InventoryException('inventory.errors.skuTaken');
         }
         if ($creating || $fields) {
-            Log::notice($creating ? 'inventory.item_created' : 'inventory.item_updated', ['actor_uuid' => $actor->uuid, 'item_uuid' => $item->id, 'fields' => $fields]);
+            DB::afterCommit(fn () => Log::notice($creating ? 'inventory.item_created' : 'inventory.item_updated', ['actor_uuid' => $actor->uuid, 'item_uuid' => $item->id, 'fields' => $fields]));
         }
 
         return $item;
@@ -262,7 +263,33 @@ class Inventory
         return $movement->load('actor:id,uuid,name');
     }
 
-    private function applyMovement(User $current, InventoryItem $item, string $kind, int $amount, ?InventoryBalance $from, ?InventoryBalance $to, string $reason, string $requestId, string $hash): InventoryMovement
+    /**
+     * The paired session owns the transaction and locks the actor, then the item.
+     *
+     * @param  non-empty-list<array{id: string, delta: int, time: int}>  $movements
+     */
+    public function appendHistory(User $actor, InventoryItem $item, InventoryBalance $balance, array $movements): void
+    {
+        Gate::forUser($actor)->authorize('update', $item);
+        $location = app(InventoryLocations::class)->resolve($actor, $balance->storage_location_id);
+        abort_if($location->is_archived || $balance->inventory_item_id !== $item->id, 409);
+        $balance->setRelation('storageLocation', $location);
+        $ids = array_map('strtolower', array_column($movements, 'id'));
+        abort_if($item->movements()->withoutGlobalScopes()->whereIn('request_id', $ids)->exists(), 409);
+
+        foreach ($movements as $index => $line) {
+            $amount = abs($line['delta']);
+            abort_if(! $amount || $amount > StockQuantity::MAX_UNITS || ($item->unit === 'piece' && $amount % 1000 !== 0), 422);
+            $receipt = $line['delta'] > 0;
+            $kind = $receipt ? 'receipt' : 'issue';
+            $from = $receipt ? null : $balance;
+            $to = $receipt ? $balance : null;
+            $hash = $this->movementHash($actor, $kind, $amount, $from?->storage_location_id, $to?->storage_location_id, '', $item->version);
+            $this->applyMovement($actor, $item, $kind, $amount, $from, $to, '', $ids[$index], $hash, CarbonImmutable::createFromTimestampMsUTC($line['time']));
+        }
+    }
+
+    private function applyMovement(User $current, InventoryItem $item, string $kind, int $amount, ?InventoryBalance $from, ?InventoryBalance $to, string $reason, string $requestId, string $hash, ?CarbonImmutable $recordedAt = null): InventoryMovement
     {
         $beforeFrom = $from?->quantity_units;
         $beforeTo = $to?->quantity_units;
@@ -286,7 +313,7 @@ class Inventory
         $item->forceFill(['total_units' => $total, 'unit_locked' => true, 'version' => $item->version + 1])->save();
         $movement = $item->movements()->create(['request_id' => $requestId, 'request_hash' => $hash, 'version' => $item->version, 'kind' => $kind, 'quantity_units' => $amount, 'reason' => $reason, 'item_name' => $item->name, 'unit' => $item->unit,
             'source_balance_id' => $from?->id, 'destination_balance_id' => $to?->id, 'source_snapshot' => $from?->locationDetails(), 'destination_snapshot' => $to?->locationDetails(),
-            'source_before' => $beforeFrom, 'source_after' => $from?->quantity_units, 'destination_before' => $beforeTo, 'destination_after' => $to?->quantity_units, 'total_after' => $total, 'recorded_by' => $current->id, 'actor_uuid' => $current->uuid, 'recorded_at' => now()]);
+            'source_before' => $beforeFrom, 'source_after' => $from?->quantity_units, 'destination_before' => $beforeTo, 'destination_after' => $to?->quantity_units, 'total_after' => $total, 'recorded_by' => $current->id, 'actor_uuid' => $current->uuid, 'recorded_at' => $recordedAt ?? now()]);
 
         DB::afterCommit(fn () => Log::notice('inventory.movement_recorded', ['actor_uuid' => $current->uuid, 'item_uuid' => $item->id, 'movement_uuid' => $movement->id, 'kind' => $movement->kind, 'version' => $movement->version]));
 

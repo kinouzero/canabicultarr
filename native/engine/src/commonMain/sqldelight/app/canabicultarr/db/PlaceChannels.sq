@@ -1,0 +1,25 @@
+-- Zero hides the tile only in this scope. Newly assigned channels keep their default order.
+channelsAt:
+SELECT c.* FROM local_channels c
+JOIN asset_channel d ON d.id = c.id
+LEFT JOIN asset_place p ON p.asset_id = d.asset_id
+LEFT JOIN channel_tile t ON t.channel_id = c.id AND t.scope = :scope
+WHERE c.site_id = :site AND c.plant_id IS :plant
+  AND (:plant IS NOT NULL OR (p.room_id IS :room AND p.zone_id IS :zone))
+  AND (:includeHidden = 1 OR t.position IS NULL OR t.position > 0)
+  AND (instr(lower(c.name), :term) > 0 OR instr(lower(c.asset), :term) > 0)
+ORDER BY CASE WHEN t.position = 0 THEN 2 WHEN t.position IS NULL THEN 1 ELSE 0 END,
+         t.position, c.favorite_rank IS NULL, c.favorite_rank, c.asset, c.name, c.id
+LIMIT :n OFFSET :off;
+
+hidden:
+SELECT channel_id FROM channel_tile WHERE scope = ? AND position = 0;
+
+customized:
+SELECT EXISTS(SELECT 1 FROM channel_tile WHERE scope = ?);
+
+reset:
+DELETE FROM channel_tile WHERE scope = ?;
+
+setPosition:
+INSERT INTO channel_tile(scope, channel_id, position) VALUES (?, ?, ?);

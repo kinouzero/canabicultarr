@@ -27,9 +27,16 @@ class SaveLocationRequest extends FormRequest
             'device_changes.*' => ['required', 'array:id,attached'],
             'device_changes.*.id' => ['required', 'uuid', 'distinct:ignore_case'],
             'device_changes.*.attached' => ['required', 'boolean'],
-            'name' => [$this->isMethod('POST') ? 'required' : 'sometimes', 'string', 'max:120'],
-            'code' => $this->is('api/v1/sites/*/rooms', 'api/v1/sites/*/rooms/*') ? ['sometimes', 'required', 'string', 'regex:/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/D'] : ['prohibited'],
             'photo_document_id' => ['sometimes', 'nullable', 'uuid'],
+            ...self::detailRules($this->isMethod('POST'), $this->is('api/v1/sites/*/rooms', 'api/v1/sites/*/rooms/*')),
+        ];
+    }
+
+    public static function detailRules(bool $requireName, bool $withCode): array
+    {
+        return [
+            'name' => [$requireName ? 'required' : 'sometimes', 'string', 'max:120'],
+            'code' => $withCode ? ['sometimes', 'required', 'string', 'regex:/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/D'] : ['prohibited'],
             'watering_alert_days' => ['sometimes', 'nullable', 'integer', 'between:1,3650'],
             'description' => ['nullable', 'string', 'max:2000'],
         ];

@@ -1,0 +1,31 @@
+candidates:
+SELECT a.id, a.name, a.kind, a.plant_id, d.room_id, d.zone_id,
+       r.name AS room, z.name AS zone, coalesce(p.name, s.name) AS plant_name
+FROM site_asset a
+LEFT JOIN asset_place d ON d.asset_id = a.id
+LEFT JOIN local_room r ON r.id = d.room_id
+LEFT JOIN local_zone z ON z.id = d.zone_id
+LEFT JOIN plant p ON p.id = a.plant_id
+LEFT JOIN strain s ON s.id = p.strain_id
+WHERE a.site_id = :site AND instr(lower(a.name), :term) > 0
+AND (a.enabled = :state OR (:state = -1 AND
+     (a.plant_id IS NOT :plant OR d.room_id IS NOT :room OR d.zone_id IS NOT :zone)))
+ORDER BY lower(a.name), a.id LIMIT :n OFFSET :off;
+
+assigned:
+SELECT a.id, a.name, a.kind
+FROM site_asset a LEFT JOIN asset_place d ON d.asset_id = a.id
+WHERE a.site_id = :site AND instr(lower(a.name), :term) > 0
+AND a.plant_id IS :plant AND d.room_id IS :room AND d.zone_id IS :zone
+ORDER BY lower(a.name), a.id LIMIT :n OFFSET :off;
+
+selectedEquipment:
+SELECT a.id, a.enabled, a.plant_id, d.room_id, d.zone_id
+FROM site_asset a LEFT JOIN asset_place d ON d.asset_id = a.id
+WHERE a.site_id = :site AND a.id IN :ids;
+
+setEnabled:
+UPDATE site_asset SET enabled = :state WHERE site_id = :site AND id IN :ids;
+
+assignPlant:
+UPDATE site_asset SET plant_id = ? WHERE site_id = ? AND id = ?;

@@ -1,0 +1,41 @@
+-- Changing the meaning of recorded amounts would also change past movements and care recipes.
+unitLocked:
+SELECT EXISTS(SELECT 1 FROM stock_movement WHERE item_id = :item)
+    OR EXISTS(SELECT 1 FROM shared_stock WHERE item_id = :item)
+    OR EXISTS(SELECT 1 FROM stage_substrate WHERE item_id = :item)
+    OR EXISTS(SELECT 1 FROM stage_fertilizer WHERE item_id = :item)
+    OR EXISTS(SELECT 1 FROM seed_stock WHERE item_id = :item)
+    OR EXISTS(SELECT 1 FROM item_settings WHERE item_id = :item AND minimum > 0);
+
+identify:
+UPDATE stock_item SET name = ?, unit = ?, decimals = ? WHERE id = ?;
+
+lowItems:
+SELECT i.*, s.kind, s.minimum, l.name AS place
+FROM stock_item i JOIN item_settings s ON s.item_id = i.id
+LEFT JOIN workspace_preset l ON l.id = s.location_id
+WHERE i.balance <= s.minimum AND (
+    instr(lower(i.name), :term) > 0 OR instr(l.name_key, :term) > 0 OR EXISTS (
+        SELECT 1 FROM stock_allocation a JOIN workspace_preset p ON p.id = a.place_id
+        WHERE a.item_id = i.id AND instr(p.name_key, :term) > 0
+    )
+)
+ORDER BY i.name, i.id LIMIT :n OFFSET :off;
+
+categories:
+SELECT item_id, kind FROM item_settings WHERE item_id IN :ids;
+
+-- A relocation does not create an inventory movement, but invalidates a location count.
+countRevision:
+SELECT (SELECT count(*) FROM stock_movement WHERE item_id = :item) AS movements,
+       (SELECT coalesce(max(sequence), 0) FROM stock_relocation WHERE item_id = :item) AS relocation;
+
+-- Replay in ledger order, including movements imported from a device with a different clock.
+recentChanges:
+SELECT coalesce(sum(delta), 0) FROM (
+    SELECT delta FROM stock_movement WHERE item_id = :item ORDER BY rowid DESC LIMIT :skip
+);
+
+entries:
+SELECT delta, created_at FROM stock_movement WHERE item_id = :item
+ORDER BY rowid DESC LIMIT :n OFFSET :off;

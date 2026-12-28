@@ -1,0 +1,17 @@
+.stock-fields, .stock-section { display: grid; gap: var(--ui-content-gap); min-width: 0; }
+.stock-heading { display: grid; gap: var(--space-1); }
+.stock-heading h4 { display: flex; align-items: center; gap: var(--ui-icon-gap); margin: 0; font-size: .85rem; }
+.stock-heading svg { width: 1rem; height: 1rem; }
+p { margin: 0; }
+.field { display: grid; gap: var(--space-1-5); margin: 0; min-width: 0; }
+input, select { width: 100%; min-width: 0; min-height: var(--app-control-height); }
+.stock-item { display: grid; gap: var(--ui-control-gap); padding: var(--ui-compact-inset); background: var(--theme-subtle); border-radius: .65rem; }
+.stock-item header { display: flex; justify-content: space-between; align-items: center; gap: var(--ui-control-gap); }
+.stock-item strong { min-width: 0; overflow-wrap: anywhere; font-size: .8rem; }
+.stock-inputs { display: grid; align-items: start; gap: var(--ui-grid-gap); }
+.fertilizer-row .stock-inputs { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
+.stock-inputs.with-previous { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fertilizer-total { color: var(--theme-muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 500px) {
+ .fertilizer-row .stock-inputs, .stock-inputs.with-previous { grid-template-columns: minmax(0, 1fr); }
+}

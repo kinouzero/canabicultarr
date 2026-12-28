@@ -1,0 +1,13 @@
+CREATE TABLE asset_place (
+    asset_id TEXT NOT NULL PRIMARY KEY REFERENCES site_asset(id),
+    room_id TEXT NOT NULL REFERENCES local_room(id),
+    zone_id TEXT REFERENCES local_zone(id)
+);
+CREATE INDEX placed_equipment ON asset_place(room_id, zone_id);
+
+CREATE TABLE alert_receipt (
+    reading_id TEXT NOT NULL PRIMARY KEY REFERENCES local_reading(id),
+    acknowledged_at INTEGER NOT NULL
+);
+
+CREATE INDEX local_care_time ON journal_entry(created_at) WHERE local_care IS NOT NULL;

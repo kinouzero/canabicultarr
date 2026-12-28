@@ -111,12 +111,13 @@ for (const panel of document.querySelectorAll('[data-offline-sites]')) {
     const search = plantSearch.value.trim().toLocaleLowerCase(locale);
     for (const plant of catalog.plants) {
       const phase = plant.phaseName ?? phaseLabels[plant.phase] ?? plant.phase;
-      const details = [plant.strain, phase, ...plant.location].join(' · ');
+      const heading = splitPlantLabel(plant.id, plant.name);
+      const details = [heading.reference ? '#' + plant.id.slice(0, 8) : plant.strain, phase, ...plant.location].join(' · ');
       if (!`${plant.name} ${details}`.toLocaleLowerCase(locale).includes(search)) continue;
       const item = document.createElement('li');
       const title = document.createElement('strong');
       const info = document.createElement('small');
-      title.textContent = plant.name;
+      title.textContent = heading.title;
       info.textContent = details;
       item.append(title, info);
       plantList.append(item);
@@ -309,23 +310,24 @@ for (const panel of document.querySelectorAll('[data-offline-sites]')) {
       const item = document.createElement('li');
       const title = document.createElement('strong');
       const detail = document.createElement('p');
+      const heading = draft.plant_id && draft.plant_name ? splitPlantLabel(draft.plant_id, draft.plant_name) : null;
       switch (draft.kind) {
         case 'creation':
           title.textContent = (draft.name || draft.strain_name) + ' · ' + draftLabels.planned;
           detail.textContent = [draft.strain_name, draft.location_name].join(' · ');
           break;
         case 'photo':
-          title.textContent = draft.plant_name + ' · ' + draftLabels.photo;
+          title.textContent = heading.title + ' · ' + draftLabels.photo;
           break;
         case 'watering':
-          title.textContent = draft.plant_name + ' · ' + (draft.fertilizers?.length ? draftLabels.fertilized : draftLabels.watering);
+          title.textContent = heading.title + ' · ' + (draft.fertilizers?.length ? draftLabels.fertilized : draftLabels.watering);
           detail.textContent = [
             draft.water_liters && draftLabels.volume.replace('{liters}', new Intl.NumberFormat(locale).format(Number(draft.water_liters))),
             draft.fertilizers?.map(product => product.name).join(', '), draft.comment,
           ].filter(Boolean).join(' · ');
           break;
         case 'maintenance':
-          title.textContent = draft.plant_name + ' · ' + draft.type;
+          title.textContent = heading.title + ' · ' + draft.type;
           detail.textContent = draft.comment;
           break;
         default:
@@ -333,6 +335,11 @@ for (const panel of document.querySelectorAll('[data-offline-sites]')) {
           detail.textContent = draft.body;
       }
       item.append(title);
+      if (heading?.reference) {
+        const reference = document.createElement('small');
+        reference.textContent = '#' + heading.reference.slice(0, 8);
+        item.append(reference);
+      }
       if (draft.occurred_at) {
         const stamp = document.createElement('small');
         stamp.textContent = new Date(draft.occurred_at).toLocaleString(locale);

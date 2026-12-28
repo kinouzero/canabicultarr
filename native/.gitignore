@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.xcuserstate
+xcuserdata/
+*.sqlite*
+.idea/
+__pycache__/
+bin/
+obj/
+*.user

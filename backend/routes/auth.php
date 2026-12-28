@@ -94,17 +94,8 @@ Route::prefix('api/v1')->middleware(PreventAuthCaching::class)->group(function (
         Route::post('users/{user:uuid}/email-change/resend', [EmailChangeController::class, 'resendManaged'])->middleware('throttle:5,1,email-change-admin-write:');
         Route::delete('users/{user:uuid}/email-change', [EmailChangeController::class, 'cancelManaged'])->middleware('throttle:10,1,email-change-admin-write:');
         Route::get('account/mobile-devices', [MobileDeviceController::class, 'index'])->middleware('throttle:60,1,mobile-devices-read:');
-        Route::get('account/mobile-devices/offline-files', [MobileDeviceController::class, 'offlineFiles'])->middleware('throttle:60,1,mobile-files-list:');
-        Route::post('account/mobile-devices/offline-files/selection', [MobileDeviceController::class, 'offlineFileSelection'])->middleware('throttle:60,1,mobile-files-selection:');
-        Route::get('account/mobile-devices/offline-files/{file}', [MobileDeviceController::class, 'downloadOfflineFile'])->whereUuid('file')->middleware('throttle:30,1,mobile-files-download:');
-        Route::get('account/mobile-devices/offline-sites', [MobileDeviceController::class, 'offlineSites'])->middleware('throttle:30,1,mobile-devices-offline:');
-        Route::get('account/mobile-devices/offline-journal', [MobileDeviceController::class, 'offlineJournal'])->middleware('throttle:60,1,mobile-journal-download:');
-        Route::get('account/mobile-devices/offline-plants', [MobileDeviceController::class, 'offlinePlants'])->middleware('throttle:30,1,mobile-plants-download:');
-        Route::post('account/mobile-devices/offline-attachments/{plant}', [MobileDeviceController::class, 'uploadAttachment'])->whereUuid('plant')->middleware('throttle:20,1,mobile-attachments-upload:');
-        Route::post('account/mobile-devices/offline-maintenance/{plant}', [MobileDeviceController::class, 'uploadMaintenance'])->whereUuid('plant')->middleware('throttle:30,1,mobile-maintenance-upload:');
-        Route::post('account/mobile-devices/offline-watering/{plant}', [MobileDeviceController::class, 'uploadWatering'])->whereUuid('plant')->middleware('throttle:30,1,mobile-watering-upload:');
-        Route::post('account/mobile-devices/offline-plants', [MobileDeviceController::class, 'uploadPlannedPlant'])->middleware('throttle:30,1,mobile-plants-upload:');
-        Route::post('account/mobile-devices/journal-notes', [MobileDeviceController::class, 'uploadJournalNote'])->middleware('throttle:30,1,mobile-journal-upload:');
+        Route::prefix('account/mobile-devices')->group(__DIR__.'/mobile-sync.php');
+        Route::post('account/mobile-devices/native-pairing', [MobileDeviceController::class, 'issueNative'])->middleware('throttle:6,1,mobile-devices-issue:');
         Route::post('account/mobile-devices/pairing', [MobileDeviceController::class, 'issue'])->middleware('throttle:6,1,mobile-devices-issue:');
         Route::post('account/mobile-devices/redeem', [MobileDeviceController::class, 'redeem'])->middleware('throttle:10,1,mobile-devices-redeem:');
         Route::delete('account/mobile-devices/{device}', [MobileDeviceController::class, 'destroy'])->whereUuid('device')->middleware('throttle:20,1,mobile-devices-delete:');
@@ -166,6 +157,7 @@ Route::prefix('api/v1')->middleware(PreventAuthCaching::class)->group(function (
         Route::post('plants/{plant}/events/{event}/revisions', [PlantController::class, 'correctEvent'])->whereUuid('event')->middleware('throttle:30,1,plants-write:');
         Route::get('plants/{plant}/events', [PlantController::class, 'events'])->middleware('throttle:60,1,plants-read:');
         Route::post('plants/{plant}/actions', [PlantController::class, 'action'])->middleware('throttle:30,1,plants-write:');
+        Route::post('plants/{plant}/container', [PlantController::class, 'changeContainer'])->middleware('throttle:30,1,plants-write:');
         Route::get('plants/{plant}/consumables', [PlantController::class, 'consumables'])->middleware('throttle:60,1,plants-read:');
         Route::post('plants/{plant}/waterings', [PlantController::class, 'water'])->middleware('throttle:30,1,plants-write:');
         Route::post('plants/{plant}/maintenance', [PlantController::class, 'maintain'])->middleware('throttle:30,1,plants-write:');

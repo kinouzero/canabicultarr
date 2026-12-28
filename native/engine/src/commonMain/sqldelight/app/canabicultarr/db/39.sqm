@@ -1,0 +1,20 @@
+CREATE TABLE watering_settings (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    mode TEXT NOT NULL CHECK (mode IN ('water', 'fertilizer', 'alternate'))
+);
+
+-- Earlier versions wrote compact Kotlin JSON. Classify those entries once,
+-- without requiring SQLite JSON functions on older Android devices.
+ALTER TABLE journal_entry ADD COLUMN watering_kind TEXT;
+UPDATE journal_entry SET watering_kind = CASE
+    WHEN instr(local_care, '"kind":"wateringPlain"') > 0 THEN 'wateringPlain'
+    WHEN instr(local_care, '"kind":"wateringWithFertilizer"') > 0 THEN 'wateringWithFertilizer'
+    WHEN instr(server_action, '"kind":"watered"') > 0 THEN CASE
+        WHEN instr(server_action, '"withFertilizer":true') > 0 THEN 'wateringWithFertilizer'
+        WHEN instr(server_action, '"withFertilizer":false') > 0 THEN 'wateringPlain'
+        ELSE 'unknown'
+    END
+END
+WHERE local_care IS NOT NULL OR server_action IS NOT NULL;
+CREATE INDEX journal_watering ON journal_entry(plant_id, occurred_at DESC, created_at DESC, id)
+WHERE watering_kind IS NOT NULL;

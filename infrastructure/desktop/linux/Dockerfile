@@ -19,7 +19,8 @@ WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci --no-fund
 COPY frontend/ ./
-RUN npm run build
+COPY backend/resources/theme-presets.json /backend/resources/theme-presets.json
+RUN npm run build && node -p "require('./dist/application.json').version" > /app/version
 
 FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS launcher
 ARG TARGETARCH
@@ -27,12 +28,13 @@ WORKDIR /src
 COPY infrastructure/desktop/launcher/main.go infrastructure/desktop/launcher/platform_linux.go infrastructure/desktop/launcher/setup.html ./
 RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w" -o /launcher main.go platform_linux.go
 
-COPY infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go /src/lan/
-RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w" -o /desktop-lan lan/main.go lan/certificate.go
+COPY infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go infrastructure/desktop/lan/profile.go /src/lan/
+RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w" -o /desktop-lan lan/main.go lan/certificate.go lan/profile.go
 
 FROM debian:bookworm-slim AS pack
 ARG TARGETARCH
-ARG DESKTOP_VERSION=0.2.0~preview7
+COPY --from=frontend /app/version /tmp/desktop-version
+ARG DESKTOP_VERSION
 WORKDIR /package
 COPY --from=php /runtime ./opt/canabicultarr/runtime
 COPY --from=php /app/backend ./opt/canabicultarr/project/backend
@@ -45,10 +47,11 @@ COPY frontend/branding/mark.png ./opt/canabicultarr/branding/mark.png
 COPY frontend/branding/palette.json ./opt/canabicultarr/branding/palette.json
 COPY frontend/public/icons/app-512.png ./usr/share/icons/hicolor/512x512/apps/canabicultarr.png
 COPY infrastructure/desktop/linux/canabicultarr.desktop ./usr/share/applications/
-RUN mkdir DEBIAN /out \
+RUN DESKTOP_VERSION="${DESKTOP_VERSION:-$(tr '-' '~' < /tmp/desktop-version)}" \
+ && mkdir DEBIAN /out \
  && chmod -R a+rX opt usr \
  && printf 'Package: canabicultarr-desktop\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: %s\nDepends: libc6 (>= 2.36)\nMaintainer: Canabicultarr\nDescription: Canabicultarr local desktop application\n' "$DESKTOP_VERSION" "$TARGETARCH" > DEBIAN/control \
- && dpkg-deb --root-owner-group --build /package "/out/canabicultarr-desktop_0.2.0-preview_${TARGETARCH}.deb"
+ && dpkg-deb --root-owner-group --build /package "/out/canabicultarr-desktop-preview_${TARGETARCH}.deb"
 
 FROM scratch AS artifact
 COPY --from=pack /out/ /

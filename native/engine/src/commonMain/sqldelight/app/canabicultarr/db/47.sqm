@@ -1,0 +1,5 @@
+CREATE TABLE site_notifications (
+    site_id TEXT NOT NULL PRIMARY KEY REFERENCES site(id) ON DELETE CASCADE,
+    manual INTEGER NOT NULL CHECK (manual IN (0, 1)),
+    cycle INTEGER NOT NULL CHECK (cycle IN (0, 1))
+);

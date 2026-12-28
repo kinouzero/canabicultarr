@@ -1,0 +1,14 @@
+archive:
+INSERT INTO archived_strain(strain_id) VALUES (?);
+
+restore:
+DELETE FROM archived_strain WHERE strain_id = ?;
+
+isArchived:
+SELECT EXISTS(SELECT 1 FROM archived_strain WHERE strain_id = ?);
+
+archived:
+SELECT s.id, s.name, s.version
+FROM archived_strain a JOIN strain s ON s.id = a.strain_id
+WHERE :term = '' OR instr(s.name_key, :term) > 0 OR instr(s.id, :term) > 0
+ORDER BY s.name_key LIMIT :count OFFSET :start;

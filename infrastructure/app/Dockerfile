@@ -4,6 +4,7 @@ WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci --no-fund
 COPY frontend/ ./
+COPY backend/resources/theme-presets.json /backend/resources/theme-presets.json
 ARG APP_COVERAGE=0
 RUN if [ "$APP_COVERAGE" = 1 ]; then npm run build -- --sourcemap; else npm run build; fi
 
@@ -62,6 +63,7 @@ COPY --from=frontend /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=frontend /app /app
+RUN mkdir -p /backend/resources && ln -s /var/www/html/resources/theme-presets.json /backend/resources/theme-presets.json
 RUN composer install --no-interaction --prefer-dist --no-progress
 
 FROM php AS runtime

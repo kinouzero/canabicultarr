@@ -1,0 +1,14 @@
+-- Work from the latest reading for the current assignment only. Acknowledgment
+-- belongs to that reading, not to the channel or its next threshold crossing.
+CREATE VIEW suggested_channel AS
+SELECT c.*
+FROM local_channels c
+WHERE c.quality = 'good' AND (c.value < c.low OR c.value > c.high)
+AND (c.plant_id IS NULL OR (
+    SELECT stage FROM cycle_entry WHERE plant_id = c.plant_id
+    ORDER BY started_at DESC, rowid DESC LIMIT 1
+) <> 'archived')
+AND NOT EXISTS (
+    SELECT 1 FROM local_reading m JOIN alert_receipt r ON r.reading_id = m.id
+    WHERE m.channel_id = c.id AND m.measured_at = c.measured_at AND m.source = 'manual'
+);

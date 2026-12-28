@@ -1,0 +1,24 @@
+CREATE TABLE stock_allocation (
+    sequence INTEGER NOT NULL PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES stock_item(id),
+    place_id TEXT NOT NULL REFERENCES workspace_preset(id),
+    units INTEGER NOT NULL CHECK (units > 0),
+    UNIQUE (item_id, place_id)
+);
+
+-- A profile that already named a place kept its entire stock there.
+INSERT INTO stock_allocation(item_id, place_id, units)
+SELECT i.id, s.location_id, i.balance FROM stock_item i JOIN item_settings s ON s.item_id = i.id
+WHERE s.location_id IS NOT NULL AND i.balance > 0;
+
+CREATE TABLE stock_relocation (
+    sequence INTEGER NOT NULL PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES stock_item(id),
+    source_id TEXT REFERENCES workspace_preset(id),
+    target_id TEXT REFERENCES workspace_preset(id),
+    units INTEGER NOT NULL CHECK (units > 0),
+    created_at INTEGER NOT NULL,
+    CHECK (source_id IS NOT target_id)
+);
+
+CREATE INDEX stock_relocation_item ON stock_relocation(item_id, sequence);

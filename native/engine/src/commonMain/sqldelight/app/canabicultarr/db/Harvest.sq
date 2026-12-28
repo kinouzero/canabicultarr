@@ -1,0 +1,27 @@
+-- Pick one measured stage per plant. Insertion order breaks ties just as it does on the plant screen.
+-- Stored grams always have two decimals, so summing integer hundredths avoids floating-point rounding.
+harvests:
+SELECT s.id AS strain_id, s.name, count(*) AS weighed,
+       CAST(sum(CAST(replace(c.harvest_weight_grams, '.', '') AS INTEGER)) AS INTEGER) AS hundredths
+FROM plant p JOIN strain s ON s.id = p.strain_id
+JOIN cycle_entry c ON c.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id AND harvest_weight_grams IS NOT NULL
+    AND started_at BETWEEN :since AND :until ORDER BY started_at DESC, rowid DESC LIMIT 1
+)
+WHERE p.site_id = :site AND (:term = '' OR instr(s.name_key, :term) > 0)
+GROUP BY CASE WHEN :overall = 1 THEN '' ELSE s.id END
+ORDER BY hundredths DESC, s.name_key, s.id LIMIT :n OFFSET :off;
+
+siteStrain:
+SELECT name FROM strain s WHERE s.id = :strain AND EXISTS (
+    SELECT 1 FROM plant WHERE site_id = :site AND strain_id = s.id
+);
+
+harvestPlants:
+SELECT p.id, p.name, c.harvest_weight_grams, c.started_at
+FROM plant p JOIN cycle_entry c ON c.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id AND harvest_weight_grams IS NOT NULL
+    AND started_at BETWEEN :since AND :until ORDER BY started_at DESC, rowid DESC LIMIT 1
+)
+WHERE p.site_id = :site AND p.strain_id = :strain
+ORDER BY c.started_at DESC, p.id LIMIT :n OFFSET :off;

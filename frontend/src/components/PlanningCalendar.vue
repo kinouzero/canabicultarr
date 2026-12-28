@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from './PlantLabel.vue';
 import { computed, nextTick, onScopeDispose, ref, useId, watch } from 'vue';
 import { NPopover } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
@@ -118,7 +119,7 @@ function label(cell: PlanningCalendarCell) {
       <div class="tooltip-heading"><AppIcon :name="icons[cell.kind]" /><strong>{{ kind(cell) }}</strong><span>{{ status(cell) }} · {{ cell.count }}</span></div>
       <ul v-if="details[key(cell)]?.page" :id="`${contentId(cell)}-rows`" class="tooltip-tasks">
        <li v-for="task in previewRows(cell)" :key="task.eventId ?? task.id">
-        <strong>{{ task.name }}</strong>
+        <PlantLabel :plant="task" v-slot="{ title }"><strong>{{ title }}</strong></PlantLabel>
         <small v-if="task.eventStage">{{ phaseLabel(task.eventStage.id, t, task.eventStage) }}</small>
         <small v-if="task.action">{{ actionLabel(task.action.id, t, task.action) }}</small>
         <small v-if="task.kind === 'watering' && task.withProducts != null">{{ t(task.withProducts ? 'plants.watering.with' : 'plants.watering.without') }}</small>
@@ -162,7 +163,7 @@ function label(cell: PlanningCalendarCell) {
 .tooltip-tasks { display: grid; gap: var(--space-1); padding: 0; margin: 0; list-style: none; max-block-size: min(17rem, 45vh); overflow-y: auto; overscroll-behavior: contain; }
 .tooltip-tasks li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-0-5) var(--space-2); padding-block-start: var(--space-1); border-block-start: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
 .tooltip-tasks li > strong { grid-column: 1; font-weight: 600; }
-.tooltip-tasks li > small { grid-column: 1; }
+.tooltip-tasks li > small, .tooltip-tasks li > :deep(.record-reference) { grid-column: 1; }
 .tooltip-tasks time { grid-column: 2; grid-row: 1; font-size: .75rem; }
 .tooltip-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .tooltip-actions button { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: .75rem; text-decoration: underline; text-underline-offset: .15rem; cursor: pointer; }

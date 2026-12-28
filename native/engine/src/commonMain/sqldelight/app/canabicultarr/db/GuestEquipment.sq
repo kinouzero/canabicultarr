@@ -1,0 +1,21 @@
+-- Limit the host's catalogue to equipment whose current assignment is available to this guest.
+visibleEquipment:
+SELECT a.id FROM site_asset a LEFT JOIN plant_dashboard p ON p.id = a.plant_id
+WHERE a.site_id = :site AND a.id IN :ids
+  AND (a.plant_id IS NULL OR (p.site_id = :site AND p.stage <> 'archived'));
+
+visibleChannels:
+SELECT c.id FROM asset_channel c JOIN site_asset a ON a.id = c.asset_id
+LEFT JOIN plant_dashboard p ON p.id = a.plant_id
+WHERE a.site_id = :site AND c.id IN :ids
+  AND (a.plant_id IS NULL OR (p.site_id = :site AND p.stage <> 'archived'));
+
+-- Count only available channels and never choose a hidden comparison anchor.
+sharedGroups:
+SELECT c.kind, c.unit, min(c.id) AS anchor, count(*) AS total
+FROM site_asset a JOIN asset_channel c ON c.asset_id = a.id
+LEFT JOIN plant_dashboard p ON p.id = a.plant_id
+WHERE a.site_id = :site AND a.enabled = 1 AND c.enabled = 1
+  AND (a.plant_id IS NULL OR (p.site_id = :site AND p.stage <> 'archived'))
+GROUP BY c.kind, c.unit HAVING count(*) > 1
+ORDER BY c.kind, c.unit LIMIT :n OFFSET :off;

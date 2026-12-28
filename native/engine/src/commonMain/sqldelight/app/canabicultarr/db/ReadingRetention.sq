@@ -1,0 +1,22 @@
+-- Seek by rowid so a confirmed purge can delete each batch without skipping rows.
+-- Match the assignment lookup in local_channels, including disabled hardware.
+oldReadings:
+SELECT m.rowid AS position, m.id, m.measured_at, r.acknowledged_at
+FROM local_reading m
+CROSS JOIN asset_channel c ON c.id = m.channel_id
+CROSS JOIN site_asset a ON a.id = c.asset_id
+LEFT JOIN alert_receipt r ON r.reading_id = m.id
+WHERE m.rowid > :cursor AND m.measured_at < :before AND a.site_id = :site
+  AND m.id IS NOT (
+      SELECT latest.id FROM local_reading latest
+      WHERE latest.channel_id = c.id AND latest.plant_id IS a.plant_id AND latest.former_plant_id IS NULL
+      ORDER BY latest.measured_at DESC, latest.id LIMIT 1
+  )
+ORDER BY m.rowid
+LIMIT 512;
+
+clearReceipts:
+DELETE FROM alert_receipt WHERE reading_id IN ?;
+
+clearReadings:
+DELETE FROM local_reading WHERE id IN ?;

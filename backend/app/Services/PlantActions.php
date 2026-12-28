@@ -58,14 +58,15 @@ class PlantActions
         // Key order is part of the stored fingerprint, including the optional weight at the end.
         return $this->changes->hash([
             ...$fields,
-            'comment' => $data['comment'] ?? null,
+            // A retry must identify the original template selection, not a new expansion after a stage or date change.
+            'comment' => $data['comment_input'] ?? $data['comment'] ?? null,
             'occurred_at' => isset($data['occurred_at']) ? CarbonImmutable::parse($data['occurred_at'])->utc()->toISOString() : null,
             ...($ids ? ['document_ids' => $ids] : []),
             ...($weight === null ? [] : ['harvest_weight_grams' => $weight]),
         ]);
     }
 
-    private function attachments(User $actor, array $data): array
+    public function attachments(User $actor, array $data): array
     {
         $ids = $data['document_ids'] ?? [];
         sort($ids);
@@ -147,6 +148,27 @@ class PlantActions
             ]);
         });
         Log::notice('plant.action_recorded', ['actor_uuid' => $actor->uuid, 'plant_uuid' => $plant->id, 'action' => $data['action']]);
+
+        return $plant;
+    }
+
+    public function changeContainer(User $actor, Plant $target, array $data): Plant
+    {
+        $selection = $data['container'];
+        ksort($selection);
+        $hash = $this->changes->hash(['action' => 'container_changed', 'container' => $selection]);
+        $plant = $this->record($actor, $target, $data, $hash, function (User $current, Plant $plant) use ($data, $hash): void {
+            Gate::forUser($current)->authorize('changeContainer', $plant);
+            $this->changes->assertVersion($plant, $data['version']);
+            $container = app(PlantInventory::class)->changeContainer($current, $plant, $data);
+            $plant->version++;
+            $plant->save();
+            $this->changes->recordEvent($plant, 'container_changed', $plant->phase, CarbonImmutable::now('UTC'), $current, [
+                'container' => $container, 'request_id' => $data['request_id'], 'request_hash' => $hash,
+                'fields' => ['container'],
+            ]);
+        });
+        Log::notice('plant.container_changed', ['actor_uuid' => $actor->uuid, 'plant_uuid' => $plant->id]);
 
         return $plant;
     }

@@ -12,7 +12,7 @@ fi
 docker run "$@" --rm --network none --platform "linux/$arch" \
     -v "$PWD/.desktop-build:/packages:ro" -v "$PWD/infrastructure/desktop:/checks:ro" \
     python:3.13-slim-bookworm sh -eu -c '
-    package="canabicultarr-desktop_0.2.0-preview_$1.deb"
+    package="canabicultarr-desktop-preview_$1.deb"
     ! command -v php
     ! command -v node
     export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/checks

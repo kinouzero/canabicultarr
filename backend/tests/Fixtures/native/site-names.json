@@ -1,0 +1,46 @@
+[
+  {
+    "name": "  Serre Nord  ",
+    "status": 201,
+    "normalized": "Serre Nord"
+  },
+  {
+    "name": " serre NORD",
+    "status": 409
+  },
+  {
+    "name": "\tÉtage  1 ",
+    "status": 201,
+    "normalized": "Étage  1"
+  },
+  {
+    "name": "ÉTAGE  1",
+    "status": 409
+  },
+  {
+    "name": "",
+    "status": 422
+  },
+  {
+    "name": "  \t\n ",
+    "status": 422
+  },
+  {
+    "name": "​﻿",
+    "status": 422
+  },
+  {
+    "name": "Le \"jardin\" de Zoé 🌿",
+    "status": 201,
+    "normalized": "Le \"jardin\" de Zoé 🌿"
+  },
+  {
+    "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa🌿",
+    "status": 201,
+    "normalized": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa🌿"
+  },
+  {
+    "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa🌿",
+    "status": 422
+  }
+]

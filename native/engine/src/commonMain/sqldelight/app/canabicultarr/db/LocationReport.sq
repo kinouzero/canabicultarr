@@ -1,0 +1,28 @@
+-- The dashboard view resolves the latest placement and only the earliest pending reminder.
+-- Resolve navigation IDs after grouping. Names are unique within each parent.
+locationGroups:
+WITH grouped AS (
+    SELECT site_id, room, zone, count(*) AS total,
+           count(CASE WHEN category = 'active' THEN 1 END) AS active,
+           count(CASE WHEN category = 'planned' THEN 1 END) AS planned,
+           count(CASE WHEN due_at <= :now THEN 1 END) AS due,
+           count(CASE WHEN category = 'maturation' THEN 1 END) AS maturation,
+           count(CASE WHEN category = 'archived' THEN 1 END) AS archived
+    FROM plant_dashboard WHERE site_id = :site
+    GROUP BY site_id, room, zone
+)
+SELECT r.id AS room_id, r.name AS room, z.id AS zone_id, z.name AS zone,
+       g.total, g.active, g.planned, g.due, g.maturation, g.archived
+FROM grouped g
+LEFT JOIN local_room r ON r.site_id = g.site_id AND r.name = g.room
+LEFT JOIN local_zone z ON z.room_id = r.id AND z.name = g.zone
+WHERE :term = '' OR instr(r.name_key, :term) > 0 OR instr(z.name_key, :term) > 0
+ORDER BY r.id IS NULL, r.name_key, z.id IS NULL, z.name_key LIMIT :n OFFSET :off;
+
+locationPlants:
+SELECT id, name, strain_name, stage, label, due_at
+FROM plant_dashboard
+WHERE site_id = :site AND room IS :room AND zone IS :zone
+AND (:onlyDue = 0 OR due_at <= :now)
+AND (:term = '' OR instr(lower(name), :term) > 0 OR instr(lower(strain_name), :term) > 0 OR instr(id, :term) > 0)
+ORDER BY due_at IS NULL, due_at, lower(coalesce(name, strain_name)), id LIMIT :n OFFSET :off;

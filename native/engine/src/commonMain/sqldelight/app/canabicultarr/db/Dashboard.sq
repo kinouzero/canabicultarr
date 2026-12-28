@@ -1,0 +1,92 @@
+insertRoom:
+INSERT INTO local_room VALUES (?, ?, ?, ?);
+
+insertZone:
+INSERT INTO local_zone VALUES (?, ?, ?, ?);
+
+findRoom:
+SELECT id FROM local_room WHERE site_id = ? AND name_key = ?;
+
+findZone:
+SELECT id FROM local_zone WHERE room_id = ? AND name_key = ?;
+
+place:
+INSERT INTO plant_placement (plant_id, room_id, zone_id, changed_at) VALUES (?, ?, ?, ?);
+
+renamePlant:
+UPDATE plant SET name = ? WHERE id = ?;
+
+getPlant:
+SELECT id, site_id, strain_id, strain_name, name, created_at, stage, room, zone, started_at, label, due_at, reminder_stage,
+       (SELECT traits FROM strain WHERE id = plant_dashboard.strain_id) AS traits
+FROM plant_dashboard WHERE id = ?;
+
+-- A plant may be registered long before sowing. Only use recorded stages.
+milestones:
+SELECT p.id, first_entry.stage AS origin_stage, first_entry.started_at AS origin_at,
+       (SELECT harvest_weight_grams FROM cycle_entry WHERE plant_id = p.id AND harvest_weight_grams IS NOT NULL
+        ORDER BY started_at DESC, rowid DESC LIMIT 1) AS harvest_weight_grams
+FROM plant p LEFT JOIN cycle_entry first_entry ON first_entry.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id AND stage IN ('sowing', 'cutting')
+    ORDER BY started_at, rowid LIMIT 1
+)
+WHERE p.id IN :plants;
+
+selected:
+SELECT id, stage, room, zone FROM plant_dashboard WHERE site_id = :site AND id IN :ids;
+
+created:
+SELECT id, site_id, strain_id, strain_name, name, created_at, stage, room, zone, started_at, label, due_at, reminder_stage,
+       (SELECT traits FROM strain WHERE id = plant_dashboard.strain_id) AS traits
+FROM plant_dashboard WHERE id IN :ids ORDER BY name, id;
+
+-- Restrict both lookups to visible cards. Prefer plant and journal photos over
+-- inherited photos, then use the gallery order within each source.
+covers:
+SELECT p.id AS plant_id, d.id AS document_id, d.byte_count
+FROM plant p JOIN document d ON d.id = coalesce(
+    (SELECT i.id FROM document i
+     WHERE i.id IN (SELECT document_id FROM plant_attachment WHERE plant_id = p.id)
+     AND i.mime_type IN ('image/jpeg', 'image/png', 'image/webp')
+     ORDER BY i.created_at DESC, i.id LIMIT 1),
+    (SELECT i.id FROM strain_photo s JOIN document i ON i.id = s.document_id
+     WHERE s.strain_id = p.strain_id AND i.mime_type IN ('image/jpeg', 'image/png', 'image/webp')
+     ORDER BY i.created_at DESC, i.id LIMIT 1)
+)
+WHERE p.id IN :ids;
+
+strainCovers:
+SELECT c.id AS strain_id, d.id AS document_id, d.byte_count
+FROM strain c JOIN document d ON d.id = (
+    SELECT i.id FROM strain_photo s JOIN document i ON i.id = s.document_id
+    WHERE s.strain_id = c.id AND i.mime_type IN ('image/jpeg', 'image/png', 'image/webp')
+    ORDER BY i.created_at DESC, i.id LIMIT 1
+)
+WHERE c.id IN :ids;
+
+counts:
+SELECT count(*) AS total,
+       count(CASE WHEN category = 'active' THEN 1 END) AS active,
+       count(CASE WHEN category = 'planned' THEN 1 END) AS planned,
+       count(CASE WHEN due_at <= :now THEN 1 END) AS due,
+       count(CASE WHEN category = 'maturation' THEN 1 END) AS maturation,
+       count(CASE WHEN category = 'archived' THEN 1 END) AS archived
+FROM plant_dashboard WHERE site_id = :site AND (:strain = '' OR strain_id = :strain);
+
+browse:
+SELECT id, room, zone
+FROM plant_dashboard
+WHERE site_id = :site AND (:strain = '' OR strain_id = :strain)
+AND (:category = 'all' OR (:category = 'shared' AND category <> 'archived') OR category = :category OR (:category = 'due' AND due_at <= :now))
+AND (:scoped = 0 OR (coalesce(room, '') = :exactRoom AND coalesce(zone, '') = :exactZone))
+AND (:term = '' OR instr(lower(coalesce(name, '')), lower(:term)) > 0
+    OR instr(lower(strain_name), lower(:term)) > 0 OR instr(id, lower(:term)) > 0
+    OR instr(lower(coalesce(room, '')), lower(:term)) > 0 OR instr(lower(coalesce(zone, '')), lower(:term)) > 0)
+ORDER BY CASE WHEN :grouped = 1 THEN room IS NULL END,
+         CASE WHEN :grouped = 1 THEN room END COLLATE NOCASE,
+         CASE WHEN :grouped = 1 THEN zone IS NULL END,
+         CASE WHEN :grouped = 1 THEN zone END COLLATE NOCASE,
+         CASE WHEN :ordering = 'due' THEN coalesce(due_at, 9223372036854775807) END,
+         CASE WHEN :ordering = 'name' THEN lower(coalesce(name, strain_name)) END,
+         created_at DESC, id
+LIMIT :pageSize OFFSET :start;

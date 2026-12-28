@@ -6,7 +6,6 @@
   "freeze": "Freeze frame",
   "take": "Take photo",
   "import": "Import photo",
-  "liveError": "Live video is unavailable. Use HTTPS or localhost and allow camera access.",
   "cameraError": "Live video is unavailable. Check your HTTPS connection and camera permissions, or use a photo.",
   "fileError": "Couldn’t open this photo. Choose a JPEG, PNG or WebP image up to 10 MiB and 50 megapixels.",
   "zoom": "Camera zoom",

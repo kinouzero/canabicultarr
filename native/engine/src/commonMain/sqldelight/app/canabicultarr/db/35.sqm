@@ -1,0 +1,8 @@
+CREATE TABLE custom_stage (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL UNIQUE,
+    position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 30)
+);
+
+CREATE INDEX cycle_entry_stage ON cycle_entry(stage);

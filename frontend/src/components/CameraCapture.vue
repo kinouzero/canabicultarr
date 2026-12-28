@@ -9,8 +9,8 @@ import fr from '../locales/fr/trichome-camera.json';
 import AppIcon from './AppIcon.vue';
 import AppMessage from './AppMessage.vue';
 
-const props = defineProps<{ autoStart?: boolean; disabled?: boolean; liveFrame?: { width: number; height: number; interval: number } }>();
-const emit = defineEmits<{ frame: [image: ImageData, live: boolean, settings?: MediaTrackSettings]; streaming: [active: boolean]; error: [] }>();
+const props = defineProps<{ autoStart?: boolean; disabled?: boolean }>();
+const emit = defineEmits<{ frame: [image: ImageData, live: boolean]; streaming: [active: boolean]; error: [] }>();
 const { t, locale, mergeLocaleMessage } = useI18n();
 registerModuleMessages(mergeLocaleMessage, { en: { trichomeCamera: en }, fr: { trichomeCamera: fr } });
 const { connect, reset, zoom, zoomRange, crop, deviceZoom, setZoom, autoMode, manual, autofocus,
@@ -35,16 +35,15 @@ let generation = 0;
 
 function pixels(source: HTMLVideoElement | HTMLImageElement, width: number, height: number) {
  // Sample the same center crop as the preview, without upscaling small details.
- const magnification = source === video.value && !props.liveFrame ? crop.value : 1;
+ const magnification = source === video.value ? crop.value : 1;
  const scale = Math.min(1 / magnification, 1280 / Math.max(width, height));
- const w = props.liveFrame?.width ?? Math.max(1, Math.round(width * scale));
- const h = props.liveFrame?.height ?? Math.max(1, Math.round(height * scale));
+ const w = Math.max(1, Math.round(width * scale));
+ const h = Math.max(1, Math.round(height * scale));
  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
  const context = canvas.getContext('2d', { willReadFrequently: true });
  if (!context) throw new Error('Canvas unavailable');
- const cropScale = Math.max(w / width, h / height);
- const sw = props.liveFrame ? w / cropScale : width / magnification;
- const sh = props.liveFrame ? h / cropScale : height / magnification;
+ const sw = width / magnification;
+ const sh = height / magnification;
  context.drawImage(source, (width - sw) / 2, (height - sh) / 2, sw, sh, 0, 0, w, h);
  const image = context.getImageData(0, 0, w, h);
  context.clearRect(0, 0, w, h);
@@ -74,7 +73,7 @@ function sample(freeze = false) {
  try {
   const image = pixels(source, source.videoWidth, source.videoHeight);
   if (freeze) stop();
-  emit('frame', image, !freeze, props.liveFrame ? stream?.getVideoTracks()[0]?.getSettings?.() : undefined);
+  emit('frame', image, !freeze);
  } catch { failed(); }
 }
 
@@ -88,8 +87,8 @@ async function start() {
    audio: false,
    video: {
     facingMode: { ideal: 'environment' },
-    width: { ideal: props.liveFrame ? 640 : 1920 },
-    height: { ideal: props.liveFrame ? 480 : 1080 },
+    width: { ideal: 1920 },
+    height: { ideal: 1080 },
    },
   });
   if (generation !== current || !video.value) { media.getTracks().forEach(track => track.stop()); return; }
@@ -101,14 +100,12 @@ async function start() {
   await video.value.play();
   if (generation !== current) return;
   starting.value = false;
-  if (!props.liveFrame) {
-   updateAspect();
-   const track = media.getVideoTracks()[0];
-   if (track) connect(track);
-  }
+  updateAspect();
+  const track = media.getVideoTracks()[0];
+  if (track) connect(track);
   live.value = true;
   emit('streaming', true);
-  timer = window.setInterval(() => sample(), props.liveFrame?.interval ?? 1000);
+  timer = window.setInterval(() => sample(), 1000);
   sample();
  } catch { if (generation === current) failed(); }
 }
@@ -174,17 +171,15 @@ onBeforeUnmount(() => {
 
 <template>
  <div class="camera-capture">
-  <div v-show="live || starting" :class="liveFrame ? 'camera-viewport' : 'macro-viewport'"
-   :style="liveFrame ? { aspectRatio: liveFrame.width + '/' + liveFrame.height } : { maxWidth: 45 * aspect + 'vh' }">
+  <div v-show="live || starting" class="macro-viewport" :style="{ maxWidth: 45 * aspect + 'vh' }">
    <video ref="video" :aria-label="t('trichomeCamera.preview')" muted playsinline @resize="updateAspect"
     :style="crop > 1 ? { transform: 'scale(' + crop + ')' } : undefined" />
    <button v-if="live && tapEnabled" type="button" class="focus-target" :disabled="disabled"
     :aria-label="t('trichomeCamera.tap')" @click="focusAt">
     <span v-if="point" :style="{ left: (0.5 + (point.x - 0.5) * crop) * 100 + '%', top: (0.5 + (point.y - 0.5) * crop) * 100 + '%' }" />
    </button>
-   <slot name="overlay" />
   </div>
-  <div v-if="live && !liveFrame" class="lens-controls">
+  <div v-if="live" class="lens-controls">
    <label>
     <span>{{ t(deviceZoom ? 'trichomeCamera.zoom' : 'trichomeCamera.digitalZoom') }}</span>
     <strong aria-hidden="true">{{ zoom.toLocaleString(locale, { maximumFractionDigits: 2 }) }}×</strong>
@@ -202,8 +197,8 @@ onBeforeUnmount(() => {
    <small v-if="focusError || (!autoMode && !distanceRange)" role="status">{{ t('trichomeCamera.nativeFocus') }}</small>
    <small v-else-if="tapEnabled">{{ t('trichomeCamera.tap') }}</small>
   </div>
-  <div v-if="!liveFrame || supported" class="camera-controls">
-   <NButton v-if="live && !liveFrame" type="primary" :disabled="disabled || adjusting" @click="sample(true)">
+  <div class="camera-controls">
+   <NButton v-if="live" type="primary" :disabled="disabled || adjusting" @click="sample(true)">
     <template #icon><AppIcon name="camera" /></template>{{ t('trichomeCamera.freeze') }}
    </NButton>
    <NButton v-if="live || starting" @click="stop">
@@ -212,20 +207,18 @@ onBeforeUnmount(() => {
    <NButton v-else-if="supported" type="primary" :disabled="disabled || importing" @click="start">
     <template #icon><AppIcon name="camera" /></template>{{ t('trichomeCamera.start') }}
    </NButton>
-   <template v-if="!liveFrame">
-    <NButton v-if="cameraError || live" :disabled="disabled || importing" @click="stop(); camera?.click()">
-     <template #icon><AppIcon name="camera" /></template>{{ t('trichomeCamera.take') }}
-    </NButton>
-    <NButton :disabled="disabled || importing" :loading="importing" @click="picker?.click()">
-     <template #icon><AppIcon name="image" /></template>{{ t('trichomeCamera.import') }}
-    </NButton>
-    <input ref="picker" hidden type="file" accept="image/jpeg,image/png,image/webp" :aria-label="t('trichomeCamera.import')" @change="importPhoto" />
-    <input ref="camera" hidden type="file" accept="image/*" capture="environment" :aria-label="t('trichomeCamera.take')" @change="importPhoto" />
-   </template>
+   <NButton v-if="cameraError || live" :disabled="disabled || importing" @click="stop(); camera?.click()">
+    <template #icon><AppIcon name="camera" /></template>{{ t('trichomeCamera.take') }}
+   </NButton>
+   <NButton :disabled="disabled || importing" :loading="importing" @click="picker?.click()">
+    <template #icon><AppIcon name="image" /></template>{{ t('trichomeCamera.import') }}
+   </NButton>
+   <input ref="picker" hidden type="file" accept="image/jpeg,image/png,image/webp" :aria-label="t('trichomeCamera.import')" @change="importPhoto" />
+   <input ref="camera" hidden type="file" accept="image/*" capture="environment" :aria-label="t('trichomeCamera.take')" @change="importPhoto" />
   </div>
   <span v-if="starting" role="status">{{ t('trichomeCamera.starting') }}</span>
   <AppMessage v-if="fileError" type="warning" role="alert">{{ t('trichomeCamera.fileError') }}</AppMessage>
-  <AppMessage v-else-if="cameraError" type="warning" role="alert">{{ t(liveFrame ? 'trichomeCamera.liveError' : 'trichomeCamera.cameraError') }}</AppMessage>
+  <AppMessage v-else-if="cameraError" type="warning" role="alert">{{ t('trichomeCamera.cameraError') }}</AppMessage>
  </div>
 </template>
 
@@ -240,11 +233,8 @@ onBeforeUnmount(() => {
 .lens-controls small { color: var(--theme-muted); }
 .focus-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .focus-controls label { flex-basis: 9rem; }
-.camera-viewport { position: relative; overflow: hidden; border-radius: .75rem; background: var(--theme-subtle); }
-.camera-viewport video { position: absolute; inset: 0; height: 100%; max-height: none; object-fit: cover; }
 .camera-capture { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-content-gap); }
 video { display: block; width: 100%; max-height: 45vh; border-radius: .65rem; background: var(--theme-subtle); }
 .camera-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .camera-controls .n-button { min-height: var(--app-control-height); }
-.camera-viewport + .camera-controls .n-button { flex: 1 1 auto; }
 </style>

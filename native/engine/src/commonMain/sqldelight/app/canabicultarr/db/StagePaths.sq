@@ -1,0 +1,18 @@
+paths:
+SELECT * FROM stage_path WHERE source = :source AND instr(name_key, :term) > 0
+ORDER BY position, name_key LIMIT :n OFFSET :off;
+
+path:
+SELECT * FROM stage_path WHERE id = ?;
+
+nameTaken:
+SELECT EXISTS(SELECT 1 FROM stage_path WHERE source = ? AND name_key = ? AND id <> ?);
+
+insertPath:
+INSERT INTO stage_path(id, source, target, name, name_key, position, requires_harvest_weight) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+deletePath:
+DELETE FROM stage_path WHERE id = ?;
+
+labelEntry:
+UPDATE cycle_entry SET action_name = ? WHERE id = ? AND action_name IS NULL;

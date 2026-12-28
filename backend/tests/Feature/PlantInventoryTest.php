@@ -48,10 +48,10 @@ class PlantInventoryTest extends TestCase
         $this->plant = app(PlantTracking::class)->create($this->admin, ['name' => 'Synthetic plant', 'strain_id' => Strain::create(['name' => 'Synthetic strain'])->id, 'request_id' => (string) Str::uuid(), 'location' => ['type' => 'site', 'id' => $this->site->id]]);
     }
 
-    private function item(string $type, string $quantity = '100', string $unit = 'ml', ?string $capacity = null): InventoryItem
+    private function item(string $type, string $quantity = '100', string $unit = 'ml', ?string $capacity = null, ?StorageLocation $storage = null): InventoryItem
     {
         $item = InventoryItem::create(['name' => 'Synthetic '.$type, 'type' => $type, 'unit' => $unit, 'capacity_liters' => $capacity]);
-        app(Inventory::class)->record($this->admin, $item, ['kind' => 'receipt', 'quantity' => $quantity, 'version' => 1, 'request_id' => (string) Str::uuid(), 'reason' => 'Synthetic opening stock', 'destination' => ['id' => $this->storage->id]]);
+        app(Inventory::class)->record($this->admin, $item, ['kind' => 'receipt', 'quantity' => $quantity, 'version' => 1, 'request_id' => (string) Str::uuid(), 'reason' => 'Synthetic opening stock', 'destination' => ['id' => ($storage ?? $this->storage)->id]]);
 
         return $item->fresh();
     }
@@ -321,6 +321,82 @@ class PlantInventoryTest extends TestCase
         $this->assertSame($plant->phase, $plant->fresh()->phase);
         $this->assertSame('1.750', $event->fresh()->currentValues()['substrates'][0]['quantity']);
         $this->assertSame('2.000', $event->fresh()->snapshot['substrates'][0]['quantity']);
+    }
+
+    public function test_changing_a_container_keeps_the_stage_and_returns_the_old_pot_to_its_original_location_once(): void
+    {
+        $small = $this->item('container', '2', 'piece', '1');
+        $large = $this->item('container', '2', 'piece', '5', StorageLocation::create(['name' => 'Large pots']));
+        $url = '/api/v1/plants/'.$this->plant->id;
+        $before = $this->getJson($url)->assertOk()->assertJsonPath('data.canChangeContainer', true)->json('data');
+        $first = ['version' => $before['version'], 'request_id' => (string) Str::uuid(), 'container' => [
+            'inventory_item_id' => $small->id, 'balance_id' => $small->balances()->sole()->id, 'previous' => null,
+        ]];
+        $this->postJson($url.'/container', $first)->assertOk()->assertJsonPath('data.container.inventoryItemId', $small->id);
+        $replace = ['version' => $first['version'] + 1, 'request_id' => (string) Str::uuid(), 'container' => [
+            'inventory_item_id' => $large->id, 'balance_id' => $large->balances()->sole()->id, 'previous' => 'recover',
+        ]];
+        $this->postJson($url.'/container', $replace)->assertOk()->assertJsonPath('data.container.inventoryItemId', $large->id);
+        $this->postJson($url.'/container', $replace)->assertOk()->assertJsonPath('data.version', $replace['version'] + 1);
+        $this->postJson($url.'/container', [...$replace, 'request_id' => (string) Str::uuid()])->assertConflict();
+        $this->postJson($url.'/container', [...$replace, 'container' => ['remove' => true, 'previous' => 'recover']])->assertConflict();
+        $this->assertSame(2000, $small->balances()->sole()->quantity_units);
+        $this->assertSame($this->storage->id, $small->balances()->sole()->storage_location_id);
+        $this->assertSame(1000, $large->balances()->sole()->quantity_units);
+        $this->getJson($url.'/events')->assertOk()->assertJsonPath('data.0.kind', 'container_changed')
+            ->assertJsonPath('data.0.fromPhase', $before['phase'])->assertJsonPath('data.0.toPhase', $before['phase'])
+            ->assertJsonPath('data.0.container.previous.inventoryItemId', $small->id)
+            ->assertJsonPath('data.0.container.current.inventoryItemId', $large->id);
+        $this->getJson('/api/v1/culture/planning?kind=lifecycle&completed=1&from='.now()->toDateString().'&range_days=1')
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson($url.'/container', ['version' => $replace['version'] + 1, 'request_id' => (string) Str::uuid(),
+            'container' => ['remove' => true, 'previous' => 'recover']])->assertOk()->assertJsonPath('data.container', null);
+        $this->assertSame(2000, $large->balances()->sole()->quantity_units);
+        $after = $this->getJson($url)->assertOk()->json('data');
+        foreach (['phase', 'phaseStartedAt', 'phaseDueAt', 'nextAction', 'location', 'durationSnapshot'] as $key) {
+            $this->assertSame($before[$key], $after[$key]);
+        }
+    }
+
+    public function test_container_changes_require_an_eligible_plant_and_both_permissions(): void
+    {
+        $pot = $this->item('container', '1', 'piece', '5');
+        $url = '/api/v1/plants/'.$this->plant->id;
+        $payload = ['version' => $this->plant->version, 'request_id' => (string) Str::uuid(), 'container' => [
+            'inventory_item_id' => $pot->id, 'balance_id' => $pot->balances()->sole()->id, 'previous' => null,
+        ]];
+        foreach ([['plants.manage'], ['inventory.manage']] as $permissions) {
+            $this->actingAs(User::factory()->create(['permission_grants' => $permissions]));
+            $this->getJson($url)->assertOk()->assertJsonPath('data.canChangeContainer', false);
+            $this->postJson($url.'/container', $payload)->assertForbidden();
+        }
+        $this->actingAs($this->admin);
+        foreach (['planned', 'archived'] as $stage) {
+            $this->plant->forceFill(['phase' => $stage])->save();
+            $this->getJson($url)->assertOk()->assertJsonPath('data.canChangeContainer', false);
+            $this->postJson($url.'/container', $payload)->assertForbidden();
+        }
+        $this->assertSame(1000, $pot->fresh()->total_units);
+    }
+
+    public function test_container_change_rejects_empty_requests_and_rolls_back_a_failed_return(): void
+    {
+        $small = $this->item('container', '1', 'piece', '1');
+        $large = $this->item('container', '1', 'piece', '5');
+        $this->action('plant', ['container' => ['inventory_item_id' => $small->id, 'balance_id' => $small->balances()->sole()->id, 'previous' => null]])->assertOk();
+        $url = '/api/v1/plants/'.$this->plant->id.'/container';
+        $input = ['version' => $this->plant->fresh()->version, 'request_id' => (string) Str::uuid()];
+        $new = ['inventory_item_id' => $large->id, 'balance_id' => $large->balances()->sole()->id];
+        $this->postJson($url, $input)->assertUnprocessable();
+        $this->postJson($url, $input + ['container' => $new])->assertUnprocessable();
+        $small->update(['is_archived' => true]);
+        $this->postJson($url, $input + ['container' => $new + ['previous' => 'recover']])->assertUnprocessable();
+        $this->assertSame($input['version'], $this->plant->fresh()->version);
+        $this->assertSame($small->id, $this->plant->fresh()->container_snapshot['inventoryItemId']);
+        $this->assertSame(1000, $large->fresh()->total_units);
+        $this->postJson($url, $input + ['container' => $new + ['previous' => 'discard']])->assertOk();
+        $this->assertSame(0, $large->fresh()->total_units);
+        $this->assertSame(0, $small->fresh()->total_units);
     }
 
     public function test_substrate_and_pot_change_with_recovery_or_discard_are_atomic_and_idempotent(): void

@@ -1,0 +1,44 @@
+initialize:
+INSERT OR IGNORE INTO sync_snapshot (scope, resource, generation, directory_version) VALUES (?, ?, ?, ?);
+
+beginRefresh:
+UPDATE sync_snapshot SET generation = ? WHERE scope = ? AND resource = ?;
+
+snapshotInfo:
+SELECT resource, generation, directory_version, saved_at, expires_at, length(payload) AS byte_count
+FROM sync_snapshot WHERE scope = ? AND resource = ?;
+
+snapshotSlice:
+-- Keep each row under Android's cursor window. SQLite BLOB offsets start at one.
+SELECT CAST(substr(payload, CAST(:byteOffset AS INTEGER) + 1, 524288) AS BLOB) AS content
+FROM sync_snapshot WHERE scope = ? AND resource = ? AND generation = ?;
+
+publish:
+UPDATE sync_snapshot SET directory_version = ?, saved_at = ?, expires_at = ?, payload = ?
+WHERE scope = ? AND resource = ? AND generation = ?;
+
+remove:
+DELETE FROM sync_snapshot WHERE scope = ? AND resource = ?;
+
+revokeDirectory:
+DELETE FROM sync_snapshot WHERE scope = ? AND resource <> 'files' AND (directory_version <> ? OR expires_at > ?);
+
+revokeFiles:
+DELETE FROM sync_snapshot WHERE scope = ? AND resource = 'files' AND (directory_version <> ? OR expires_at > ?);
+
+storedFiles:
+SELECT DISTINCT file_id, version, digest FROM file_part WHERE scope = ?;
+
+parts:
+SELECT start_at, content FROM file_part WHERE scope = ? AND file_id = ? AND version = ? AND digest = ?
+ORDER BY start_at LIMIT 8;
+
+addPart:
+INSERT INTO file_part (scope, file_id, version, digest, start_at, content)
+VALUES (?, ?, ?, ?, ?, ?);
+
+removeFile:
+DELETE FROM file_part WHERE scope = ? AND file_id = ?;
+
+removeParts:
+DELETE FROM file_part WHERE scope = ?;

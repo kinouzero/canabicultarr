@@ -25,6 +25,11 @@ class MqttSourceRequest extends FormRequest
             return ['version' => ['required', 'integer', 'min:1', 'max:2147483647'], 'is_enabled' => ['required', 'boolean']];
         }
 
+        return self::creationRules();
+    }
+
+    public static function creationRules(): array
+    {
         return ['sensor_id' => ['required', 'uuid'], 'topic' => ['required', 'string', 'max:200', 'regex:/^[^\x00-\x20\x7f#+$]+$/uD']];
     }
 

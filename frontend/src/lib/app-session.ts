@@ -1,7 +1,7 @@
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
-import { panelPaths } from '../router';
+import { linkedRecordPath, panelPaths } from '../router';
 import type { AppPanel } from '../navigation';
 import { ApiError, authApi, type AuthUser } from '../api/auth';
 import { passkeysApi, supportsPasskeys } from '../api/passkeys';
@@ -107,11 +107,36 @@ export function useAppSession(panel: Ref<AppPanel>, homeSiteId: Ref<string | nul
     }
   }
 
+  // The provider returns to /. Carry only a registered menu path in this tab, never query or fragment data.
+  const oidcMenuKey = 'canabicultarr.oidcMenu';
+  function menuPath(path: string | null) {
+    return router.getRoutes().find(item => item.meta.panel && item.path === path && path !== panelPaths.home)?.path;
+  }
+  function rememberOidcMenu() {
+    try {
+      const path = linkedRecordPath(route.redirectedFrom?.path ?? null) ?? menuPath(route.path);
+      if (path) sessionStorage.setItem(oidcMenuKey, path);
+      else sessionStorage.removeItem(oidcMenuKey);
+    } catch {
+      // Sign-in still works if browser storage is disabled.
+    }
+  }
+  function takeOidcMenu() {
+    try {
+      const path = sessionStorage.getItem(oidcMenuKey);
+      sessionStorage.removeItem(oidcMenuKey);
+      return route.fullPath === panelPaths.home ? linkedRecordPath(path) ?? menuPath(path) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   let startupController: AbortController | null = null;
   const startupScreen = computed(
     () => !showRecovery.value && !showActivation.value && (mode.value === 'loading' || mode.value === 'error'),
   );
   async function load() {
+    const oidcMenu = takeOidcMenu();
     startupController?.abort();
     const controller = new AbortController();
     startupController = controller;
@@ -138,6 +163,10 @@ export function useAppSession(panel: Ref<AppPanel>, homeSiteId: Ref<string | nul
         user.value = await authApi.user(controller.signal);
         await loadUiPreferences(user.value.id);
         if (startupController !== controller) return;
+        if (oidcMenu && oidc.enabled && !oidc.result && route.fullPath === panelPaths.home) {
+          await router.replace(oidcMenu);
+          if (startupController !== controller) return;
+        }
         mode.value = 'account';
         void offlineSync.resume();
       } catch (cause) {
@@ -365,6 +394,9 @@ export function useAppSession(panel: Ref<AppPanel>, homeSiteId: Ref<string | nul
       if (window.location.protocol === 'https:' && window.isSecureContext && /^[A-Za-z0-9_-]{43}$/.test(token)) {
         mobilePairingCode.value = token;
       }
+    } else if (kind === 'native-pairing') {
+      // Only a native app may redeem this secret. Remove it from browser history.
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     } else if (kind === 'confirm-email' || kind === 'activate-account') {
       confirmationPurpose.value = kind === 'confirm-email' ? 'email-change' : 'activation';
       activationGeneration.value++;
@@ -407,6 +439,7 @@ export function useAppSession(panel: Ref<AppPanel>, homeSiteId: Ref<string | nul
       registrationEnabled,
       passkeysEnabled,
       oidcEnabled,
+      rememberOidcMenu,
       submit,
       setupOidc,
       openRecovery,
