@@ -1,0 +1,84 @@
+CREATE TABLE workspace_preset (
+    id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    body TEXT NOT NULL,
+    UNIQUE (kind, name_key)
+);
+
+CREATE TABLE item_settings (
+    item_id TEXT NOT NULL PRIMARY KEY REFERENCES stock_item(id),
+    kind TEXT NOT NULL,
+    location_id TEXT REFERENCES workspace_preset(id),
+    minimum INTEGER NOT NULL CHECK (minimum >= 0)
+);
+
+CREATE TABLE seed_stock (
+    strain_id TEXT NOT NULL PRIMARY KEY REFERENCES strain(id),
+    item_id TEXT NOT NULL UNIQUE REFERENCES stock_item(id)
+);
+
+CREATE TABLE plant_origin (
+    plant_id TEXT NOT NULL PRIMARY KEY REFERENCES plant(id),
+    parent_id TEXT REFERENCES plant(id),
+    seed_movement TEXT UNIQUE REFERENCES stock_movement(id),
+    mother INTEGER NOT NULL DEFAULT 0 CHECK (mother IN (0, 1)),
+    CHECK (parent_id IS NULL OR (parent_id <> plant_id AND seed_movement IS NULL))
+);
+CREATE INDEX cutting_parent ON plant_origin(parent_id);
+
+CREATE TABLE stage_rule (
+    stage TEXT NOT NULL PRIMARY KEY,
+    days INTEGER NOT NULL CHECK (days BETWEEN 0 AND 9999),
+    next_stage TEXT,
+    reminder TEXT NOT NULL
+);
+
+CREATE TABLE site_asset (
+    id TEXT NOT NULL PRIMARY KEY,
+    site_id TEXT NOT NULL REFERENCES site(id),
+    plant_id TEXT REFERENCES plant(id),
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+);
+CREATE INDEX site_equipment ON site_asset(site_id, name, id);
+CREATE INDEX plant_equipment ON site_asset(plant_id);
+
+CREATE TABLE asset_channel (
+    id TEXT NOT NULL PRIMARY KEY,
+    asset_id TEXT NOT NULL REFERENCES site_asset(id),
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    low REAL,
+    high REAL,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    CHECK (low IS NULL OR high IS NULL OR low < high)
+);
+CREATE INDEX channel_asset ON asset_channel(asset_id, name, id);
+
+CREATE TABLE local_reading (
+    id TEXT NOT NULL PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES asset_channel(id),
+    plant_id TEXT REFERENCES plant(id),
+    measured_at INTEGER NOT NULL,
+    received_at INTEGER NOT NULL,
+    value REAL NOT NULL,
+    source TEXT NOT NULL,
+    quality TEXT NOT NULL,
+    UNIQUE (channel_id, measured_at, source)
+);
+CREATE INDEX channel_time ON local_reading(channel_id, measured_at DESC, id);
+CREATE INDEX assignment_time ON local_reading(channel_id, plant_id, measured_at DESC, id);
+
+CREATE VIEW local_channels AS
+SELECT c.id, a.site_id, a.plant_id, a.name AS asset, c.name, c.kind, c.unit, c.low, c.high,
+       r.measured_at, r.value, r.quality
+FROM asset_channel c JOIN site_asset a ON c.asset_id = a.id
+LEFT JOIN local_reading r ON r.id = (
+    SELECT id FROM local_reading WHERE channel_id = c.id AND plant_id IS a.plant_id
+    ORDER BY measured_at DESC, id LIMIT 1
+)
+WHERE a.enabled = 1 AND c.enabled = 1;

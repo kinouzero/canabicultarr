@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Enums\DelegatedPermission;
+use App\Models\InventoryItem;
 use App\Models\Plant;
 use App\Models\User;
 use App\Services\LocationAccess;
@@ -32,5 +33,11 @@ class PlantPolicy
     public function update(User $user, Plant $plant): bool
     {
         return $this->create($user) && $this->view($user, $plant);
+    }
+
+    public function changeContainer(User $user, Plant $plant): bool
+    {
+        return ! in_array($plant->phase, ['planned', 'archived'], true)
+            && $this->update($user, $plant) && $user->can('create', InventoryItem::class);
     }
 }

@@ -1,0 +1,5 @@
+CREATE TABLE equipment_window (
+    asset_id TEXT NOT NULL PRIMARY KEY REFERENCES site_asset(id),
+    start_minute INTEGER NOT NULL CHECK (start_minute BETWEEN 0 AND 1439),
+    end_minute INTEGER NOT NULL CHECK (end_minute BETWEEN 0 AND 1439 AND end_minute <> start_minute)
+);

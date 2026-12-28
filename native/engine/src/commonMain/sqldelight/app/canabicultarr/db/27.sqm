@@ -1,0 +1,4 @@
+-- Archiving changes file discovery, never attachment or sharing permissions.
+CREATE TABLE archived_document (
+    document_id TEXT NOT NULL PRIMARY KEY REFERENCES document(id)
+);

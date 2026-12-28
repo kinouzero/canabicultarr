@@ -21,6 +21,7 @@ const {
   registrationEnabled,
   passkeysEnabled,
   oidcEnabled,
+  rememberOidcMenu,
   submit,
   setupOidc,
   openRecovery,
@@ -212,7 +213,7 @@ const {
         <Button v-if="passkeysEnabled" attr-type="button" :disabled="busy" class="submit-button" @click="submit('passkey')"
           ><template #icon><AppIcon name="key" /></template><span>{{ t('auth.passkeyLogin') }}</span></Button
         >
-        <a v-if="oidcEnabled" class="oidc-login" href="/api/v1/auth/oidc/redirect"
+        <a v-if="oidcEnabled" class="oidc-login" href="/api/v1/auth/oidc/redirect" referrerpolicy="no-referrer" @click.exact="rememberOidcMenu"
           ><OidcProviderIcon :name="siteBranding.oidcProviderIcon" />{{
             t('auth.oidcLogin', { provider: oidcProviderName })
           }}</a

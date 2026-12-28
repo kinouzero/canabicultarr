@@ -1,0 +1,12 @@
+CREATE UNIQUE INDEX journal_plant_event ON journal_entry(plant_id, id);
+
+-- A null event identifies a gallery photo. One file can illustrate several events.
+CREATE TABLE plant_file (
+    sequence INTEGER NOT NULL PRIMARY KEY,
+    plant_id TEXT NOT NULL REFERENCES plant(id),
+    document_id TEXT NOT NULL REFERENCES document(id),
+    event_id TEXT,
+    FOREIGN KEY (plant_id, event_id) REFERENCES journal_entry(plant_id, id),
+    UNIQUE (plant_id, event_id, document_id)
+);
+CREATE UNIQUE INDEX gallery_document ON plant_file(plant_id, document_id) WHERE event_id IS NULL;

@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\InventoryBalance;
 use App\Models\InventoryItem;
 use App\Models\Plant;
 use App\Models\Site;
+use App\Models\StorageLocation;
 use App\Models\Strain;
 use App\Models\User;
 use App\Services\DocumentLibrary;
@@ -240,6 +242,19 @@ final class MobilePairingTest extends TestCase
         $download = $this->get($url.'/'.$file->id)->assertOk();
         $this->assertStringContainsString('no-store', $download->headers->get('Cache-Control'));
         $this->assertSame('Private fixture bytes', $download->streamedContent());
+        $etag = '"'.$file->sha256.'"';
+        $download->assertHeader('ETag', $etag)->assertHeader('Accept-Ranges', 'bytes');
+        $range = ['Range' => 'bytes=8-', 'If-Range' => $etag];
+        $part = $this->get($url.'/'.$file->id, $range)->assertStatus(206)
+            ->assertHeader('Content-Range', 'bytes 8-20/21')->assertHeader('Content-Length', '13');
+        $this->assertSame('fixture bytes', $part->streamedContent());
+        $this->assertStringContainsString('no-store', $part->headers->get('Cache-Control'));
+        $this->assertSame('Private', $this->get($url.'/'.$file->id, ['Range' => 'bytes=0-6'])->assertStatus(206)->streamedContent());
+        $this->assertSame('bytes', $this->get($url.'/'.$file->id, ['Range' => 'bytes=-5'])->assertStatus(206)->streamedContent());
+        $this->get($url.'/'.$file->id, ['Range' => 'bytes=21-'])->assertStatus(416)->assertHeader('Content-Range', 'bytes */21');
+        $this->get($url.'/'.$file->id, ['Range' => 'bytes=10-4'])->assertStatus(416);
+        $changed = $this->get($url.'/'.$file->id, [...$range, 'If-Range' => '"outdated"'])->assertOk();
+        $this->assertSame('Private fixture bytes', $changed->streamedContent());
 
         $pair();
         $this->postJson($url.'/selection', ['ticket' => $ticket])->assertConflict();
@@ -251,6 +266,7 @@ final class MobilePairingTest extends TestCase
         $this->actingAs($member->refresh());
         $this->postJson($url.'/selection', ['ticket' => $ticket])->assertConflict();
         $this->getJson($url.'/'.$file->id)->assertNotFound();
+        $this->getJson($url.'/'.$file->id, $range)->assertNotFound()->assertHeaderMissing('Content-Range');
     }
 
     public function test_offline_plants_exclude_unauthorized_locations_and_detect_a_move(): void
@@ -409,7 +425,8 @@ final class MobilePairingTest extends TestCase
         $code = $this->postJson(self::URL.'/pairing')->assertCreated()->json('data.code');
         $device = $this->postJson(self::URL.'/redeem', ['code' => $code, 'label' => 'Phone'])->assertCreated()->json('data.id');
         $version = $this->getJson(self::URL.'/offline-sites')->assertOk()->json('data.version');
-        $this->getJson(self::URL.'/offline-plants?version='.$version)->assertOk()->assertJsonPath('data.plants.0.canPhotograph', true);
+        $this->getJson(self::URL.'/offline-plants?version='.$version)->assertOk()
+            ->assertJsonPath('data.plants.0.canPhotograph', true)->assertJsonMissingPath('data.plants.0.wateringDue');
 
         $input = ['account_id' => $user->uuid, 'device_id' => $device, 'upload_id' => (string) Str::uuid(), 'version' => $plant->version, 'gallery' => '1'];
         $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0wAAAABJRU5ErkJggg==', true);
@@ -470,6 +487,36 @@ final class MobilePairingTest extends TestCase
         $this->assertDatabaseCount('plants', 1);
         $this->assertDatabaseCount('plant_events', 1);
         $this->assertDatabaseCount('inventory_movements', 0);
+    }
+
+    public function test_replay_survives_another_client_consuming_the_last_stock_unit(): void
+    {
+        $site = Site::create(['name' => 'Shared site']);
+        $storage = StorageLocation::create(['name' => 'Shared inventory']);
+        $stock = InventoryItem::create(['name' => 'Single unit', 'type' => 'seeds', 'unit' => 'piece']);
+        $stock->forceFill(['total_units' => 1000])->save();
+        InventoryBalance::create(['inventory_item_id' => $stock->id, 'storage_location_id' => $storage->id, 'quantity_units' => 1000]);
+        $strain = Strain::create(['name' => 'Shared strain', 'seed_inventory_item_id' => $stock->id]);
+        $actor = User::factory()->create(['permission_role_ids' => [AccessProfileSeeder::defaultProfile('grower')->id]]);
+        $this->actingAs($actor);
+        $code = $this->postJson(self::URL.'/pairing')->assertCreated()->json('data.code');
+        $device = $this->postJson(self::URL.'/redeem', ['code' => $code, 'label' => 'Phone'])->assertCreated()->json('data.id');
+        $url = self::URL.'/offline-plants';
+        $input = [
+            'request_id' => (string) Str::uuid(), 'account_id' => $actor->uuid, 'device_id' => $device,
+            'name' => 'Offline draft', 'planned' => true, 'strain_id' => $strain->id, 'location' => ['type' => 'site', 'id' => $site->id],
+        ];
+        $id = $this->postJson($url, $input)->assertOk()->json('data.id');
+        app(PlantTracking::class)->create($actor, [
+            'request_id' => (string) Str::uuid(), 'strain_id' => $strain->id, 'location' => $input['location'],
+        ]);
+
+        $this->postJson($url, $input)->assertOk()->assertJsonPath('data.id', $id);
+        $this->postJson($url, [...$input, 'request_id' => (string) Str::uuid()])->assertUnprocessable()
+            ->assertJsonPath('error.code', 'plants.errors.seedStockEmpty');
+        $this->assertSame(0, $stock->fresh()->total_units);
+        $this->assertDatabaseCount('inventory_movements', 1);
+        $this->assertDatabaseCount('plants', 2);
     }
 
     public function test_offline_plain_watering_validates_version_and_never_uses_inventory_or_pump(): void

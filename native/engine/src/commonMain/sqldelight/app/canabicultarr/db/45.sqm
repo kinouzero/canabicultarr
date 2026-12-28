@@ -1,0 +1,17 @@
+-- Preserve captured entries for idempotent retries and keep the audit trail local.
+CREATE TABLE journal_correction (
+    sequence INTEGER NOT NULL PRIMARY KEY,
+    entry_id TEXT NOT NULL REFERENCES journal_entry(id),
+    note TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    corrected_at INTEGER NOT NULL
+);
+CREATE INDEX journal_corrections_by_entry ON journal_correction(entry_id, sequence DESC);
+
+CREATE VIEW current_journal AS
+SELECT j.rowid AS ordinal, j.id, j.plant_id, j.document_id, j.occurred_at, j.created_at, j.server_action,
+       j.local_care, j.watering_kind, coalesce(c.note, j.note) AS note, c.sequence AS revision
+FROM journal_entry j LEFT JOIN journal_correction c ON c.sequence = (
+    SELECT latest.sequence FROM journal_correction latest
+    WHERE latest.entry_id = j.id ORDER BY latest.sequence DESC LIMIT 1
+);

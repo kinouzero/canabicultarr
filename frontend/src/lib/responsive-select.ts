@@ -32,7 +32,7 @@ function enhance(select: HTMLSelectElement, initial: Labels, appContext?: AppCon
   state.value = select.value;
  }
  function sync() {
-  state.options = Array.from(select.options).filter(option => !option.hidden).map(option => ({ label: option.label, value: option.value, disabled: option.disabled || option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled, icon: option.dataset.icon }));
+  state.options = Array.from(select.options).filter(option => !option.hidden).map(option => ({ label: option.label, value: option.value, disabled: option.disabled || option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled, icon: option.dataset.icon, referenceTitle: option.dataset.referenceTitle }));
   state.value = select.value; state.disabled = select.disabled;
   state.status = select.getAttribute('aria-invalid') === 'true' ? 'error' : undefined;
   state.label = select.getAttribute('aria-label') || (originalId ? document.querySelector(`label[for="${CSS.escape(originalId)}"]`)?.textContent?.trim() : '') || '';
@@ -77,7 +77,13 @@ function enhance(select: HTMLSelectElement, initial: Labels, appContext?: AppCon
   menuProps: { onKeydownCapture: (event: KeyboardEvent) => { if (event.key === 'Tab' && event.shiftKey && event.target instanceof HTMLElement && event.target.closest('[data-select-more]')) { event.preventDefault(); event.stopPropagation(); searchControl?.focus(); } }, id: `${originalId}-popup`, role: 'listbox', 'aria-label': state.label, 'data-select-popup': '' } as HTMLAttributes & { 'data-select-popup': string },
   nodeProps: (option: SelectOption | SelectGroupOption) => ({ role: 'option', 'aria-label': String(option.label ?? ''), 'aria-selected': option.value === state.value, 'aria-disabled': !!option.disabled }),
   'data-ui-select': originalId, 'aria-label': state.label, 'aria-describedby': state.describedBy,
-  renderLabel: (option: SelectOption) => option.icon ? h('span', { class: 'select-option-label' }, [h(AppIcon, { name: String(option.icon) }), String(option.label ?? '')]) : String(option.label ?? ''),
+  renderLabel: (option: SelectOption) => {
+   const label = String(option.label ?? '');
+   if (option.referenceTitle) return h('span', { class: 'select-option-label select-record' }, [
+    h('span', String(option.referenceTitle)), h('span', { class: 'record-reference' }, '#' + String(option.value).slice(0, 8)),
+   ]);
+   return option.icon ? h('span', { class: 'select-option-label' }, [h(AppIcon, { name: String(option.icon) }), label]) : label;
+  },
   'onUpdate:value': update,
   'onUpdate:show': visibility,
   onBlur: () => select.dispatchEvent(new FocusEvent('blur', { bubbles: true })),
@@ -102,7 +108,7 @@ function enhance(select: HTMLSelectElement, initial: Labels, appContext?: AppCon
  vnode.appContext = appContext ?? null;
  render(vnode, host);
  const observer = new MutationObserver(sync);
- observer.observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'label', 'value', 'aria-label', 'aria-invalid', 'aria-describedby'] });
+ observer.observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'label', 'value', 'data-reference-title', 'aria-label', 'aria-invalid', 'aria-describedby'] });
  const label = originalId ? document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(originalId)}"]`) : null;
  function focusLabel(event: Event) { event.preventDefault(); control?.focus(); }
  label?.addEventListener('click', focusLabel);

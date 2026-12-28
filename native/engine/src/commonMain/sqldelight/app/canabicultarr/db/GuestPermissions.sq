@@ -1,0 +1,97 @@
+scope:
+SELECT g.scope FROM guest_privilege g JOIN shared_device d ON d.id = g.device_id
+WHERE d.id = :device AND d.site_id = :site AND d.expires_at > :now
+AND d.token_digest IS NOT NULL AND d.share_workspace = 1 AND d.share_plants = 1;
+
+allow:
+INSERT INTO guest_privilege(device_id, scope) VALUES (?, ?);
+
+clear:
+DELETE FROM guest_privilege WHERE device_id = ?;
+
+clearOwnership:
+DELETE FROM guest_preset_owner WHERE device_id = ?;
+
+author:
+INSERT OR REPLACE INTO guest_preset_owner(preset_id, device_id, signature) VALUES (?, ?, ?);
+
+owned:
+SELECT preset_id, signature FROM guest_preset_owner
+WHERE device_id = :device AND preset_id IN :ids;
+
+byName:
+SELECT * FROM workspace_preset WHERE kind = ? AND name_key = ?;
+
+countOwned:
+SELECT count(*) FROM guest_preset_owner WHERE device_id = ?;
+
+managers:
+SELECT id, label, expires_at, resource_revision FROM shared_device
+WHERE site_id = ? AND expires_at > ? AND token_digest IS NOT NULL
+AND share_workspace = 1 AND share_plants = 1
+ORDER BY label, id;
+
+sharedMetadata:
+SELECT d.id, d.name, d.title, d.description, d.mime_type, a.document_id AS archive_id, f.name AS folder
+FROM local_document d
+LEFT JOIN archived_document a ON d.id = a.document_id
+LEFT JOIN document_location l ON d.id = l.document_id
+LEFT JOIN guest_folder g ON g.folder_id = l.folder_id AND g.device_id = :device
+LEFT JOIN document_folder f ON f.id = g.folder_id AND f.version = 1 AND f.parent_id IS NULL
+WHERE d.id IN :ids AND NOT EXISTS (SELECT 1 FROM historical_document h WHERE h.document_id = d.id);
+
+folders:
+SELECT f.id, f.name FROM document_folder f JOIN guest_folder g ON f.id = g.folder_id
+WHERE g.device_id = ? AND f.version = 1 AND f.parent_id IS NULL ORDER BY f.name_key;
+
+folderCount:
+SELECT count(*) FROM guest_folder WHERE device_id = ?;
+
+ownFolder:
+INSERT INTO guest_folder(folder_id, device_id) VALUES (?, ?);
+
+clearFolders:
+DELETE FROM guest_folder WHERE device_id = ?;
+
+copyCount:
+SELECT count(*) FROM guest_attachment WHERE device_id = ?;
+
+trackCopy:
+INSERT INTO guest_attachment(device_id, document_id) VALUES (?, ?);
+
+reminderScope:
+SELECT manual, cycle FROM guest_reminder_scope WHERE device_id = ?;
+
+setReminderScope:
+INSERT OR REPLACE INTO guest_reminder_scope(device_id, manual, cycle) VALUES (?, ?, ?);
+
+ownPlant:
+INSERT INTO guest_plant_owner(plant_id, device_id, signature) VALUES (?, ?, ?);
+
+forgetPlants:
+DELETE FROM guest_plant_owner WHERE device_id = ?;
+
+removable:
+SELECT g.signature FROM guest_plant_owner g JOIN plant p ON p.id = g.plant_id
+WHERE g.device_id = :device AND p.id = :plant AND p.site_id = :site
+AND NOT EXISTS (SELECT 1 FROM plant_origin WHERE plant_id = :plant OR parent_id = :plant)
+AND NOT EXISTS (SELECT 1 FROM repot_event WHERE plant_id = :plant)
+AND NOT EXISTS (SELECT 1 FROM shared_plant_history WHERE plant_id = :plant)
+AND NOT EXISTS (SELECT 1 FROM guest_restore_point WHERE plant_id = :plant)
+AND NOT EXISTS (SELECT 1 FROM local_reading WHERE plant_id = :plant)
+AND (SELECT count(*) FROM plant_placement WHERE plant_id = :plant) <= 1;
+
+ownStrain:
+INSERT OR REPLACE INTO guest_strain_owner(strain_id, device_id, version, plan_signature) VALUES (?, ?, ?, ?);
+
+forgetStrains:
+DELETE FROM guest_strain_owner WHERE device_id = ?;
+
+contributions:
+SELECT s.id, s.name, s.version, g.plan_signature, a.strain_id AS archived FROM guest_strain_owner g
+JOIN strain s ON s.id = g.strain_id AND s.version = g.version
+LEFT JOIN archived_strain a ON s.id = a.strain_id
+WHERE g.device_id = :device AND (:key = '' OR s.id = :key)
+AND NOT EXISTS (SELECT 1 FROM plant p WHERE p.strain_id = s.id AND p.site_id <> :site)
+AND (:term = '' OR instr(s.name_key, :term) OR instr(s.id, :term))
+ORDER BY s.name_key LIMIT :n OFFSET :off;

@@ -1,7 +1,6 @@
 .record-detail { --record-ink: var(--theme-text, #2a4030); --record-muted: var(--theme-muted, #657459); color: var(--record-ink); min-width: 0; }
 .record-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .record-title > div { min-width: 0; }
-.record-reference { display: block; max-width: 100%; margin-top: var(--space-1); font-family: ui-monospace, monospace; font-size: .7rem; font-weight: 400; color: var(--theme-muted); }
 .record-title-symbol { display: grid; place-items: center; width: var(--dialog-heading-size, 2.25rem); height: var(--dialog-heading-size, 2.25rem); flex-shrink: 0; border-radius: .65rem; background: var(--theme-subtle, #edf3e5); color: var(--theme-muted, #6d8655); }
 .record-title-symbol svg { width: 1.15rem; height: 1.15rem; }
 .record-title h3 { margin: var(--space-1) 0 0; font-size: 1.05rem; line-height: 1.4; letter-spacing: -.02em; color: var(--theme-text, #29432f); overflow-wrap: anywhere; }

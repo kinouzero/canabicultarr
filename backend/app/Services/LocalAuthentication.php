@@ -17,6 +17,18 @@ class LocalAuthentication
 {
     public function login(array $credentials, Request $request): void
     {
+        $this->check($credentials, $request, true);
+        AuthenticationSession::refresh($request, $request->user());
+        Log::notice('authentication.login.succeeded', ['user_uuid' => $request->user()->uuid]);
+    }
+
+    public function verify(array $credentials, Request $request): User
+    {
+        return $this->check($credentials, $request, false);
+    }
+
+    private function check(array $credentials, Request $request, bool $startSession): User
+    {
         if (! config('auth.local_enabled')) {
             throw new AuthFlowException('auth.errors.localDisabled', 403);
         }
@@ -26,7 +38,7 @@ class LocalAuthentication
             throw new AuthFlowException('auth.errors.rateLimited', 429);
         }
 
-        $authenticated = DB::transaction(function () use ($credentials) {
+        $authenticated = DB::transaction(function () use ($credentials, $startSession) {
             // Keep credential verification/rehashing consistent with administrator updates.
             $user = User::where('email', $credentials['email'])->lockForUpdate()->first();
             if ($user && $user->is_active && $user->email_activation_required && ! $user->email_verified_at
@@ -34,7 +46,10 @@ class LocalAuthentication
                 throw new AuthFlowException('accountActivation.required', 403);
             }
 
-            return Auth::attempt([...$credentials, 'is_active' => true]);
+            $conditions = [...$credentials, 'is_active' => true];
+            $valid = $startSession ? Auth::attempt($conditions) : Auth::validate($conditions);
+
+            return $valid ? $user : null;
         });
         if (! $authenticated) {
             RateLimiter::hit($key, 60);
@@ -43,8 +58,8 @@ class LocalAuthentication
         }
 
         RateLimiter::clear($key);
-        AuthenticationSession::refresh($request, $request->user());
-        Log::notice('authentication.login.succeeded', ['user_uuid' => $request->user()->uuid]);
+
+        return $authenticated;
     }
 
     public function register(array $data, Request $request): void

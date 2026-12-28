@@ -1,0 +1,42 @@
+CREATE TABLE local_room (
+    id TEXT NOT NULL PRIMARY KEY,
+    site_id TEXT NOT NULL REFERENCES site(id),
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    UNIQUE (site_id, name_key)
+);
+
+CREATE TABLE local_zone (
+    id TEXT NOT NULL PRIMARY KEY,
+    room_id TEXT NOT NULL REFERENCES local_room(id),
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    UNIQUE (room_id, name_key)
+);
+
+CREATE TABLE plant_placement (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id TEXT NOT NULL REFERENCES plant(id),
+    room_id TEXT REFERENCES local_room(id),
+    zone_id TEXT REFERENCES local_zone(id),
+    changed_at INTEGER NOT NULL,
+    CHECK (zone_id IS NULL OR room_id IS NOT NULL)
+);
+CREATE INDEX placement_history ON plant_placement(plant_id, sequence DESC);
+
+CREATE VIEW plant_dashboard AS
+SELECT p.id, p.site_id, p.strain_id, s.name AS strain_name, p.name, p.created_at,
+       c.stage, r.name AS room, z.name AS zone, c.started_at, t.label, t.due_at,
+       CASE WHEN c.stage IN ('planned', 'maturation', 'archived') THEN c.stage ELSE 'active' END AS category
+FROM plant p JOIN strain s ON s.id = p.strain_id
+JOIN cycle_entry c ON c.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+)
+LEFT JOIN plant_placement a ON a.sequence = (
+    SELECT sequence FROM plant_placement WHERE plant_id = p.id ORDER BY sequence DESC LIMIT 1
+)
+LEFT JOIN local_room r ON r.id = a.room_id
+LEFT JOIN local_zone z ON z.id = a.zone_id
+LEFT JOIN reminder t ON c.stage != 'archived' AND t.id = (
+    SELECT id FROM reminder WHERE plant_id = p.id AND completed_at IS NULL ORDER BY due_at, id LIMIT 1
+);

@@ -1,0 +1,43 @@
+currentFile:
+SELECT d.id, v.series_id, v.revision, l.folder_id, a.document_id AS archive_id, i.metadata_version
+FROM document d
+LEFT JOIN document_version v ON d.id = v.document_id
+LEFT JOIN document_info i ON i.document_id = d.id
+LEFT JOIN document_location l ON d.id = l.document_id
+LEFT JOIN archived_document a ON d.id = a.document_id
+WHERE d.id = :id AND NOT EXISTS (SELECT 1 FROM historical_document h WHERE h.document_id = d.id);
+
+isHistorical:
+SELECT EXISTS(SELECT 1 FROM historical_document WHERE document_id = ?);
+
+isProtected:
+SELECT EXISTS(SELECT 1 FROM journal_entry WHERE document_id = :id)
+    OR EXISTS(SELECT 1 FROM plant_file WHERE document_id = :id)
+    OR EXISTS(SELECT 1 FROM strain_photo WHERE document_id = :id)
+    OR EXISTS(SELECT 1 FROM location_photo WHERE document_id = :id)
+    OR EXISTS(SELECT 1 FROM shared_file WHERE document_id = :id);
+
+versions:
+SELECT d.* FROM document_version v JOIN local_document d ON d.id = v.document_id
+WHERE v.series_id = :series ORDER BY v.revision DESC LIMIT :size OFFSET :start;
+
+insertInfo:
+INSERT INTO document_info(document_id, title, description, search_key, metadata_version) VALUES (?, ?, ?, ?, ?);
+
+updateInfo:
+UPDATE document_info SET title = ?, description = ?, search_key = ?, metadata_version = metadata_version + 1
+WHERE document_id = ? AND metadata_version = ?;
+
+copyInfo:
+INSERT INTO document_info(document_id, title, description, search_key, metadata_version)
+SELECT :newId, title, description, search_key, 1 FROM document_info WHERE document_id = :oldId;
+
+recordVersion:
+INSERT INTO document_version(document_id, series_id, revision) VALUES (?, ?, ?);
+
+queueRemoval:
+INSERT INTO pending_file(id)
+SELECT :id UNION SELECT document_id FROM document_version WHERE series_id = :series;
+
+deleteSeries:
+DELETE FROM document WHERE id = :id OR id IN (SELECT document_id FROM document_version WHERE series_id = :series);

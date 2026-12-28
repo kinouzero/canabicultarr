@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from '../../components/PlantLabel.vue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NButton as Button, NSelect as Select } from 'naive-ui';
@@ -228,14 +229,14 @@ onUnmounted(() => {
     <ul class="journal-drafts">
       <li v-for="draft in reviewed" :key="draft.operation_id">
         <template v-if="draft.kind === 'maintenance' || draft.kind === 'watering'">
-          <strong>{{ draft.plant_name }} · {{ draft.kind === 'maintenance' ? draft.type : t(draft.fertilizers?.length ? 'offlinePlants.withFertilizer' : 'offlinePlants.watering') }}</strong>
+          <PlantLabel :plant="{ id: draft.plant_id, name: draft.plant_name }" v-slot="{ title }"><strong>{{ title }} · {{ draft.kind === 'maintenance' ? draft.type : t(draft.fertilizers?.length ? 'offlinePlants.withFertilizer' : 'offlinePlants.watering') }}</strong></PlantLabel>
           <p v-if="draft.kind === 'watering' && draft.water_liters">{{ t('offlinePlants.volumeValue', { liters: draft.water_liters }) }}</p>
           <p v-if="draft.kind === 'watering' && draft.fertilizers?.length">{{ draft.fertilizers.map(product => product.name).join(', ') }}</p>
           <p v-if="draft.comment">{{ draft.comment }}</p>
           <p v-if="draft.attachment">{{ draft.attachment.name }}</p>
         </template>
         <template v-else-if="draft.kind === 'photo'">
-          <strong>{{ draft.plant_name }} · {{ t('offlinePlants.photoFile') }}</strong>
+          <PlantLabel :plant="{ id: draft.plant_id, name: draft.plant_name }" v-slot="{ title }"><strong>{{ title }} · {{ t('offlinePlants.photoFile') }}</strong></PlantLabel>
           <p>{{ draft.attachment.name }}</p>
         </template>
         <template v-else-if="draft.kind === 'creation'">

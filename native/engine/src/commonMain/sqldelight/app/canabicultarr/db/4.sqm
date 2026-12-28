@@ -1,0 +1,17 @@
+ALTER TABLE sync_snapshot RENAME TO previous_snapshot;
+
+CREATE TABLE sync_snapshot (
+    scope TEXT NOT NULL,
+    resource TEXT NOT NULL CHECK (resource IN ('journal', 'files', 'gallery')),
+    generation TEXT NOT NULL,
+    directory_version TEXT NOT NULL,
+    saved_at INTEGER,
+    expires_at INTEGER,
+    payload BLOB,
+    PRIMARY KEY (scope, resource),
+    CHECK ((payload IS NULL) = (expires_at IS NULL))
+);
+
+-- Old file lists have no validation ticket. Reauthorize them before reading any stored bytes.
+INSERT INTO sync_snapshot SELECT * FROM previous_snapshot WHERE resource = 'journal';
+DROP TABLE previous_snapshot;

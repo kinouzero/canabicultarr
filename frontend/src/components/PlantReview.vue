@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from './PlantLabel.vue';
 import { phaseKeys } from '../lib/lifecycle';
 import { computed, onScopeDispose, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -60,7 +61,7 @@ function amount(quantity: string | null, unit: string) {
      <strong v-if="tree[group].length">{{ t('followUp.' + group) }}</strong>
      <button v-for="node in group === 'parents' ? tree.parents : descendants" :key="node.id" type="button" class="node"
       :style="{ marginInlineStart: (node.depth - 1) * .85 + 'rem' }" @click="emit('open', node)">
-      <small>{{ t('followUp.generation', { n: node.depth }) }}</small><span>{{ node.name }}</span><AppIcon name="arrow" />
+      <small>{{ t('followUp.generation', { n: node.depth }) }}</small><span><PlantLabel :plant="node" /></span><AppIcon name="arrow" />
      </button>
      <small v-if="group === 'parents' && tree.missing">{{ t('followUp.missing') }}</small>
     </template>

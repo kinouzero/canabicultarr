@@ -1,0 +1,24 @@
+usageInPeriod:
+SELECT item_id, delta FROM stock_movement
+WHERE item_id IN :ids AND delta < 0 AND created_at BETWEEN :since AND :until;
+
+withdrawals:
+SELECT m.id, m.delta, m.created_at, o.plant_id, coalesce(p.name, s.name) AS seed_name,
+       r.movement_id AS receipt, e.plant_id AS repotted, coalesce(v.name, t.name) AS repot_name
+FROM stock_movement m
+LEFT JOIN plant_origin o ON o.seed_movement = m.id
+LEFT JOIN plant p ON p.id = o.plant_id
+LEFT JOIN strain s ON s.id = p.strain_id
+LEFT JOIN shared_stock_receipt r ON r.movement_id = m.id
+LEFT JOIN substrate_use u ON u.movement_id = m.id
+LEFT JOIN repot_event e ON e.issue_id = m.id OR e.entry_id = u.entry_id
+LEFT JOIN plant v ON v.id = e.plant_id
+LEFT JOIN strain t ON t.id = v.strain_id
+WHERE m.item_id = :item AND m.delta < 0 AND m.created_at BETWEEN :since AND :until
+ORDER BY m.created_at DESC, m.rowid LIMIT :n OFFSET :off;
+
+-- An intervention can consume several items. Their IDs are stored in local_care.
+careAt:
+SELECT e.local_care, e.plant_id, coalesce(p.name, s.name) AS plant_name
+FROM journal_entry e JOIN plant p ON p.id = e.plant_id JOIN strain s ON s.id = p.strain_id
+WHERE e.local_care IS NOT NULL AND e.created_at IN :times;

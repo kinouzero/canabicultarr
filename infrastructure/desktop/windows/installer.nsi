@@ -5,9 +5,22 @@ Target amd64-unicode
 !define DESKTOP_VERSION "0.2.0-preview.7"
 !endif
 
-Name "Canabicultarr Desktop"
+!ifdef NATIVE
+!define APP_NAME "Canabicultarr Native"
+!define APP_FOLDER "Canabicultarr Native"
+!define APP_EXE "app\Canabicultarr.Desktop.exe"
+!define APP_MUTEX "Canabicultarr-Native"
+OutFile "Canabicultarr-Native-${DESKTOP_VERSION}-windows-x64.exe"
+!else
+!define APP_NAME "Canabicultarr Desktop"
+!define APP_FOLDER "Canabicultarr"
+!define APP_EXE "Canabicultarr.exe"
+!define APP_MUTEX "Canabicultarr-Desktop"
 OutFile "/out/Canabicultarr-Desktop-preview-win-x64.exe"
-InstallDir "$LOCALAPPDATA\Programs\Canabicultarr"
+!endif
+
+Name "${APP_NAME}"
+InstallDir "$LOCALAPPDATA\Programs\${APP_FOLDER}"
 RequestExecutionLevel user
 Var DesktopLock
 Var StagedInstall
@@ -30,15 +43,15 @@ SetCompressor /SOLID lzma
 
 LangString Existing ${LANG_ENGLISH} "The installation folder exists and is not registered to Canabicultarr."
 LangString Existing ${LANG_FRENCH} "Le dossier d’installation existe déjà et n’est pas associé à Canabicultarr."
-LangString Running ${LANG_ENGLISH} "Stop Canabicultarr from its setup screen before continuing."
-LangString Running ${LANG_FRENCH} "Arrêtez Canabicultarr depuis son assistant avant de continuer."
+LangString Running ${LANG_ENGLISH} "Close Canabicultarr before continuing."
+LangString Running ${LANG_FRENCH} "Fermez Canabicultarr avant de continuer."
 LangString InstallFailed ${LANG_ENGLISH} "The installer could not replace the program files. Check disk space and close Canabicultarr."
 LangString InstallFailed ${LANG_FRENCH} "Le programme n’a pas pu être remplacé. Vérifiez l’espace disque et quittez Canabicultarr."
 
 
 !macro LockDesktop
     ; Keep the handle until exit, including during the complete install or uninstall.
-    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Canabicultarr-Desktop") p .r0 ?e'
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\${APP_MUTEX}") p .r0 ?e'
     Pop $1
     ${If} $0 == 0
     ${OrIf} $1 == 183 ; ERROR_ALREADY_EXISTS
@@ -50,10 +63,10 @@ LangString InstallFailed ${LANG_FRENCH} "Le programme n’a pas pu être remplac
 !macroend
 
 Function .onInit
-    StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Canabicultarr"
+    StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${APP_FOLDER}"
     !insertmacro LockDesktop
     IfFileExists "$INSTDIR\*" 0 installed_path_checked
-        ReadRegStr $0 HKCU "Software\Canabicultarr" "InstallDir"
+        ReadRegStr $0 HKCU "Software\${APP_FOLDER}" "InstallDir"
         StrCmp $0 $INSTDIR installed_path_checked
         IfSilent +2
         MessageBox MB_ICONSTOP "$(Existing)"
@@ -63,16 +76,20 @@ FunctionEnd
 
 Function StartCanabicultarr
     System::Call 'kernel32::CloseHandle(p $DesktopLock)'
-    ExecShell "open" "$INSTDIR\Canabicultarr.exe"
+    ExecShell "open" "$INSTDIR\${APP_EXE}"
 FunctionEnd
 
 !macro RemoveProgram DIRECTORY
-    Delete "${DIRECTORY}\Canabicultarr.exe"
     Delete "${DIRECTORY}\Canabicultarr.ico"
     Delete "${DIRECTORY}\Uninstall.exe"
+!ifdef NATIVE
+    RMDir /r "${DIRECTORY}\app"
+!else
+    Delete "${DIRECTORY}\Canabicultarr.exe"
     RMDir /r "${DIRECTORY}\project"
     RMDir /r "${DIRECTORY}\runtime"
     RMDir /r "${DIRECTORY}\branding"
+!endif
     RMDir "${DIRECTORY}"
 !macroend
 
@@ -99,14 +116,14 @@ Section "Canabicultarr"
     IfFileExists "$PreviousInstall\*" 0 register_install
         !insertmacro RemoveProgram "$PreviousInstall"
     register_install:
-    CreateShortCut "$SMPROGRAMS\Canabicultarr.lnk" "$INSTDIR\Canabicultarr.exe" "" "$INSTDIR\Canabicultarr.ico"
-    WriteRegStr HKCU "Software\Canabicultarr" "InstallDir" "$INSTDIR"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Canabicultarr" "DisplayName" "Canabicultarr Desktop"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Canabicultarr" "DisplayVersion" "${DESKTOP_VERSION}"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Canabicultarr" "DisplayIcon" "$INSTDIR\Canabicultarr.ico"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Canabicultarr" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Canabicultarr" "NoModify" 1
-    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Canabicultarr" "NoRepair" 1
+    CreateShortCut "$SMPROGRAMS\${APP_FOLDER}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\Canabicultarr.ico"
+    WriteRegStr HKCU "Software\${APP_FOLDER}" "InstallDir" "$INSTDIR"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_FOLDER}" "DisplayName" "${APP_NAME}"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_FOLDER}" "DisplayVersion" "${DESKTOP_VERSION}"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_FOLDER}" "DisplayIcon" "$INSTDIR\Canabicultarr.ico"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_FOLDER}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_FOLDER}" "NoModify" 1
+    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_FOLDER}" "NoRepair" 1
     Goto install_done
 
     restore_previous:
@@ -125,8 +142,8 @@ SectionEnd
 
 Function un.onInit
     !insertmacro LockDesktop
-    ReadRegStr $0 HKCU "Software\Canabicultarr" "InstallDir"
-    ${If} $INSTDIR != "$LOCALAPPDATA\Programs\Canabicultarr"
+    ReadRegStr $0 HKCU "Software\${APP_FOLDER}" "InstallDir"
+    ${If} $INSTDIR != "$LOCALAPPDATA\Programs\${APP_FOLDER}"
     ${OrIf} $INSTDIR != $0
         IfSilent +2
         MessageBox MB_ICONSTOP "$(Existing)"
@@ -136,8 +153,8 @@ FunctionEnd
 
 Section Uninstall
     SetOutPath "$TEMP"
-    Delete "$SMPROGRAMS\Canabicultarr.lnk"
+    Delete "$SMPROGRAMS\${APP_FOLDER}.lnk"
     !insertmacro RemoveProgram "$INSTDIR"
-    DeleteRegKey HKCU "Software\Canabicultarr"
-    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Canabicultarr"
+    DeleteRegKey HKCU "Software\${APP_FOLDER}"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_FOLDER}"
 SectionEnd

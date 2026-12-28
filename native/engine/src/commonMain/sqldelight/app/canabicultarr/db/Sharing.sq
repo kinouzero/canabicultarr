@@ -1,0 +1,220 @@
+sharedSite:
+SELECT id, name FROM site WHERE id = ?;
+
+sharedPlants:
+SELECT p.id, p.name, p.created_at, s.name AS strain, c.stage, t.due_at, t.label,
+       CASE WHEN h.device_id IS NOT NULL THEN
+          (SELECT count(*) FROM cycle_entry WHERE plant_id = p.id) +
+          (SELECT count(*) FROM journal_entry WHERE plant_id = p.id)
+       ELSE 0 END AS revision
+FROM plant p JOIN strain s ON s.id = p.strain_id
+JOIN cycle_entry c ON c.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+)
+-- Only the current stage's own deadline is shared, never an independent reminder.
+LEFT JOIN reminder t ON t.id = c.id AND t.plant_id = p.id AND t.completed_at IS NULL
+    AND c.stage <> 'planned' AND NOT EXISTS (
+        SELECT 1 FROM plant_origin o WHERE o.plant_id = p.id AND o.mother = 1
+    )
+LEFT JOIN shared_plant_history h ON h.plant_id = p.id AND h.device_id = :device
+WHERE p.site_id = :site AND c.stage != 'archived' AND (:plant = '' OR p.id = :plant)
+AND (:historyOnly = 0 OR NOT EXISTS (
+    SELECT 1 FROM journal_entry e WHERE e.plant_id = p.id AND e.server_action IS NOT NULL
+))
+ORDER BY p.created_at DESC, p.id
+LIMIT :pageSize OFFSET :start;
+
+clearExpired:
+DELETE FROM shared_device WHERE expires_at <= ?;
+
+cancelInvite:
+DELETE FROM shared_device WHERE site_id = ? AND code_digest IS NOT NULL;
+
+devices:
+SELECT id, label, expires_at, share_plants, share_workspace FROM shared_device
+WHERE site_id = ? AND expires_at > ? AND token_digest IS NOT NULL
+ORDER BY expires_at DESC;
+
+invite:
+INSERT INTO shared_device(id, site_id, code_digest, expires_at, share_plants) VALUES (?, ?, ?, ?, ?);
+
+pending:
+SELECT id FROM shared_device WHERE site_id = ? AND code_digest = ? AND expires_at > ?;
+
+redeem:
+UPDATE shared_device SET label = ?, token_digest = ?, code_digest = NULL, expires_at = ?
+WHERE id = ? AND site_id = ? AND code_digest = ? AND expires_at > ?;
+
+authorized:
+SELECT id, expires_at, share_plants, share_workspace, resource_revision, file_revision FROM shared_device WHERE site_id = ? AND token_digest = ? AND expires_at > ?;
+
+renameDevice:
+UPDATE shared_device SET label = :label
+WHERE site_id = :site AND id = :device AND token_digest IS NOT NULL AND expires_at > :now;
+
+setPlantAccess:
+UPDATE shared_device SET share_plants = :allowed,
+    share_workspace = CASE WHEN :allowed = 0 THEN 0 ELSE share_workspace END,
+    resource_revision = resource_revision + CASE WHEN share_plants = :allowed THEN 0 ELSE 1 END
+WHERE site_id = :site AND id = :device AND token_digest IS NOT NULL AND expires_at > :now;
+
+setWorkspaceAccess:
+UPDATE shared_device SET share_workspace = :allowed,
+    resource_revision = resource_revision + CASE WHEN share_workspace = :allowed THEN 0 ELSE 1 END
+WHERE site_id = :site AND id = :device AND token_digest IS NOT NULL AND expires_at > :now
+    AND (share_plants = 1 OR :allowed = 0);
+
+revoke:
+DELETE FROM shared_device WHERE site_id = ? AND id = ?;
+
+insertNote:
+INSERT INTO site_journal(id, site_id, device_id, operation_id, title, body, occurred_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+receipt:
+SELECT * FROM site_journal WHERE device_id = ? AND operation_id = ?;
+
+recent:
+SELECT * FROM site_journal WHERE site_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 50;
+
+transferNotes:
+SELECT * FROM site_journal WHERE site_id = :site AND id > :after ORDER BY id LIMIT :pageSize;
+
+existingNotes:
+SELECT id FROM site_journal WHERE id IN ?;
+
+lastSequence:
+SELECT max(sequence) FROM site_journal WHERE site_id = ?;
+
+changes:
+SELECT * FROM site_journal WHERE site_id = ? AND sequence > ? ORDER BY sequence LIMIT 51;
+
+grantOwner:
+SELECT id FROM shared_device WHERE id = ? AND site_id = ? AND token_digest IS NOT NULL AND expires_at > ?;
+
+resourceAccessChanged:
+UPDATE shared_device SET resource_revision = resource_revision + 1 WHERE id = ?;
+
+invalidateSelectedFile:
+UPDATE shared_device SET file_revision = file_revision + 1, selection_digest = NULL, selection_until = NULL
+WHERE id = :device AND EXISTS (
+    SELECT 1 FROM shared_file WHERE device_id = :device AND document_id = :document AND selected = 1
+);
+
+markSelectedFiles:
+UPDATE shared_file SET selected = CASE WHEN document_id IN :documents THEN 1 ELSE 0 END WHERE device_id = :device;
+
+selectFiles:
+UPDATE shared_device SET selection_digest = ?, selection_until = ? WHERE id = ?;
+
+validSelection:
+SELECT EXISTS(SELECT 1 FROM shared_device WHERE id = ? AND selection_digest = ? AND selection_until > ?);
+
+sharedItems:
+SELECT i.* FROM shared_stock g JOIN stock_item i ON i.id = g.item_id
+WHERE g.device_id = ? ORDER BY i.name, i.id LIMIT 100;
+
+grantItem:
+INSERT OR IGNORE INTO shared_stock(device_id, item_id) SELECT :device, id FROM stock_item WHERE id = :item;
+
+removeItem:
+DELETE FROM shared_stock WHERE device_id = ? AND item_id = ?;
+
+grantFile:
+INSERT OR IGNORE INTO shared_file(device_id, document_id, sha256) VALUES (?, ?, ?);
+
+removeFile:
+DELETE FROM shared_file WHERE device_id = ? AND document_id = ?;
+
+grantedFiles:
+SELECT d.id, d.name, d.byte_count, d.mime_type, g.sha256 FROM shared_file g
+JOIN document d ON d.id = g.document_id
+WHERE g.device_id = ? AND d.byte_count BETWEEN 1 AND 2097152
+AND NOT EXISTS (SELECT 1 FROM journal_entry e WHERE e.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM plant_file p WHERE p.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM strain_photo s WHERE s.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM location_photo s WHERE s.document_id = d.id)
+ORDER BY d.name, d.id LIMIT 30;
+
+shareableDocuments:
+SELECT d.id, d.name, d.mime_type, d.byte_count, d.created_at FROM document d
+WHERE d.byte_count BETWEEN 1 AND 2097152
+AND d.id NOT IN (SELECT document_id FROM historical_document)
+AND NOT EXISTS (SELECT 1 FROM journal_entry e WHERE e.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM plant_file p WHERE p.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM strain_photo s WHERE s.document_id = d.id)
+AND NOT EXISTS (SELECT 1 FROM location_photo s WHERE s.document_id = d.id)
+ORDER BY d.created_at DESC, d.id LIMIT :count OFFSET :start;
+
+managedItems:
+SELECT item_id FROM shared_stock WHERE device_id = ? AND can_manage = 1;
+
+setManagement:
+UPDATE shared_stock SET can_manage = ? WHERE device_id = ? AND item_id = ?;
+
+managedBalances:
+SELECT i.*, (SELECT count(*) + 1 FROM stock_movement m WHERE m.item_id = i.id) AS revision
+FROM shared_stock g JOIN stock_item i ON i.id = g.item_id
+WHERE g.device_id = :device AND g.can_manage = 1 AND (:item = '' OR g.item_id = :item)
+ORDER BY i.name, i.id LIMIT 100;
+
+stockReceipt:
+SELECT r.item_version, m.id, m.item_id, m.delta
+FROM shared_stock_receipt r JOIN stock_movement m ON m.id = r.movement_id
+WHERE r.device_id = ? AND r.request_id = ?;
+
+saveStockReceipt:
+INSERT INTO shared_stock_receipt(device_id, request_id, movement_id, item_version) VALUES (?, ?, ?, ?);
+
+hasMovement:
+SELECT EXISTS(SELECT 1 FROM stock_movement WHERE id = ?);
+
+grantHistory:
+INSERT OR IGNORE INTO shared_plant_history(device_id, plant_id)
+SELECT d.id, p.id FROM shared_device d JOIN plant p ON p.site_id = d.site_id
+WHERE d.id = ? AND p.id = ? AND d.share_plants = 1;
+
+removeHistory:
+DELETE FROM shared_plant_history WHERE device_id = ? AND plant_id = ?;
+
+clearHistories:
+DELETE FROM shared_plant_history WHERE device_id = ?;
+
+sharedPhotoPlant:
+SELECT e.plant_id FROM journal_entry e
+JOIN shared_plant_history h ON h.plant_id = e.plant_id
+WHERE h.device_id = ? AND e.document_id = ? LIMIT 1;
+
+reminderHours:
+SELECT reminder_hours FROM shared_device WHERE id = ? AND share_workspace = 1;
+
+setReminderHours:
+UPDATE shared_device SET reminder_hours = ? WHERE id = ? AND share_workspace = 1;
+
+upcoming:
+SELECT r.id, r.plant_id, r.label, r.due_at, coalesce(p.name, p.strain_name) AS title, p.stage
+FROM pending_reminder r JOIN plant_dashboard p ON p.id = r.plant_id
+WHERE p.site_id = :site AND p.stage <> 'archived' AND r.due_at <= :until
+AND ((:manual = 1 AND r.reminder_stage IS NULL) OR (:cycle = 1 AND r.reminder_stage IS NOT NULL))
+AND (:term = '' OR instr(lower(r.label), :term) OR instr(lower(coalesce(p.name, p.strain_name)), :term))
+ORDER BY r.due_at, r.id LIMIT :count OFFSET :start;
+
+savePoint:
+INSERT OR REPLACE INTO guest_restore_point(device_id, plant_id, name, room, zone, saved_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+restorePoints:
+SELECT g.*, coalesce(p.name, p.strain_name) AS title
+FROM guest_restore_point g JOIN plant_dashboard p ON p.id = g.plant_id
+WHERE g.device_id = :device AND p.site_id = :site AND p.stage <> 'archived'
+AND (:term = '' OR instr(lower(coalesce(p.name, p.strain_name)), :term))
+ORDER BY g.saved_at DESC, g.plant_id LIMIT :count OFFSET :start;
+
+restorePoint:
+SELECT * FROM guest_restore_point WHERE device_id = ? AND plant_id = ?;
+
+removePoint:
+DELETE FROM guest_restore_point WHERE device_id = ? AND plant_id = ?;
+
+clearPoints:
+DELETE FROM guest_restore_point WHERE device_id = ?;

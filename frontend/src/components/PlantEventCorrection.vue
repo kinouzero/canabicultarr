@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantActionIdentity from './PlantActionIdentity.vue';
 import { computed, ref, useId } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NButton, NInput, NSelect } from 'naive-ui';
@@ -12,7 +13,7 @@ import AppSwitch from './AppSwitch.vue';
 import CollectionPagination from './CollectionPagination.vue';
 import FormDialog from './FormDialog.vue';
 
-const props = defineProps<{ plant: Plant; event: PlantEvent }>();
+const props = defineProps<{ plant: Plant; event: PlantEvent; action: string; actionIcon: string }>();
 const emit = defineEmits<{ close: []; saved: [removed: boolean]; accessLost: [cause: ApiError] }>();
 const { t, te, locale } = useI18n();
 const id = useId();
@@ -96,32 +97,39 @@ else if (event.maintenance) void plantsApi.maintenanceTypes().then(names => { cu
 <template>
  <FormDialog visible size="compact" :icon="editable ? 'edit' : 'journal'" :title="t(editable ? 'plants.correction.edit' : 'plants.correction.history')" :close-label="t('actions.close')" :busy="saving" :error="error" @update:visible="emit('close')">
   <form :id="id" class="dialog-form revision" @submit.prevent="save">
-   <strong>{{ plant.name }} · {{ formatDateTime(event.occurredAt, locale) }}</strong>
+   <div class="revision-context">
+    <PlantActionIdentity :plant="plant" />
+    <span class="revision-action"><AppIcon :name="actionIcon" />{{ action }}</span>
+    <time v-if="!editable || removing" :datetime="event.occurredAt">{{ formatDateTime(event.occurredAt, locale) }}</time>
+   </div>
    <template v-if="editable">
     <template v-if="!removing">
-    <label class="field">{{ t('plants.occurredAt') }}
-     <input v-model="occurredAt" type="datetime-local" required :max="instanceDateInput(new Date()).slice(0, 16)" :disabled="saving" />
-    </label>
-    <template v-if="event.watering">
-     <label class="field">{{ t('plants.fertilizers.volume') }}
-      <input :value="volume" type="number" step="0.001" min="0.001" max="1000000" inputmode="decimal" :required="fertilized && products.length > 0" :disabled="saving || stockLocked" @input="volume = ($event.target as HTMLInputElement).value" />
-     </label>
-     <AppSwitch v-model="fertilized" :disabled="saving || stockLocked">{{ t('plants.watering.with') }}</AppSwitch>
-    </template>
-    <template v-if="showProducts">
-     <label v-for="row in products" :key="row.movementId" class="field">{{ row.name }} · {{ event.watering ? t('plants.fertilizers.dose', {unit: row.unit}) : row.unit }}
-      <input :value="row.amount" type="number" step="0.001" min="0.001" max="1000000" inputmode="decimal" required :disabled="saving || stockLocked" @input="row.amount = ($event.target as HTMLInputElement).value" />
-     </label>
-    </template>
-    <small v-if="products.length">{{ t(stockLocked ? 'plants.correction.stockRights' : 'plants.correction.help') }}</small>
-    <div v-if="event.maintenance" class="field">
-     <span :id="id+'-type'">{{ t('plants.maintenance.type') }}</span>
-     <NSelect v-model:value="type" :aria-labelledby="id+'-type'" :options="types" filterable tag :disabled="saving" />
-    </div>
-    <div class="field">
-     <label :for="id+'-comment'">{{ t('plants.comment') }}</label>
-     <NInput v-model:value="comment" type="textarea" :input-props="{ id: id+'-comment' }" :autosize="{minRows:2,maxRows:5}" :maxlength="2000" placeholder="" :disabled="saving" />
-    </div>
+     <div class="dialog-form-grid">
+      <div class="field" :class="{ 'dialog-wide': !event.watering && !event.maintenance }">
+       <label :for="id+'-date'">{{ t('plants.occurredAt') }}</label>
+       <input :id="id+'-date'" v-model="occurredAt" type="datetime-local" required :max="instanceDateInput(new Date()).slice(0, 16)" :disabled="saving" />
+      </div>
+      <div v-if="event.watering" class="field">
+       <label :for="id+'-volume'">{{ t('plants.fertilizers.volume') }}</label>
+       <input :id="id+'-volume'" :value="volume" type="number" step="0.001" min="0.001" max="1000000" inputmode="decimal" :required="fertilized && products.length > 0" :disabled="saving || stockLocked" @input="volume = ($event.target as HTMLInputElement).value" />
+      </div>
+      <div v-if="event.maintenance" class="field">
+       <label :id="id+'-type'">{{ t('plants.maintenance.type') }}</label>
+       <NSelect v-model:value="type" :aria-labelledby="id+'-type'" :options="types" filterable tag :disabled="saving" />
+      </div>
+     </div>
+     <AppSwitch v-if="event.watering" v-model="fertilized" :disabled="saving || stockLocked">{{ t('plants.watering.with') }}</AppSwitch>
+     <div v-if="showProducts && products.length" class="dialog-form-grid">
+      <div v-for="(row, index) in products" :key="row.movementId" class="field" :class="{ 'dialog-wide': products.length === 1 }">
+       <label :for="id+'-amount-'+index">{{ row.name }} · {{ event.watering ? t('plants.fertilizers.dose', {unit: row.unit}) : row.unit }}</label>
+       <input :id="id+'-amount-'+index" :value="row.amount" type="number" step="0.001" min="0.001" max="1000000" inputmode="decimal" required :disabled="saving || stockLocked" @input="row.amount = ($event.target as HTMLInputElement).value" />
+      </div>
+     </div>
+     <small v-if="products.length">{{ t(stockLocked ? 'plants.correction.stockRights' : 'plants.correction.help') }}</small>
+     <div class="field">
+      <label :for="id+'-comment'">{{ t('plants.comment') }}</label>
+      <textarea :id="id+'-comment'" v-model="comment" rows="3" maxlength="2000" :disabled="saving" />
+     </div>
     </template>
     <p v-else role="alert">{{ t('plants.correction.confirmRemove') }}</p>
     <div class="field">
@@ -133,7 +141,7 @@ else if (event.maintenance) void plantsApi.maintenanceTypes().then(names => { cu
     <template #icon><AppIcon name="journal" /></template>{{ t('plants.correction.show') }}
    </NButton>
    <section v-if="history" class="changes">
-    <strong>{{ t('plants.correction.history') }}</strong>
+    <strong v-if="editable">{{ t('plants.correction.history') }}</strong>
     <article v-for="change in history.data" :key="change.version">
      <small>{{ formatDateTime(change.recordedAt, locale) }} · {{ t('plants.correction.author') }} <abbr :title="change.actorId">#{{ change.actorId.slice(0,8) }}</abbr></small>
      <strong>{{ change.reason }}</strong>
@@ -144,9 +152,9 @@ else if (event.maintenance) void plantsApi.maintenanceTypes().then(names => { cu
    </section>
   </form>
   <template v-if="editable" #footer>
-   <div class="dialog-actions">
-    <NButton v-if="!removing" type="error" secondary :disabled="saving" @click="removing = true; error = ''"><template #icon><AppIcon name="trash"/></template>{{ t('actions.delete') }}</NButton>
-    <NButton :disabled="saving" @click="removing ? removing = false : emit('close')"><template #icon><AppIcon name="close"/></template>{{ t('actions.cancel') }}</NButton>
+   <div class="revision-actions" :class="{ removing }">
+    <NButton v-if="!removing" class="remove" :aria-label="t('actions.delete')" :title="t('actions.delete')" type="error" secondary :disabled="saving" @click="removing = true; error = ''"><template #icon><AppIcon name="trash"/></template>{{ t('actions.delete') }}</NButton>
+    <NButton class="cancel" :aria-label="t('actions.cancel')" :title="t('actions.cancel')" :disabled="saving" @click="removing ? removing = false : emit('close')"><template #icon><AppIcon name="close"/></template>{{ t('actions.cancel') }}</NButton>
     <NButton :type="removing ? 'error' : 'primary'" attr-type="submit" :form="id" :disabled="!reason.trim() || saving || loading" :loading="saving"><template #icon><AppIcon :name="removing ? 'trash' : 'save'"/></template>{{ t(removing ? 'plants.correction.remove' : 'plants.correction.save') }}</NButton>
    </div>
   </template>
@@ -154,6 +162,25 @@ else if (event.maintenance) void plantsApi.maintenanceTypes().then(names => { cu
 </template>
 <style scoped>
 .revision, .changes { display:grid; grid-template-columns: minmax(0, 1fr); gap:var(--ui-content-gap); overflow-wrap:anywhere; }
-.revision small { color:var(--theme-muted); }
+.revision-context { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.revision-context .plant-action-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin-right: auto; }
+.revision-context :deep(.record-reference) { margin-top: 0; }
+.revision-context time { flex-basis: 100%; color: var(--theme-muted); font-size: .78rem; }
+.revision-action { display: inline-flex; align-items: center; gap: var(--ui-icon-gap); padding: var(--space-1) var(--space-2); background: var(--theme-subtle); border-radius: 1rem; font-size: .75rem; }
+.revision-action svg { flex: none; width: 1rem; height: 1rem; }
+.revision .field { grid-template-columns: minmax(0, 1fr); align-self: end; }
+.revision input { min-width: 0; max-width: 100%; }
+.revision textarea { field-sizing: content; min-height: calc(2lh + 1.125rem); max-height: calc(5lh + 1.125rem); }
+.revision-actions { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); width: 100%; }
+.revision-actions .remove { margin-right: auto; }
+.revision-actions :deep(.n-button__icon) { margin: 0; }
+@container (max-width: 22rem) {
+ .revision-actions .remove, .removing .cancel { width: 2.5rem; padding: 0; }
+ .revision-actions .remove :deep(.n-button__content), .removing .cancel :deep(.n-button__content) { display: none; }
+}
+@container (max-width: 17.5rem) {
+ .revision-actions .cancel { width: 2.5rem; padding: 0; }
+ .revision-actions .cancel :deep(.n-button__content) { display: none; }
+}
 .changes article { display:grid; gap:var(--space-1); background:var(--theme-subtle); padding:var(--space-3); border-radius:.65rem; font-size:.8rem; }
 </style>

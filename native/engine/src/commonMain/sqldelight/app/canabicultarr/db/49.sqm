@@ -1,0 +1,14 @@
+-- Deleting a plant preserves its measurement history without making it a site reading.
+ALTER TABLE local_reading ADD COLUMN former_plant_id TEXT;
+CREATE INDEX reading_plant ON local_reading(plant_id) WHERE plant_id IS NOT NULL;
+
+DROP VIEW local_channels;
+CREATE VIEW local_channels AS
+SELECT c.id, a.site_id, a.plant_id, a.name AS asset, c.name, c.kind, c.unit, c.low, c.high, c.favorite_rank,
+       r.measured_at, r.value, r.quality
+FROM asset_channel c JOIN site_asset a ON c.asset_id = a.id
+LEFT JOIN local_reading r ON r.id = (
+    SELECT id FROM local_reading WHERE channel_id = c.id AND plant_id IS a.plant_id AND former_plant_id IS NULL
+    ORDER BY measured_at DESC, id LIMIT 1
+)
+WHERE a.enabled = 1 AND c.enabled = 1;

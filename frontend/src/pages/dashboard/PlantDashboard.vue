@@ -111,6 +111,8 @@ const siteCatalog = useReferenceOptions({
  onError: cause => { if (cause instanceof ApiError && [401, 403].includes(cause.status)) failure(cause); },
 });
 const siteOptions = siteCatalog.options;
+const backgroundFailed = ref(false);
+const refreshFailed = computed(() => backgroundFailed.value || error.value || siteCatalog.failed.value);
 async function sitePage(search: string, page: number) {
  const result = await locationsApi.list('sites', search, page);
  // Ancestor sites remain navigable when access is limited to a room or zone.
@@ -187,20 +189,37 @@ function visibleGroups() {
  return groups.value.flatMap(room => disclosures.value[disclosureKey('room', room.id)]
   ? room.zones.filter(zone => zone.id === 'room' || disclosures.value[disclosureKey('zone', zone.key)]).map(zone => zone.key) : []);
 }
+const previewBatchSize = 25;
+function readMetadata(id: string, snapshot: DashboardFilters, signal: AbortSignal) {
+ return plantDashboardApi.read(id, snapshot, { metadataOnly: true, roomPage: roomPage.value, zonePages: zonePages.value, signal });
+}
+function applyMetadata(result: PlantDashboardPage) {
+ backgroundFailed.value = false;
+ error.value = '';
+ data.value = result;
+ roomPage.value = result.room_meta?.current_page ?? 1;
+ strainOptions.value = result.filterOptions?.strains ?? [];
+ updatedAt.value = new Date().toISOString();
+}
+async function readPreviews(id: string, keys: string[], snapshot: DashboardFilters, signal: AbortSignal) {
+ const result = await plantDashboardApi.previews(id, keys, snapshot, signal);
+ const rows: Record<string, PlantDashboardPage['data']> = {};
+ for (const key of keys) rows[key] = [];
+ for (const plant of result.data) rows[plant.location.type + ':' + plant.location.id]?.push(plant);
+ return rows;
+}
 async function ensurePreviews(keys: string[]) {
  const pending = [...new Set(keys)].filter(key => data.value?.groups?.[key] && !previewStates[key]);
  if (!pending.length || !site.value || !dashboardController) return;
  const current = sequence; const id = site.value.id; const signal = dashboardController.signal; const snapshot = criteria.value;
  pending.forEach(key => { previewStates[key] = 'loading'; });
- for (let offset = 0; offset < pending.length; offset += 25) {
-  const batch = pending.slice(offset, offset + 25);
+ for (let offset = 0; offset < pending.length; offset += previewBatchSize) {
+  const batch = pending.slice(offset, offset + previewBatchSize);
   try {
-   const result = await plantDashboardApi.previews(id, batch, snapshot, signal);
+   const rows = await readPreviews(id, batch, snapshot, signal);
    if (current !== sequence || signal.aborted) return;
-   for (const key of batch) {
-    previewRows.value[key] = result.data.filter(plant => `${plant.location.type}:${plant.location.id}` === key);
-    previewStates[key] = 'ready';
-   }
+   Object.assign(previewRows.value, rows);
+   batch.forEach(key => { previewStates[key] = 'ready'; });
   } catch (cause) {
    if (current !== sequence || signal.aborted) return;
    if (cause instanceof ApiError && [401, 403].includes(cause.status)) { failure(cause); return; }
@@ -234,12 +253,12 @@ async function load() {
  dashboardController?.abort(); dashboardController = new AbortController();
  const current = ++sequence; const id = site.value.id; loading.value = true; error.value = '';
  try {
-  const result = await plantDashboardApi.read(id, criteria.value, { metadataOnly: true, roomPage: roomPage.value, zonePages: zonePages.value, signal: dashboardController.signal });
+  const result = await readMetadata(id, criteria.value, dashboardController.signal);
   if (current !== sequence) return;
   manualPicks.clear();
-  data.value = result; roomPage.value = result.room_meta?.current_page ?? 1; previewRows.value = {};
+  applyMetadata(result);
+  previewRows.value = {};
   for (const key of Object.keys(previewStates)) delete previewStates[key];
-  strainOptions.value = result.filterOptions?.strains ?? []; updatedAt.value = new Date().toISOString();
   if (!linked() && filters.strainId && !strainOptions.value.some(row => row.id === filters.strainId)) {
    filters.strainId = ''; rememberFilters(); return;
   }
@@ -298,13 +317,46 @@ function refreshDashboard() {
  if (planningMode.value && planning.value) return planning.value.reload();
  return initialize();
 }
+let polling = false;
+function refreshPaused() {
+ return document.hidden || loading.value || planningMode.value || batchOpen.value || batchSelection.value.length
+  || creatingPlant.value || dialogOpen.value || channelTarget.value || Object.values(previewStates).includes('loading')
+  || document.querySelector('[role="dialog"][aria-modal="true"], [role="combobox"][aria-expanded="true"]');
+}
+async function refreshVisible() {
+ if (polling || !site.value || !dashboardController || refreshPaused()) return;
+ if (!data.value) return load();
+ const id = site.value.id; const snapshot = criteria.value; const signal = dashboardController.signal;
+ const current = sequence;
+ const obsolete = () => current !== sequence || signal.aborted || snapshot !== criteria.value || site.value?.id !== id;
+ polling = true;
+ try {
+  // Stage a complete refresh so keyed cards stay mounted while previews are in flight.
+  const result = await readMetadata(id, snapshot, signal);
+  if (obsolete() || refreshPaused()) return;
+  const keys = visibleGroups().filter(key => result.groups?.[key]);
+  const rows: Record<string, PlantDashboardPage['data']> = {};
+  for (let offset = 0; offset < keys.length; offset += previewBatchSize) {
+   Object.assign(rows, await readPreviews(id, keys.slice(offset, offset + previewBatchSize), snapshot, signal));
+   if (obsolete() || refreshPaused()) return;
+  }
+  if (visibleGroups().some(key => result.groups?.[key] && !rows[key])) return;
+  applyMetadata(result);
+  previewRows.value = rows;
+  for (const key of Object.keys(previewStates)) if (!rows[key]) delete previewStates[key];
+  for (const key of keys) previewStates[key] = 'ready';
+  void ensurePreviews(visibleGroups());
+ } catch (cause) {
+  // Keep the last successful snapshot on transient errors and retry on the next tick.
+  if (obsolete()) return;
+  if (cause instanceof ApiError && [401, 403].includes(cause.status)) failure(cause);
+  else if (cause instanceof ApiError && cause.status === 422 && !refreshPaused()) await load();
+  else backgroundFailed.value = true;
+ } finally { polling = false; }
+}
 onMounted(() => {
  void initialize();
- interval = setInterval(() => {
-  if (document.hidden || loading.value || !site.value || planningMode.value) return;
-  if (batchOpen.value || batchSelection.value.length || creatingPlant.value || dialogOpen.value) return;
-  void load();
- }, 60_000);
+ interval = setInterval(refreshVisible, 60_000);
 });
 onUnmounted(() => { dashboardController?.abort(); sequence++; if (interval) clearInterval(interval); });
 
@@ -339,7 +391,7 @@ const selectionHeader = ref<HTMLElement | null>(null);
   <div class="dashboard-top">
    <div class="home-heading">
     <PageTitle :icon="planningMode ? 'calendar' : 'leaf'">{{ t(planningMode ? 'plantHome.planningTitle' : 'plantHome.title') }}</PageTitle>
-    <small v-if="!planningMode && updatedAt" class="metric-updated" :class="{ 'refresh-failed': error || siteCatalog.failed.value }"><AppIcon :name="error || siteCatalog.failed.value ? 'warning' : 'clock'" /><span>{{ t(error || siteCatalog.failed.value ? 'plantHome.refreshFailed' : 'plantHome.updated') }} <time :datetime="updatedAt" :title="formatDateTime(updatedAt, locale)">{{ formatDateTime(updatedAt, locale, 'time') }}</time></span></small>
+    <small v-if="!planningMode && updatedAt" class="metric-updated" :class="{ 'refresh-failed': refreshFailed }"><AppIcon :name="refreshFailed ? 'warning' : 'clock'" /><span>{{ t(refreshFailed ? 'plantHome.refreshFailed' : 'plantHome.updated') }} <time :datetime="updatedAt" :title="formatDateTime(updatedAt, locale)">{{ formatDateTime(updatedAt, locale, 'time') }}</time></span></small>
    </div>
    <div class="dashboard-toolbar"><div class="site-controls"><label class="site-selector" for="dashboard-site"><AppIcon :name="locationIcons.site" /><span class="site-label">{{ t('plantHome.site') }}</span><select v-app-select="{ filter: $t('selectControl.filter'), empty: $t('selectControl.empty'), query: siteCatalog.query.value, onSearch: siteCatalog.search, pending: siteCatalog.loading.value || siteCatalog.failed.value, failed: siteCatalog.failed.value, more: siteCatalog.more.value && !siteCatalog.failed.value ? { label: siteCatalog.loading.value ? t('selectControl.loading') : t('selectControl.more'), load: siteCatalog.loadMore } : undefined }" id="dashboard-site" :aria-label="t('plantHome.chooseSite')" :value="site?.id ?? ''" :disabled="loadingSites || !siteCatalog.initialized.value" @change="choose(($event.target as HTMLSelectElement).value)"><option v-if="!siteOptions.length" value="">{{ t(loadingSites ? 'plantHome.loading' : noSites ? 'plantHome.noSites' : 'plantHome.chooseSite') }}</option><option v-for="option in siteOptions" :key="option.id" :value="option.id" :disabled="siteCatalog.loading.value || siteCatalog.failed.value || option.disabled">{{ option.name }}</option></select></label></div>
    <div ref="selectionHeader" class="page-actions dashboard-actions">

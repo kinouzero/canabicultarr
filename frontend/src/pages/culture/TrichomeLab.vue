@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, inject, onBeforeUnmount, ref, shallowRe
 import { NButton, NCard } from 'naive-ui';
 import { useI18n } from 'vue-i18n';
 import type { ApiError } from '../../api/auth';
+import { plantTitle } from '../../lib/plant-title';
 import { plantsApi, type Plant } from '../../api/plants';
 import type { ReferenceOption } from '../../api/sensors';
 import AppIcon from '../../components/AppIcon.vue';
@@ -36,7 +37,7 @@ let worker: Worker | undefined;
 
 async function listPlants(search: string, page: number) {
  const result = await plantsApi.list(search, page, 'all');
- return { ...result, data: result.data.map(plant => ({ id: plant.id, name: plant.name, detail: '#' + plant.id.slice(0, 8) })) };
+ return { ...result, data: result.data.map(plant => ({ id: plant.id, name: plantTitle(plant), detail: '#' + plant.id.slice(0, 8) })) };
 }
 
 function clear() {

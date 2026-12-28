@@ -128,7 +128,7 @@ class LifecycleDefinition
             $fail();
         }
         $actions = [];
-        $reserved = ['created', 'updated', 'imported', 'trello_comment', 'matured', 'watered', 'maintained'];
+        $reserved = ['created', 'updated', 'imported', 'trello_comment', 'matured', 'watered', 'maintained', 'container_changed'];
         foreach ($stages as $stage) {
             if (in_array($stage['id'], ['planned', 'archived']) && ($stage['watering'] || $stage['maintenance'] || $stage['flush'])) {
                 $fail();

@@ -2,11 +2,15 @@
 
 namespace App\Services;
 
+use App\Enums\DelegatedPermission;
+use App\Exceptions\InventoryException;
 use App\Models\InventoryBalance;
 use App\Models\InventoryMovement;
 use App\Models\StorageLocation;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class InventoryLocations
@@ -38,6 +42,41 @@ class InventoryLocations
         }
 
         return $location;
+    }
+
+    // Storage locations have no version column. Timestamps alone miss same-second changes.
+    public static function revision(StorageLocation $location): string
+    {
+        return hash('sha256', json_encode([
+            $location->name, $location->description, $location->is_archived, $location->getRawOriginal('updated_at'),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    public function save(User $user, array $data, ?StorageLocation $target = null, ?string $revision = null): StorageLocation
+    {
+        return DB::transaction(function () use ($user, $data, $target, $revision) {
+            $actor = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if ($actor->session_version !== $user->session_version || ! $actor->hasOperationalPermission(DelegatedPermission::Inventory)) {
+                abort(403);
+            }
+            $this->assertGlobal($actor);
+            $location = $target ? StorageLocation::whereKey($target->id)->lockForUpdate()->firstOrFail() : new StorageLocation;
+            if ($revision !== null && $revision !== self::revision($location)) {
+                throw new InventoryException('inventory.errors.conflict');
+            }
+            $location->fill($data);
+            $location->name = trim($location->name);
+            if ($location->name === '') {
+                throw ValidationException::withMessages(['name' => 'inventory.validation.nameInvalid']);
+            }
+            if ($location->is_archived && InventoryBalance::withoutGlobalScopes()->where('storage_location_id', $location->id)->where('quantity_units', '>', 0)->exists()) {
+                throw new InventoryException('inventory.errors.stockRemaining');
+            }
+            $location->save();
+            Log::notice('inventory.location_saved', ['location_uuid' => $location->id, 'actor_uuid' => $actor->uuid]);
+
+            return $location;
+        });
     }
 
     public function normalize(?array $ids): ?array

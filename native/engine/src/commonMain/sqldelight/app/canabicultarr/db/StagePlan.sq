@@ -1,0 +1,42 @@
+strainRules:
+SELECT * FROM strain_stage_rule WHERE strain_id = ?;
+
+removeOverride:
+DELETE FROM strain_stage_rule WHERE strain_id = ? AND stage = ?;
+
+insertOverride:
+INSERT INTO strain_stage_rule VALUES (?, ?, ?, ?, ?);
+
+stageDestinations:
+SELECT d.stage, d.room_id, d.zone_id, r.name AS room, z.name AS zone
+FROM stage_destination d JOIN local_room r ON r.id = d.room_id
+LEFT JOIN local_zone z ON z.id = d.zone_id
+WHERE d.site_id = ?;
+
+availableTargets:
+SELECT r.id AS room_id, r.name AS room, z.id AS zone_id, z.name AS zone
+FROM local_room r LEFT JOIN local_zone z ON r.id = z.room_id
+WHERE r.site_id = :site AND (instr(r.name_key, :term) > 0 OR instr(z.name_key, :term) > 0)
+UNION ALL
+SELECT r.id, r.name, NULL, NULL FROM local_room r WHERE r.site_id = :site
+AND instr(r.name_key, :term) > 0 AND EXISTS (SELECT 1 FROM local_zone z WHERE z.room_id = r.id)
+ORDER BY room, zone, room_id, zone_id LIMIT :n OFFSET :off;
+
+removeDestination:
+DELETE FROM stage_destination WHERE site_id = ? AND stage = ?;
+
+insertDestination:
+INSERT INTO stage_destination VALUES (?, ?, ?, ?);
+
+-- An explicit zero skips the reminder even when the global stage has a duration.
+plan:
+SELECT coalesce(o.days, g.days) AS days, coalesce(o.reminder, g.reminder) AS reminder,
+       d.room_id, d.zone_id
+FROM plant p
+LEFT JOIN strain_stage_rule o ON o.strain_id = p.strain_id AND o.stage = :stage
+LEFT JOIN stage_rule g ON g.stage = :stage
+LEFT JOIN stage_destination d ON d.site_id = p.site_id AND d.stage = :stage
+WHERE p.id = :plant;
+
+currentPlace:
+SELECT room_id, zone_id FROM plant_placement WHERE plant_id = ? ORDER BY sequence DESC LIMIT 1;

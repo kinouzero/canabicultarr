@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { ambientReading, type LightReading } from './light-meter';
+import { ambientReading } from './light-meter';
 
 interface AmbientSensor extends EventTarget {
  readonly illuminance: number | null;
@@ -7,13 +7,14 @@ interface AmbientSensor extends EventTarget {
  stop(): void;
 }
 type SensorConstructor = new (options: { frequency: number }) => AmbientSensor;
+type SensorIssue = 'insecure' | 'noSensor' | 'blocked' | 'unavailable';
 
-export function useAmbientLight(onReading: (reading: LightReading | null) => void) {
+export function useAmbientLight() {
  const Sensor = (window as Window & { AmbientLightSensor?: SensorConstructor }).AmbientLightSensor;
- const supported = typeof Sensor === 'function';
- const selected = ref(supported);
+ const supported = window.isSecureContext && typeof Sensor === 'function';
+ const issue = ref<SensorIssue | null>(!window.isSecureContext ? 'insecure' : !supported ? 'noSensor' : null);
+ const lux = ref<number | null>(null);
  const listening = ref(false);
- const unavailable = ref(false);
  let sensor: AmbientSensor | null = null;
  let timeout: number | undefined;
 
@@ -22,42 +23,38 @@ export function useAmbientLight(onReading: (reading: LightReading | null) => voi
   const previous = sensor;
   sensor = null;
   listening.value = false;
+  lux.value = null;
   previous?.stop();
-  onReading(null);
  }
 
- function useCamera() {
+ function fail(error?: unknown) {
+  const name = error instanceof DOMException ? error.name : '';
+  issue.value = name === 'NotAllowedError' || name === 'SecurityError' ? 'blocked' : 'unavailable';
   stop();
-  selected.value = false;
  }
 
  function start() {
-  if (!Sensor || sensor || document.hidden) return;
-  selected.value = listening.value = true;
-  unavailable.value = false;
-  onReading(null);
+  if (!supported || !Sensor || sensor || document.hidden) return;
+  issue.value = null;
+  listening.value = true;
   try {
    const current = new Sensor({ frequency: 4 });
    sensor = current;
-   const fallback = () => {
-    if (sensor !== current) return;
-    unavailable.value = true;
-    useCamera();
-   };
    current.addEventListener('reading', () => {
     if (sensor !== current) return;
     const value = ambientReading(current.illuminance);
-    if (!value) return fallback();
+    if (value === null) return fail();
     window.clearTimeout(timeout);
-    onReading(value);
+    lux.value = value;
    });
-   current.addEventListener('error', fallback, { once: true });
-   // Some browsers expose the constructor even when the device has no sensor.
-   timeout = window.setTimeout(fallback, 3000);
+   current.addEventListener('error', event => {
+    if (sensor === current) fail((event as Event & { error?: DOMException }).error);
+   }, { once: true });
+   // Browsers may expose the API even if no sensor is installed.
+   timeout = window.setTimeout(() => { if (sensor === current) fail(); }, 3000);
    current.start();
-  } catch {
-   unavailable.value = true;
-   useCamera();
+  } catch (error) {
+   fail(error);
   }
  }
 
@@ -74,5 +71,5 @@ export function useAmbientLight(onReading: (reading: LightReading | null) => voi
   window.removeEventListener('pagehide', onHide);
   if (sensor) stop();
  });
- return { supported, selected, listening, unavailable, start, stop, useCamera };
+ return { supported, listening, issue, lux, start, stop };
 }

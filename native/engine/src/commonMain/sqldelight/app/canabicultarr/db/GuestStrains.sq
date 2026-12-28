@@ -1,0 +1,22 @@
+-- A strain is shared only while this site has a non-archived plant of that strain.
+visibleStrains:
+SELECT s.id, s.name FROM strain s
+WHERE s.id IN (
+    SELECT strain_id FROM plant_dashboard WHERE site_id = :site AND category <> 'archived'
+)
+AND (:term = '' OR instr(s.name_key, :term) > 0 OR instr(s.id, :term) > 0)
+ORDER BY s.name_key, s.id LIMIT :n OFFSET :off;
+
+visibleStrain:
+SELECT s.name, s.traits FROM strain s
+WHERE s.id = :strain AND EXISTS (
+    SELECT 1 FROM plant_dashboard
+    WHERE site_id = :site AND strain_id = s.id AND category <> 'archived'
+);
+
+visibleMembers:
+SELECT id, name, strain_name, stage, room, zone FROM plant_dashboard
+WHERE site_id = :site AND strain_id = :strain AND category <> 'archived'
+AND (:term = '' OR instr(lower(coalesce(name, strain_name)), :term) > 0 OR instr(id, :term) > 0
+    OR instr(lower(room), :term) > 0 OR instr(lower(zone), :term) > 0)
+ORDER BY lower(coalesce(name, strain_name)), id LIMIT :n OFFSET :off;

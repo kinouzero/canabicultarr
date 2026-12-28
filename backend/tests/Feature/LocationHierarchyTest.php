@@ -45,6 +45,20 @@ class LocationHierarchyTest extends TestCase
         return [$site, $room, $zone];
     }
 
+    public function test_native_and_server_site_names_share_the_same_contract(): void
+    {
+        $this->actingAs($this->admin());
+        $cases = json_decode(file_get_contents(base_path('tests/Fixtures/native/site-names.json')), true, flags: JSON_THROW_ON_ERROR);
+        foreach ($cases as $case) {
+            $response = $this->postJson('/api/v1/sites', ['name' => $case['name']])->assertStatus($case['status']);
+            match ($case['status']) {
+                201 => $response->assertJsonPath('data.name', $case['normalized']),
+                409 => $response->assertJsonPath('error.code', 'locations.errors.nameTaken'),
+                422 => $response->assertJsonValidationErrors('name'),
+            };
+        }
+    }
+
     public function test_guest_cannot_read_or_change_any_level(): void
     {
         [$site, $room, $zone] = $this->hierarchy();

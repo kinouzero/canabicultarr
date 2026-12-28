@@ -6,7 +6,12 @@
   "freeze": "Figer l’image",
   "take": "Prendre une photo",
   "import": "Importer une photo",
-  "liveError": "La vidéo en direct est indisponible. Utilisez HTTPS ou localhost et autorisez la caméra.",
   "cameraError": "La vidéo en direct est indisponible. Vérifiez la connexion HTTPS et les autorisations de la caméra ou utilisez une photo.",
-  "fileError": "Impossible d’ouvrir cette photo. Choisissez une image JPEG, PNG ou WebP de 10 Mio et 50 mégapixels maximum."
+  "fileError": "Impossible d’ouvrir cette photo. Choisissez une image JPEG, PNG ou WebP de 10 Mio et 50 mégapixels maximum.",
+  "zoom": "Zoom caméra",
+  "digitalZoom": "Zoom numérique",
+  "manual": "Mise au point manuelle",
+  "auto": "Autofocus",
+  "tap": "Touchez l’aperçu pour faire la mise au point.",
+  "nativeFocus": "Pour régler la mise au point, utilisez « Prendre une photo » avec l’appareil photo du téléphone."
 }

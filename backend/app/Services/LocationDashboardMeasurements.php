@@ -8,6 +8,7 @@ use App\Models\BluetoothLink;
 use App\Models\HomeAssistantLink;
 use App\Models\HomebridgeLink;
 use App\Models\HttpMeasurementSource;
+use App\Models\Measurement;
 use App\Models\MqttMeasurementSource;
 use App\Models\Sensor;
 use App\Models\Site;
@@ -38,6 +39,21 @@ class LocationDashboardMeasurements
                 ->orWhereHas('zone.room', fn ($room) => $room->where('site_id', $site->id)));
     }
 
+    public function channels(Site $site, array $context): Builder
+    {
+        return $this->visibleChannels(Sensor::query())->whereIn('asset_id', $this->locations($site)
+            ->where($context['type'].'_id', $context['id'])->select('asset_id'));
+    }
+
+    public static function forContext(?Measurement $reading, array $context): ?Measurement
+    {
+        // A reading from before a move must not be presented as this room/zone's reading.
+        $locations = $reading ? AssetContexts::snapshot($reading->assignmentContext?->snapshot ?? ['asset' => []])['locations'] : [];
+
+        return collect($locations)->contains(fn ($location) => ($location['type'] ?? null) === $context['type']
+            && ($location['id'] ?? null) === $context['id']) ? $reading : null;
+    }
+
     public function readings(Site $site, array $contexts, int $page = 1): array
     {
         if (! $contexts) {
@@ -45,7 +61,7 @@ class LocationDashboardMeasurements
         }
         $selection = null;
         foreach ($contexts as $key => $context) {
-            $ranked = $this->visibleChannels(Sensor::query())->whereIn('asset_id', $this->locations($site)->where($context['type'].'_id', $context['id'])->select('asset_id'))
+            $ranked = $this->channels($site, $context)
                 ->select('sensors.id')->selectRaw('COUNT(*) OVER () AS total, ROW_NUMBER() OVER (ORDER BY name_key, id) AS tile_rank');
             $slice = DB::query()->fromSub($ranked->toBase(), 'ranked_tiles')->select('id', 'total', 'tile_rank')->selectRaw('? AS context_key', [$key])
                 ->where(fn ($q) => $q->whereBetween('tile_rank', [($page - 1) * 20 + 1, $page * 20])->orWhere('tile_rank', 1));
@@ -78,12 +94,7 @@ class LocationDashboardMeasurements
                     continue;
                 }
                 $asset = $sensor->device;
-                $reading = $latest->get($sensor->id);
-                // A reading from before a move must not be presented as this room/zone's reading.
-                $locations = $reading ? AssetContexts::snapshot($reading->assignmentContext?->snapshot ?? ['asset' => []])['locations'] : [];
-                if (! collect($locations)->contains(fn ($location) => ($location['type'] ?? null) === $context['type'] && ($location['id'] ?? null) === $context['id'])) {
-                    $reading = null;
-                }
+                $reading = self::forContext($latest->get($sensor->id), $context);
                 $result[$key][] = [
                     'switchControl' => $switches[$sensor->id] ?? null,
                     'sourceRevision' => $sourceRevisions[$sensor->id] ?? null,

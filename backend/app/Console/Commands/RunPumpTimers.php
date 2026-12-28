@@ -5,6 +5,9 @@ namespace App\Console\Commands;
 use App\Services\ConnectionConfiguration;
 use App\Services\PumpControl;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use PDOException;
 
 class RunPumpTimers extends Command
 {
@@ -18,6 +21,8 @@ class RunPumpTimers extends Command
         if ($seconds === false) {
             return self::INVALID;
         }
+        $once = $this->option('once');
+        $unavailable = false;
         $stop = false;
         if (function_exists('pcntl_async_signals')) {
             pcntl_async_signals(true);
@@ -30,9 +35,26 @@ class RunPumpTimers extends Command
         $end = hrtime(true) + $seconds * 1_000_000_000;
         do {
             $tick = hrtime(true);
-            $connections->apply();
-            $pumps->stopDue();
-            if ($this->option('once') || $stop || hrtime(true) >= $end) {
+            try {
+                $connections->apply();
+                $pumps->stopDue();
+                if ($unavailable) {
+                    Log::notice('pump.timers.database_recovered');
+                    $unavailable = false;
+                }
+            } catch (PDOException $error) {
+                $state = (string) ($error->errorInfo[0] ?? $error->getCode());
+                // Retry connection failures, capacity limits, and PostgreSQL shutdown or startup.
+                if ($once || ! in_array($state, ['08000', '08001', '08003', '08006', '53300', '57P01', '57P02', '57P03'], true)) {
+                    throw $error;
+                }
+                DB::disconnect();
+                if (! $unavailable) {
+                    Log::warning('pump.timers.database_unavailable');
+                    $unavailable = true;
+                }
+            }
+            if ($once || $stop || hrtime(true) >= $end) {
                 break;
             }
             $sleep = min(1_000_000_000 - (hrtime(true) - $tick), $end - hrtime(true));
@@ -41,6 +63,6 @@ class RunPumpTimers extends Command
             }
         } while (! $stop && hrtime(true) < $end);
 
-        return self::SUCCESS;
+        return $unavailable && ! $stop ? self::FAILURE : self::SUCCESS;
     }
 }

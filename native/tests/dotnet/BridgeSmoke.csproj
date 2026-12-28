@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ApplicationManifest Condition="'$(OS)' == 'Windows_NT'">../../windows/app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../../build/desktop-lan.exe" Link="desktop-lan.exe" CopyToOutputDirectory="PreserveNewest" Condition="'$(OS)' == 'Windows_NT'" />
+    <Compile Include="../../windows/ReminderClock.cs" Link="ReminderClock.cs" />
+    <Compile Include="../../windows/LocalValues.cs" Link="LocalValues.cs" />
+    <Compile Include="../../windows/EntryAttachments.cs" Link="EntryAttachments.cs" />
+    <Compile Include="../../windows/PaletteSettings.cs" Link="PaletteSettings.cs" />
+    <Compile Include="../../windows/BleChannel.cs" Link="BleChannel.cs" />
+    <Compile Include="../../windows/Sites.cs" Link="Sites.cs" />
+    <Compile Include="../../windows/OverviewPdf.cs" Link="OverviewPdf.cs" />
+    <Compile Include="../../windows/ConnectedPlantBrowser.cs" Link="ConnectedPlantBrowser.cs" />
+    <Compile Include="../../windows/ConnectedStatus.cs" Link="ConnectedStatus.cs" />
+    <Compile Include="../../windows/SharingServer.cs" Link="SharingServer.cs" />
+    <Compile Include="../../windows/SessionVault.cs" Link="SessionVault.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,37 @@
+comparisonGroups:
+SELECT c.kind, c.unit, min(c.id) AS anchor, count(*) AS total
+FROM site_asset a JOIN asset_channel c ON c.asset_id = a.id
+WHERE a.site_id = :site AND a.enabled = 1 AND c.enabled = 1
+GROUP BY c.kind, c.unit HAVING count(*) > 1
+ORDER BY c.kind, c.unit LIMIT :n OFFSET :off;
+
+hasPeer:
+SELECT EXISTS (
+    SELECT 1 FROM site_asset a JOIN asset_channel c ON c.asset_id = a.id
+    WHERE a.site_id = :site AND a.enabled = 1 AND c.enabled = 1
+      AND c.kind = :kind AND c.unit = :unit AND c.id <> :anchor
+);
+
+peers:
+SELECT * FROM local_channels
+WHERE site_id = :site AND kind = :kind AND unit = :unit
+  AND (instr(lower(name), :term) > 0 OR instr(lower(asset), :term) > 0)
+ORDER BY asset, name, id LIMIT :n OFFSET :off;
+
+staleChannels:
+SELECT * FROM local_channels
+WHERE site_id = :site AND (measured_at < :cutoff OR measured_at IS NULL)
+  AND (instr(lower(name), :term) > 0 OR instr(lower(asset), :term) > 0)
+ORDER BY measured_at, asset, name, id LIMIT :n OFFSET :off;
+
+-- Drive the indexed lookup from the visible IDs, not the full reading history.
+recentSamples:
+SELECT c.id AS channel, r.value AS sample
+FROM asset_channel c JOIN site_asset a ON c.asset_id = a.id
+CROSS JOIN local_reading r
+WHERE c.id IN :ids AND r.id IN (
+    SELECT s.id FROM local_reading s
+    WHERE s.channel_id = c.id AND s.plant_id IS a.plant_id AND s.former_plant_id IS NULL
+    ORDER BY s.measured_at DESC, s.id LIMIT 12
+)
+ORDER BY c.id, r.measured_at, r.id DESC;

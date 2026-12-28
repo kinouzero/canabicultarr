@@ -1,0 +1,15 @@
+-- Files without a replacement have no version rows. Bytes and IDs never change.
+CREATE TABLE document_version (
+    document_id TEXT NOT NULL PRIMARY KEY REFERENCES document(id) ON DELETE CASCADE,
+    series_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    UNIQUE (series_id, revision),
+    CHECK ((revision = 1) = (document_id = series_id))
+);
+
+CREATE VIEW historical_document AS
+SELECT v.document_id FROM document_version v
+WHERE EXISTS (
+    SELECT 1 FROM document_version n WHERE n.series_id = v.series_id AND n.revision > v.revision
+);
+CREATE INDEX shared_file_document ON shared_file(document_id);

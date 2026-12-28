@@ -1,0 +1,35 @@
+ALTER TABLE item_settings ADD COLUMN capacity_ml INTEGER;
+
+CREATE TABLE stage_substrate (
+    sequence INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    stage TEXT NOT NULL,
+    item_id TEXT NOT NULL REFERENCES stock_item(id),
+    units INTEGER NOT NULL CHECK (units > 0),
+    UNIQUE(stage, item_id)
+);
+CREATE INDEX substrate_item ON stage_substrate(item_id);
+
+-- Insertion order disambiguates two replacements made within the same millisecond.
+CREATE TABLE repot_event (
+    sequence INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL UNIQUE REFERENCES journal_entry(id),
+    plant_id TEXT NOT NULL REFERENCES plant(id),
+    issue_id TEXT UNIQUE REFERENCES stock_movement(id),
+    capacity_ml INTEGER CHECK (capacity_ml BETWEEN 1 AND 1000000000),
+    place_id TEXT REFERENCES workspace_preset(id),
+    disposition TEXT CHECK (disposition IN ('return', 'discard')),
+    receipt_id TEXT UNIQUE REFERENCES stock_movement(id),
+    CHECK ((issue_id IS NULL) = (capacity_ml IS NULL)),
+    CHECK (place_id IS NULL OR issue_id IS NOT NULL),
+    CHECK ((disposition IS 'return') = (receipt_id IS NOT NULL)),
+    CHECK (disposition IS NOT 'discard' OR issue_id IS NOT NULL)
+);
+CREATE INDEX repot_plant ON repot_event(plant_id, sequence DESC);
+CREATE INDEX repot_current ON repot_event(plant_id, sequence DESC)
+WHERE issue_id IS NOT NULL OR receipt_id IS NOT NULL;
+
+CREATE TABLE substrate_use (
+    movement_id TEXT NOT NULL PRIMARY KEY REFERENCES stock_movement(id),
+    entry_id TEXT NOT NULL REFERENCES repot_event(entry_id)
+);
+CREATE INDEX substrate_entry ON substrate_use(entry_id);

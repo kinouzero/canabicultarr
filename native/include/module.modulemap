@@ -1,0 +1,4 @@
+module CanabicultarrEngine {
+    header "canabicultarr.h"
+    export *
+}

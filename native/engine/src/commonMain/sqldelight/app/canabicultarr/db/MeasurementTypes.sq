@@ -1,0 +1,18 @@
+byKind:
+SELECT id, name, body FROM workspace_preset WHERE kind = 'measureTypes' AND id IN :ids;
+
+inUse:
+SELECT EXISTS(SELECT 1 FROM asset_channel WHERE kind = :id);
+
+removeUnused:
+DELETE FROM workspace_preset WHERE kind = 'measureTypes' AND id = :id
+AND NOT EXISTS (SELECT 1 FROM asset_channel WHERE kind = :id);
+
+definitions:
+SELECT id, body FROM workspace_preset
+WHERE kind = 'measureTypes' AND body <> '' AND id > :cursor
+ORDER BY id LIMIT 100;
+
+channelUnits:
+SELECT id, kind, unit FROM asset_channel WHERE length(kind) = 36 AND id > :cursor
+ORDER BY id LIMIT 100;

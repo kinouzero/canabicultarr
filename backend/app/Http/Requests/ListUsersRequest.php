@@ -18,7 +18,7 @@ class ListUsersRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['sort' => CollectionSorting::rules(UserAdministration::SORT_COLUMNS), 'search' => ['nullable', 'string', 'max:120'], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1'], 'administrators' => ['nullable', 'boolean'], 'status' => ['nullable', Rule::in(['active', 'inactive'])], 'permission_role_id' => ['nullable', 'uuid']];
+        return ['record_id' => ['sometimes', 'uuid'], 'sort' => CollectionSorting::rules(UserAdministration::SORT_COLUMNS), 'search' => ['nullable', 'string', 'max:120'], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1'], 'administrators' => ['nullable', 'boolean'], 'status' => ['nullable', Rule::in(['active', 'inactive'])], 'permission_role_id' => ['nullable', 'uuid']];
     }
 
     public function messages(): array

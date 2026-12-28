@@ -3,6 +3,7 @@ import PlantBadges from './PlantBadges.vue';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { PlantDashboardPage } from '../api/plants';
+import { plantTitle } from '../lib/plant-title';
 import type { ApiError } from '../api/auth';
 import { registerModuleMessages } from '../lib/locale-messages';
 import en from '../locales/en/plants.json';
@@ -43,7 +44,7 @@ const columns = computed(() => [
   disabled: loading, toggle: checked => emit('select', row.id, checked),
  }" />
 </template>
-<template #name="{ row }"><div class="collection-table-name"><CollectionIdentity :name="row.name" :reference="row.givenName !== null ? `#${row.id.slice(0, 8)}` : undefined" :photo-url="row.photoUrl" image :label="t('plants.open', { name: row.name })" @open="emit('open', row)" /><div class="collection-table-tags stage-tags" :data-delay="stageDelay(row)?.level"><span class="record-badge stage-tag" :title="phaseLabel(row.phase, t)"><PlantPhaseIcon :phase="row.phase" /><span>{{ phaseLabel(row.phase, t) }}</span></span><PlantAgeTag class="stage-tag" :plant="row" /><PlantBadges :plant="row" /></div></div></template>
+<template #name="{ row }"><div class="collection-table-name"><CollectionIdentity :name="plantTitle(row)" :reference="`#${row.id.slice(0, 8)}`" :photo-url="row.photoUrl" image :label="t('plants.open', { name: row.name })" @open="emit('open', row)" /><div class="collection-table-tags stage-tags" :data-delay="stageDelay(row)?.level"><span class="record-badge stage-tag" :title="phaseLabel(row.phase, t)"><PlantPhaseIcon :phase="row.phase" /><span>{{ phaseLabel(row.phase, t) }}</span></span><PlantAgeTag class="stage-tag" :plant="row" /><PlantBadges :plant="row" /></div></div></template>
 <template #location="{ row }"><LocationTrail class="collection-table-location" :location="row.location" /></template>
 <template #action="{ row }"><PlantStageAction v-if="row.phase !== 'maturation' && row.nextAction" :plant="row" :action="row.nextAction" compact /><span v-else>—</span></template>
 <template #watering="{ row }"><div v-if="row.watering.status !== 'unavailable'" class="table-watering"><WateringNeeded :need="row.watering.need" /><span v-if="row.watering.showFertilizerHint !== false || row.watering.status === 'flush'" class="collection-table-tag"><AppIcon name="water" />{{ t(row.watering.showFertilizerHint === false ? 'plants.watering.flush' : row.watering.nextWithProducts === null ? 'plants.watering.noChoice' : row.watering.nextWithProducts ? 'plants.watering.nextWith' : 'plants.watering.nextWithout') }}</span></div><span v-else>—</span></template>

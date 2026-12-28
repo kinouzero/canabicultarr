@@ -1,0 +1,18 @@
+-- Folders are logical. Existing files remain in the root and keep their media IDs.
+CREATE TABLE document_folder (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    parent_id TEXT REFERENCES document_folder(id) DEFERRABLE INITIALLY DEFERRED,
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at INTEGER NOT NULL,
+    name_key TEXT NOT NULL,
+    CHECK (parent_id IS NULL OR parent_id <> id)
+);
+CREATE UNIQUE INDEX folder_sibling ON document_folder(parent_id, name_key);
+CREATE UNIQUE INDEX folder_root ON document_folder(name_key) WHERE parent_id IS NULL;
+
+CREATE TABLE document_location (
+    document_id TEXT NOT NULL PRIMARY KEY REFERENCES document(id),
+    folder_id TEXT NOT NULL REFERENCES document_folder(id)
+);
+CREATE INDEX files_in_folder ON document_location(folder_id, document_id);

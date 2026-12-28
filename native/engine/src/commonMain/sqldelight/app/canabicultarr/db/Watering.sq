@@ -1,0 +1,62 @@
+mode:
+SELECT coalesce((SELECT mode FROM watering_settings WHERE singleton = 1), 'alternate');
+
+saveMode:
+INSERT OR REPLACE INTO watering_settings(singleton, mode) VALUES (1, ?);
+
+-- Only the deadline tied to the current cycle entry defines its duration.
+timings:
+SELECT p.id, c.stage, c.started_at, r.due_at, coalesce(o.days, g.days) AS days,
+       coalesce(o.flush_days, g.flush_days) AS flush_days, a.mother, r.completed_at,
+       coalesce((SELECT mode FROM watering_settings WHERE singleton = 1), 'alternate') AS watering_mode,
+       j.watering_kind AS last_watering, j.occurred_at AS last_watered_at
+FROM plant p JOIN cycle_entry c ON c.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+)
+LEFT JOIN journal_entry j ON j.rowid = (
+    SELECT rowid FROM journal_entry WHERE plant_id = p.id AND watering_kind IS NOT NULL
+    ORDER BY occurred_at DESC, created_at DESC, id LIMIT 1
+)
+LEFT JOIN plant_origin a ON a.plant_id = p.id
+LEFT JOIN reminder r ON r.id = c.id AND r.plant_id = p.id
+LEFT JOIN strain_stage_rule o ON o.strain_id = p.strain_id AND o.stage = c.stage
+LEFT JOIN stage_rule g ON g.stage = c.stage
+WHERE p.id IN :plants;
+
+periods:
+SELECT * FROM fertilizer_period WHERE stage IN :stages ORDER BY sequence;
+
+addPeriod:
+INSERT INTO fertilizer_period(id, stage, name, unit, lower_bound, upper_bound) VALUES (?, ?, ?, ?, ?, ?);
+
+editPeriod:
+UPDATE fertilizer_period SET name = ?, unit = ?, lower_bound = ?, upper_bound = ? WHERE id = ? AND stage = ?;
+
+removePeriod:
+DELETE FROM fertilizer_period WHERE id = ? AND stage = ?;
+
+products:
+SELECT f.stage, f.item_id, f.dose_milli, f.period_id, i.name, i.unit, i.balance, i.decimals
+FROM stage_fertilizer f JOIN stock_item i ON i.id = f.item_id
+WHERE f.stage IN :stages ORDER BY i.name, i.id;
+
+available:
+SELECT i.id, i.name, i.unit, i.balance, i.decimals FROM stock_item i
+JOIN item_settings s ON s.item_id = i.id
+WHERE s.kind = 'stockFertilizer' AND instr(lower(i.name), :term) > 0
+AND NOT EXISTS (SELECT 1 FROM stage_fertilizer f
+    WHERE f.stage = :stage AND f.item_id = i.id AND ifnull(f.period_id, '') = :scope)
+AND (:restrictItems = 0 OR EXISTS (SELECT 1 FROM stage_fertilizer f WHERE f.stage = :stage AND f.item_id = i.id))
+ORDER BY i.name, i.id LIMIT :n OFFSET :off;
+
+linked:
+SELECT EXISTS(SELECT 1 FROM stage_fertilizer WHERE item_id = ?);
+
+add:
+INSERT INTO stage_fertilizer(stage, item_id, dose_milli, period_id) VALUES (?, ?, ?, ?);
+
+editDose:
+UPDATE stage_fertilizer SET dose_milli = ? WHERE stage = ? AND item_id = ? AND ifnull(period_id, '') = ?;
+
+remove:
+DELETE FROM stage_fertilizer WHERE stage = ? AND item_id = ? AND ifnull(period_id, '') = ?;

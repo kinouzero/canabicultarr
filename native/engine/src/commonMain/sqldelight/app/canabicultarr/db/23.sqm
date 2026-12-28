@@ -1,0 +1,12 @@
+ALTER TABLE asset_channel ADD COLUMN favorite_rank INTEGER;
+
+DROP VIEW local_channels;
+CREATE VIEW local_channels AS
+SELECT c.id, a.site_id, a.plant_id, a.name AS asset, c.name, c.kind, c.unit, c.low, c.high, c.favorite_rank,
+       r.measured_at, r.value, r.quality
+FROM asset_channel c JOIN site_asset a ON c.asset_id = a.id
+LEFT JOIN local_reading r ON r.id = (
+    SELECT id FROM local_reading WHERE channel_id = c.id AND plant_id IS a.plant_id
+    ORDER BY measured_at DESC, id LIMIT 1
+)
+WHERE a.enabled = 1 AND c.enabled = 1;

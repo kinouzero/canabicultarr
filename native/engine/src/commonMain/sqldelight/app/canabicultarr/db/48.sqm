@@ -1,0 +1,18 @@
+CREATE TABLE channel_alert_policy (
+    channel_id TEXT NOT NULL PRIMARY KEY REFERENCES asset_channel(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+    severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'critical')),
+    missing_minutes INTEGER CHECK (missing_minutes BETWEEN 1 AND 525600),
+    started_at INTEGER NOT NULL CHECK (started_at > 0)
+);
+
+CREATE VIEW channel_alert_state AS
+SELECT c.*, coalesce(p.severity, 'warning') AS severity,
+       CASE WHEN p.missing_minutes IS NOT NULL
+            THEN coalesce(c.measured_at, p.started_at) + p.missing_minutes * 60000 END AS missing_at,
+       CASE WHEN (c.value < c.low OR c.value > c.high) AND NOT EXISTS (
+           SELECT 1 FROM local_reading m JOIN alert_receipt r ON r.reading_id = m.id
+           WHERE m.channel_id = c.id AND m.measured_at = c.measured_at AND m.source = 'manual'
+       ) THEN 1 ELSE 0 END AS outside_limits
+FROM local_channels c LEFT JOIN channel_alert_policy p ON p.channel_id = c.id
+WHERE coalesce(p.enabled, 1) = 1;

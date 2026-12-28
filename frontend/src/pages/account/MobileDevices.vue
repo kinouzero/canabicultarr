@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { NButton as Button } from 'naive-ui';
 import { ApiError } from '../../api/auth';
@@ -20,7 +20,7 @@ const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.ho
 const devices = ref<MobileDevice[]>([]);
 const busy = ref(false);
 const error = ref('');
-const pairing = ref<{ link: string; image: string } | null>(null);
+const pairing = ref<{ link: string; image: string; native: boolean } | null>(null);
 const removal = ref<MobileDevice | null>(null);
 const enteringLink = ref(false);
 const enteredLink = ref('');
@@ -32,17 +32,23 @@ async function run(action: () => Promise<void>) {
   error.value = '';
   try { await action(); }
   catch (cause) {
-    error.value = cause instanceof ApiError && cause.code === 'mobilePairing.limit' ? cause.code : 'mobilePairing.requestFailed';
+    error.value = cause instanceof ApiError && ['mobilePairing.limit', 'mobilePairing.reauthenticate'].includes(cause.code) ? cause.code : 'mobilePairing.requestFailed';
     if (cause instanceof ApiError && cause.status === 401) emit('accessLost', cause);
   } finally { busy.value = false; }
 }
 
-function issue() {
+watch(pairing, (value, _, onCleanup) => {
+  if (!value) return;
+  const expiry = window.setTimeout(() => { pairing.value = null; }, 5 * 60 * 1000);
+  onCleanup(() => window.clearTimeout(expiry));
+});
+
+function issue(native = false) {
   return run(async () => {
-    const { code } = await mobileDevicesApi.issue();
+    const { code } = await mobileDevicesApi.issue(native);
     const link = new URL('/', window.location.origin);
-    link.hash = `mobile-pairing=${code}`;
-    pairing.value = { link: link.href, image: qrImage(qrSvg(link.href)) };
+    link.hash = `${native ? 'native' : 'mobile'}-pairing=${code}`;
+    pairing.value = { native, link: link.href, image: qrImage(qrSvg(link.href)) };
   });
 }
 
@@ -87,15 +93,18 @@ onMounted(load);
     <p>{{ t(secure ? 'mobilePairing.manageHelp' : 'mobilePairing.httpsRequired') }}</p>
     <p v-if="!secure && loopback">{{ t('mobilePairing.desktopHttpsHelp') }}</p>
     <div v-if="secure" class="device-actions">
-      <Button :disabled="busy" @click="issue">
+      <Button :disabled="busy" @click="issue()">
         <template #icon><AppIcon name="qrcode" /></template>{{ t('mobilePairing.issue') }}
       </Button>
       <Button :disabled="busy" @click="error = ''; enteringLink = true">{{ t('mobilePairing.useLink') }}</Button>
+      <Button :disabled="busy" @click="issue(true)">
+        <template #icon><AppIcon name="device" /></template>{{ t('mobilePairing.nativeIssue') }}
+      </Button>
     </div>
     <Message v-if="error && !removal && !enteringLink" type="error" role="alert" closable>{{ t(error) }}</Message>
     <ul v-if="devices.length" class="device-list">
       <li v-for="device in devices" :key="device.id">
-        <span>{{ device.label }} <small v-if="device.current">{{ t('mobilePairing.current') }}</small></span>
+        <span>{{ device.label }} <small v-if="device.native">{{ t('mobilePairing.native') }}</small> <small v-if="device.current">{{ t('mobilePairing.current') }}</small></span>
         <Button size="small" :disabled="busy" @click="removal = device">{{ t('mobilePairing.remove') }}</Button>
       </li>
     </ul>
@@ -107,9 +116,9 @@ onMounted(load);
     <p v-else-if="busy" role="status">{{ t('auth.loading') }}</p>
     <p v-else-if="!error">{{ t('accountSecurity.offline.pair') }}</p>
   </section>
-  <FormDialog v-if="pairing" :visible="true" icon="qrcode" size="compact" :title="t('mobilePairing.issue')"
+  <FormDialog v-if="pairing" :visible="true" icon="qrcode" size="compact" :title="t(pairing.native ? 'mobilePairing.nativeIssue' : 'mobilePairing.issue')"
     :close-label="t('actions.cancel')" @update:visible="!$event && (pairing = null)">
-    <p>{{ t('mobilePairing.scanHelp') }}</p>
+    <p>{{ t(pairing.native ? 'mobilePairing.nativeHelp' : 'mobilePairing.scanHelp') }}</p>
     <img class="pairing-qr" :src="pairing.image" :alt="t('mobilePairing.qr')">
     <label for="mobile-pairing-link">{{ t('mobilePairing.link') }}</label>
     <input id="mobile-pairing-link" :value="pairing.link" readonly autocomplete="off" spellcheck="false" @focus="($event.target as HTMLInputElement).select()">

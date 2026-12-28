@@ -11,10 +11,10 @@ From the repository root:
 ```sh
 sh scripts/bootstrap.sh
 docker compose up -d
-docker compose exec app php artisan migrate --force
+docker compose ps
 ```
 
-Follow the [installation guide](https://github.com/kinouzero/canabicultarr/wiki/installation) for SMTP/OIDC, the initial administrator and private file storage. Migrations are deliberate; startup never regenerates `APP_KEY` or migrates an existing database automatically.
+Follow the [installation guide](https://github.com/kinouzero/canabicultarr/wiki/installation) for SMTP/OIDC, the initial administrator and private file storage. The application container runs `php artisan app:initialize` by default. It waits for the database and applies pending migrations before starting the services. Back up existing data before upgrading. For a separately managed rollout, see [manual migrations](https://github.com/kinouzero/canabicultarr/wiki/installation#server-reference). Preserve the original `APP_KEY` when restoring an installation.
 
 ## Code map
 
@@ -22,6 +22,7 @@ Follow the [installation guide](https://github.com/kinouzero/canabicultarr/wiki/
 | --- | --- |
 | `app/Http` | Versioned endpoints, validation and resource serialization |
 | `app/Services` | Application workflows and provider clients |
+| `routes/auth.php`, `routes/ingestion.php`, `routes/mobile-sync.php` | Browser registration, native sign-in, and shared [offline synchronization](https://github.com/kinouzero/canabicultarr/wiki/architecture#server-desktop-and-mobile) |
 | `app/Policies` | Record access and permission checks |
 | `app/Jobs`, `app/Console` | Queued work and maintenance commands |
 | `database/migrations` | Schema and controlled data migrations |

@@ -1,0 +1,32 @@
+allocated:
+SELECT coalesce(sum(units), 0) FROM stock_allocation WHERE item_id = ?;
+
+held:
+SELECT units FROM stock_allocation WHERE item_id = ? AND place_id = ?;
+
+put:
+INSERT OR REPLACE INTO stock_allocation(item_id, place_id, units) VALUES (?, ?, ?);
+
+clearPlace:
+DELETE FROM stock_allocation WHERE item_id = ? AND place_id = ?;
+
+otherHoldings:
+SELECT a.place_id, a.units FROM stock_allocation a JOIN workspace_preset p ON a.place_id = p.id
+WHERE a.item_id = ? AND a.place_id IS NOT :preferred
+ORDER BY p.name_key, p.id LIMIT 100;
+
+places:
+SELECT p.id, p.name, coalesce(a.units, 0) AS units
+FROM workspace_preset p LEFT JOIN stock_allocation a ON a.place_id = p.id AND a.item_id = :item
+WHERE p.kind = 'places' AND instr(p.name_key, :term) > 0
+ORDER BY a.units IS NULL, p.name_key LIMIT :n OFFSET :off;
+
+relocate:
+INSERT INTO stock_relocation(item_id, source_id, target_id, units, created_at) VALUES (?, ?, ?, ?, ?);
+
+history:
+SELECT r.units, r.created_at, s.name AS source, t.name AS target
+FROM stock_relocation r
+LEFT JOIN workspace_preset s ON s.id = r.source_id
+LEFT JOIN workspace_preset t ON t.id = r.target_id
+WHERE r.item_id = ? ORDER BY r.sequence DESC LIMIT ? OFFSET ?;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { plantHeading } from '../lib/plant-title';
 import { instanceDate } from '../lib/date-time.ts';
 import { useFeedback } from '../lib/feedback';
 import PlantActionTabs from './PlantActionTabs.vue';
@@ -21,7 +22,9 @@ const props = defineProps<{ plantId: string; name: string; pump?: { id: string; 
 const emit = defineEmits<{ close: []; saved: []; accessLost: [cause: ApiError] }>();
 const { t, te } = useI18n();
 const feedback = useFeedback();
-const plant = ref<Plant | null>(null); const loading = ref(false); const saving = ref(false);
+const plant = ref<Plant | null>(null);
+const heading = computed(() => plantHeading(plant.value ?? { id: props.plantId, name: props.name }));
+const loading = ref(false); const saving = ref(false);
 const attachmentBusy = ref(false); const attachmentPending = ref(false); const attachments = ref<PlantAttachment[]>([]);
 const busy = computed(() => saving.value || attachmentBusy.value);
 const error = ref(''); const form = reactive({ choice: '', comment: '', occurredAt: '' });
@@ -71,7 +74,7 @@ onMounted(read); onUnmounted(() => { active = false; });
 const dialogId = useId();
 </script>
 <template><DiscardChangesDialog v-if="unsaved.pending.value" @decision="unsaved.finish" />
- <FormDialog size="compact" icon="water" :visible="true" :title="t('plants.watering.forPlant', { name })" :close-label="t('plants.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && close()"><Message v-if="pump" type="success" closable>{{ t('assets.pump.started', { name: pump.name }) }}</Message><slot name="pump-control" />
+ <FormDialog size="compact" icon="water" :visible="true" :title="t('plants.watering.forPlant', { name: heading.title })" :reference="heading.reference" :close-label="t('plants.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && close()"><Message v-if="pump" type="success" closable>{{ t('assets.pump.started', { name: pump.name }) }}</Message><slot name="pump-control" />
   <p v-if="loading" role="status">{{ t('plants.loading') }}</p>
   <p v-else-if="plant && (!plant.canManage || plant.watering.status === 'unavailable')">{{ t('plants.watering.unavailable') }}</p>
   <Button v-if="error === 'plants.errors.conflict'" :aria-label="t('plants.reload')" :disabled="busy || loading" @click="read" type="primary"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button>

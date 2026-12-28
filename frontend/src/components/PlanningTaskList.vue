@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantLabel from './PlantLabel.vue';
 import { useI18n } from 'vue-i18n';
 import AppIcon from './AppIcon.vue';
 import RecordCardSelection from './RecordCardSelection.vue';
@@ -24,7 +25,7 @@ function label(task: PlanningTask) {
    }" />
    <span class="planning-task-icon" :class="{ 'task-done': task.eventId }"><AppIcon :name="task.kind === 'watering' ? 'water' : task.kind === 'maintenance' ? 'scissors' : task.action?.icon ?? 'clock'" /></span>
    <div class="planning-task-copy">
-    <button type="button" class="insight-link" @click="emit('open', task.id)">{{ task.name }}</button>
+    <button type="button" class="insight-link" @click="emit('open', task.id)"><PlantLabel :plant="task" /></button>
     <span class="planning-task-label">
      {{ label(task) }}
      <template v-if="task.eventStage"> · {{ phaseLabel(task.eventStage.id, t, task.eventStage) }}</template>

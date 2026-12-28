@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PlantActionIdentity from './PlantActionIdentity.vue';
+import { plantTitle, type PlantIdentity } from '../lib/plant-title';
 import { instanceDate } from '../lib/date-time.ts';
 import PlantBatchAssignments from './PlantBatchAssignments.vue';
 import PlantActionTabs from './PlantActionTabs.vue';
@@ -23,8 +25,8 @@ import { ApiError } from '../api/auth';
 
 type Kind = 'water' | 'maintenance' | 'lifecycle';
 type Result = 'ready' | 'saving' | 'done' | 'failed';
-interface Row { id: string; name: string; plant: Plant | null; error: string; requestId: string; state: Result; weight: string | number }
-const props = defineProps<{ plants: { id: string; name: string; canManage: boolean; canDelete?: boolean }[]; disabled?: boolean; selectionTarget?: HTMLElement | null; dashboard?: boolean; careOnly?: boolean }>();
+interface Row extends PlantIdentity { plant: Plant | null; error: string; requestId: string; state: Result; weight: string | number }
+const props = defineProps<{ plants: (PlantIdentity & Pick<Plant, 'canManage' | 'canDelete'>)[]; disabled?: boolean; selectionTarget?: HTMLElement | null; dashboard?: boolean; careOnly?: boolean }>();
 const selected = defineModel<string[]>({ required: true });
 const emit = defineEmits<{ changed: []; selectAll: []; opened: [value: boolean]; accessLost: [cause: ApiError] }>();
 const { t, te } = useI18n();
@@ -51,6 +53,7 @@ const selectedPlants = computed(() => {
  const ids = new Set(selected.value);
  return available.value.filter(row => ids.has(row.id));
 });
+const qrPlants = computed(() => selectedPlants.value.map(row => ({ id: row.id, name: plantTitle(row) })));
 function onApplied(ids: string[]) {
  selected.value = selected.value.filter(id => !ids.includes(id));
  emit('changed');
@@ -102,7 +105,7 @@ function accessLost(cause: unknown) {
  emit('accessLost', cause); return true;
 }
 async function read(row: Row) {
- try { const plant = await plantsApi.get(row.id); if (active) { row.plant = plant; row.name = plant.name; row.error = ''; } }
+ try { const plant = await plantsApi.get(row.id); if (active) { row.plant = plant; row.error = ''; } }
  catch (cause) { if (active) { row.error = message(cause); accessLost(cause); } }
 }
 async function open(kind: Kind) {
@@ -111,7 +114,7 @@ async function open(kind: Kind) {
  mode.value = kind; attempted.value = false; occurredAt.value = null; error.value = ''; validation.clear();
  initialChoice.value = '';
  Object.assign(form, { choice: '', type: '', customType: '', action: '', comment: '', occurredAt: '' });
- rows.value = selectedPlants.value.map(row => ({ id: row.id, name: row.name, plant: null, error: '', requestId: crypto.randomUUID(), state: 'ready', weight: '' }));
+ rows.value = selectedPlants.value.map(row => ({ id: row.id, name: row.name, givenName: row.givenName, strain: row.strain, plant: null, error: '', requestId: crypto.randomUUID(), state: 'ready', weight: '' }));
  loading.value = true;
  // Bounded sequential reads keep large visible selections from flooding the API.
  for (const row of rows.value) { if (!active) return; await read(row); }
@@ -184,7 +187,7 @@ async function save() {
    </Button>
   </div>
   <div v-if="!careOnly" class="batch-action-group batch-management" role="group" :aria-label="t('plants.batch.managementActions')">
-   <QrSheetButton kind="plant" :rows="selectedPlants" :disabled="disabled || busy" />
+   <QrSheetButton kind="plant" :rows="qrPlants" :disabled="disabled || busy" />
    <PlantBatchAssignments :rows="selectedPlants" :disabled="disabled || busy" @applied="onApplied" @access-lost="emit('accessLost', $event)" />
   </div>
  </CollectionBatchToolbar>
@@ -214,7 +217,7 @@ async function save() {
      </template>
     </PlantActionTabs>
    </form>
-   <ul class="batch-results"><li v-for="row in visibleRows" :key="row.id" :data-state="row.state"><div class="batch-plant"><strong>{{ row.name }}</strong><small v-if="row.state === 'done'"><AppIcon name="check" />{{ t('plants.batch.done') }}</small><small v-else-if="row.state === 'saving'">{{ t('plants.batch.saving') }}</small><small v-else-if="!row.error && !eligible(row)">{{ t('plants.batch.skipped') }}</small><small v-else-if="mode === 'water' && row.plant && (row.plant.watering.showFertilizerHint !== false || row.plant.watering.status === 'flush')"><template v-if="row.plant.watering.showFertilizerHint !== false">{{ t(row.plant.watering.nextWithProducts === null ? 'plants.watering.noChoice' : row.plant.watering.nextWithProducts ? 'plants.watering.nextWith' : 'plants.watering.nextWithout') }}</template><span v-if="row.plant.watering.status === 'flush'"><template v-if="row.plant.watering.showFertilizerHint !== false"> · </template>{{ t('plants.watering.flush') }}</span></small></div><div v-if="mode === 'lifecycle' && eligible(row) && definition(row)?.requires_harvest_weight" class="field"><label :for="`${id}-weight-${row.id}`">{{ t('plants.batch.weight') }}</label><input :id="`${id}-weight-${row.id}`" v-model="row.weight" type="number" min="0.01" step="0.01" :disabled="!editable" :aria-invalid="row.error === 'plants.validation.harvestWeight'" :aria-describedby="row.error ? `${id}-error-${row.id}` : undefined" @input="row.error = ''" /></div><small v-if="row.error" :id="`${id}-error-${row.id}`" role="alert" class="field-error">{{ t(row.error) }}</small></li></ul>
+   <ul class="batch-results"><li v-for="row in visibleRows" :key="row.id" :data-state="row.state"><div class="batch-plant"><PlantActionIdentity :plant="row.plant ?? row" /><small v-if="row.state === 'done'"><AppIcon name="check" />{{ t('plants.batch.done') }}</small><small v-else-if="row.state === 'saving'">{{ t('plants.batch.saving') }}</small><small v-else-if="!row.error && !eligible(row)">{{ t('plants.batch.skipped') }}</small><small v-else-if="mode === 'water' && row.plant && (row.plant.watering.showFertilizerHint !== false || row.plant.watering.status === 'flush')"><template v-if="row.plant.watering.showFertilizerHint !== false">{{ t(row.plant.watering.nextWithProducts === null ? 'plants.watering.noChoice' : row.plant.watering.nextWithProducts ? 'plants.watering.nextWith' : 'plants.watering.nextWithout') }}</template><span v-if="row.plant.watering.status === 'flush'"><template v-if="row.plant.watering.showFertilizerHint !== false"> · </template>{{ t('plants.watering.flush') }}</span></small></div><div v-if="mode === 'lifecycle' && eligible(row) && definition(row)?.requires_harvest_weight" class="field"><label :for="`${id}-weight-${row.id}`">{{ t('plants.batch.weight') }}</label><input :id="`${id}-weight-${row.id}`" v-model="row.weight" type="number" min="0.01" step="0.01" :disabled="!editable" :aria-invalid="row.error === 'plants.validation.harvestWeight'" :aria-describedby="row.error ? `${id}-error-${row.id}` : undefined" @input="row.error = ''" /></div><small v-if="row.error" :id="`${id}-error-${row.id}`" role="alert" class="field-error">{{ t(row.error) }}</small></li></ul>
    <Button v-if="rows.some(row => !row.plant) && !attempted" type="default" :aria-label="t('plants.batch.reload')" :disabled="busy" @click="retryReads"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button>
    <p v-if="attempted && remaining.length" class="batch-help">{{ t('plants.batch.retryHelp') }}</p></template>
   <template #footer><div class="dialog-actions"><Button type="default" :disabled="busy" @click="close"><template #icon><AppIcon name="close" /></template><span>{{ t(complete ? 'plants.batch.close' : 'plants.cancel') }}</span></Button><Button v-if="!complete" :form="`${id}-form`" attr-type="submit" :loading="saving" :disabled="busy || (!attempted && (!targets.length || rows.some(row => !row.plant) || mode === 'lifecycle' && !form.action))" type="primary"><template #icon><AppIcon name="refresh" /></template><span>{{ t(attempted ? 'plants.batch.retry' : 'plants.batch.confirm', { count: targets.length }) }}</span></Button></div></template></FormDialog></template>

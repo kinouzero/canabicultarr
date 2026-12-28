@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlantActionIdentity from './PlantActionIdentity.vue';
 import { instanceDate } from '../lib/date-time.ts';
 import { useFeedback } from '../lib/feedback';
 import PlantInventoryFields from './PlantInventoryFields.vue';
@@ -69,7 +70,7 @@ const dialogId = useId();
  <FormDialog size="compact" :icon="plantActionIcon(action)" :visible="true" :title="t('plants.actionTitle', { action: actionLabel(action, t) })" :close-label="t('plants.cancel')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && close()"><p v-if="loading" role="status">{{ t('plants.loading') }}</p>
   <p v-else-if="plant && !available">{{ t('plants.errors.actionUnavailable') }}</p>
   <Button v-if="error === 'plants.errors.conflict'" :aria-label="t('plants.reload')" :disabled="busy || loading" @click="read" type="primary"><template #icon><AppIcon name="refresh" /></template><span>{{ t('actions.refresh') }}</span></Button>
-<form :id="`${dialogId}-0`" v-if="plant && available" data-testid="lifecycle-form" class="dialog-form plant-panel" @submit.prevent="save" novalidate><p>{{ plant.name }}</p>
+<form :id="`${dialogId}-0`" v-if="plant && available" data-testid="lifecycle-form" class="dialog-form plant-panel" @submit.prevent="save" novalidate><PlantActionIdentity :plant="plant" />
     <PlantActionTabs v-model="actionTab">
      <template #action>
       <PlantActionFields v-model:date="form.occurredAt" v-model:weight="form.harvestWeight"

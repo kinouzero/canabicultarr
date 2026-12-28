@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { plantHeading, plantOption } from '../lib/plant-title';
 import { refreshDeviceReadings } from '../lib/device-readings';
 import { computed, onUnmounted, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -77,7 +78,7 @@ function close() { if (!busy.value) opened.value = false; }
 async function saved() { watering.value = false; emit('saved'); await load(); }
 async function plantOptions(search: string, page: number): Promise<Page<ReferenceOption>> {
  const data = await assetsApi.pumpContext(props.assetId, { search, page: String(page) });
- return { data: data.plants.map(row => ({ id: row.id, name: row.name, detail: '', disabled: false })), meta: data.plantsMeta };
+ return { data: data.plants.map(plantOption), meta: data.plantsMeta };
 }
 async function status() {
  if (!context.value || busy.value || loading.value || document.hidden) return;
@@ -107,13 +108,13 @@ defineExpose({ open });
  <FormDialog v-if="opened && !watering" :visible="true" size="compact" icon="pump" :title="name" :close-label="t('actions.close')" :busy="busy" :error="error ? t(error) : ''" @update:visible="!$event && close()"><p v-if="loading" role="status">{{ t('assets.loading') }}</p>
   <template v-if="context"><p v-if="context.mode">{{ t(`assets.pump.modes.${context.mode}`) }}<span v-if="context.mode === 'timer'"> · {{ context.seconds }} s</span> · {{ t(`assets.pump.help.${context.mode}`) }}</p>
    <Message v-if="running || stoppable?.stopStatus === 'failed'" :type="stoppable?.stopStatus === 'failed' ? 'error' : 'info'" closable>{{ t(stoppable?.stopStatus === 'failed' ? 'assets.pump.stopFailed' : 'assets.pump.running') }}</Message>
-   <ReferenceSelect v-if="manyPlants && !plantId" v-model="selected" :label="t('assets.pump.plant')" :placeholder="plantPlaceholder" :selected="plant ? { id: plant.id, name: plant.name, detail: '', disabled: false } : null" :fetch-page="plantOptions" :disabled="busy || loading" @select="load()" @access-lost="emit('accessLost', $event)" />
+   <ReferenceSelect v-if="manyPlants && !plantId" v-model="selected" :label="t('assets.pump.plant')" :placeholder="plantPlaceholder" :selected="plant ? plantOption(plant) : null" :fetch-page="plantOptions" :disabled="busy || loading" @select="load()" @access-lost="emit('accessLost', $event)" />
    <p v-else-if="!context.plants.length">{{ t(canRunWithoutPlant ? 'assets.pump.standaloneHelp' : 'assets.pump.noPlants') }}</p>
    <div v-else class="field">
     <label :for="`${id}-plant`">{{ t('assets.pump.plant') }}</label>
     <select :id="`${id}-plant`" v-model="selected" :disabled="busy || !!plantId" v-app-select="{ filter: t('selectControl.filter'), empty: t('selectControl.empty') }">
      <option value="" :disabled="!canRunWithoutPlant">{{ plantPlaceholder }}</option>
-     <option v-for="row in context.plants" :key="row.id" :value="row.id">{{ row.name }}</option>
+     <option v-for="row in context.plants" :key="row.id" :value="row.id" :data-reference-title="plantHeading(row).reference ? plantHeading(row).title : undefined">{{ row.name }}</option>
     </select>
    </div>
    <p v-if="plant?.activation">{{ t('assets.pump.pendingHelp') }}</p>

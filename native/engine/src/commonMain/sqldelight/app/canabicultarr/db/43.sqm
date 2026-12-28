@@ -1,0 +1,13 @@
+ALTER TABLE shared_device ADD COLUMN share_workspace INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE shared_device ADD COLUMN reminder_hours INTEGER NOT NULL DEFAULT 24;
+
+CREATE TABLE guest_restore_point (
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    plant_id TEXT NOT NULL REFERENCES plant(id) ON DELETE CASCADE,
+    name TEXT,
+    room TEXT,
+    zone TEXT,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (device_id, plant_id)
+);

@@ -2,6 +2,9 @@
 .n-config-provider{min-height:inherit;color:var(--theme-text)}
 .n-button__content{gap:var(--ui-icon-gap);min-width:0;white-space:normal}.n-button__icon{flex-shrink:0}.n-button .button-icon{margin:0}
 .app-select-host{display:block;min-width:0;width:100%}.select-option-label,.folder-tree-label{display:inline-flex;align-items:center;gap:var(--ui-icon-gap);min-width:0}
+.select-record { max-width: 100%; }
+.select-record > :first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.select-record .record-reference { flex-shrink: 0; margin-top: 0; }
 .n-input,.n-input-number,.n-base-selection{max-width:100%;min-width:0}.n-input{padding:0!important}.n-input__input-el,.n-input__textarea-el{border:0!important;border-radius:0!important;background:transparent!important;padding:0!important;box-shadow:none!important;font:inherit!important;color:inherit!important;}.n-input__textarea-el{height:auto}
 .n-card.app-dialog{display:flex;flex-direction:column;max-height:calc(100dvh - 2rem)}.n-card.app-dialog>.n-card-content{overflow:auto;min-height:0;flex:1}.n-card.app-dialog>.n-card-header,.n-card.app-dialog>.n-card__footer{flex-shrink:0}.n-card.app-dialog .n-card-header__main{min-width:0}
 .n-card.app-dialog>.n-card__footer{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--ui-control-gap);padding:var(--ui-card-inset) var(--ui-panel-inset)}

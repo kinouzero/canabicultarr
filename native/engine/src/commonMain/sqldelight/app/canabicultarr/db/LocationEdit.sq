@@ -1,0 +1,35 @@
+renameRoom:
+UPDATE local_room SET name = ?, name_key = ? WHERE id = ?;
+
+renameZone:
+UPDATE local_zone SET name = ?, name_key = ? WHERE id = ?;
+
+plantsAt:
+SELECT id, coalesce(name, strain_name) AS title, strain_name, stage
+FROM plant_dashboard
+WHERE site_id = :site AND room IS :room AND zone IS :zone
+AND (instr(lower(name), :term) > 0 OR instr(lower(strain_name), :term) > 0 OR instr(id, :term) > 0)
+ORDER BY lower(coalesce(name, strain_name)), id LIMIT :n OFFSET :off;
+
+-- The first association is the cover. The backup restores associations in sequence order.
+locationCoverLinks:
+SELECT f.sequence, d.id, d.name, d.title, d.mime_type
+FROM location_photo f JOIN local_document d ON d.id = f.document_id
+WHERE ((:kind = 'site' AND f.site_id = :location)
+    OR (:kind = 'room' AND f.room_id = :location)
+    OR (:kind = 'zone' AND f.zone_id = :location))
+AND (:document IS NULL OR f.document_id = :document)
+ORDER BY f.sequence LIMIT 2;
+
+coverCandidates:
+SELECT d.id, d.name, d.title, d.mime_type FROM local_document d
+WHERE d.id IN (SELECT document_id FROM location_gallery WHERE kind = :kind AND location_id = :location)
+AND d.id <> :cover
+AND (instr(lower(d.name), :term) > 0 OR instr(lower(coalesce(d.title, '')), :term) > 0)
+ORDER BY d.created_at DESC, d.id LIMIT :n OFFSET :off;
+
+movePhotoToEnd:
+UPDATE location_photo SET sequence = (SELECT max(sequence) + 1 FROM location_photo) WHERE sequence = ?;
+
+setPhotoPosition:
+UPDATE location_photo SET sequence = ? WHERE sequence = ?;

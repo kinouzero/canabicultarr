@@ -12,6 +12,7 @@ import LocationTrail from './LocationTrail.vue';
 import { useI18n } from 'vue-i18n';
 import { computed, useId } from 'vue';
 import type { PlantDashboardPage } from '../api/plants';
+import { plantTitle } from '../lib/plant-title';
 import PlantWateringSummary from './PlantWateringSummary.vue';
 import PlantRecordActions from './PlantRecordActions.vue';
 import PlantPhaseIcon from './PlantPhaseIcon.vue';
@@ -28,6 +29,7 @@ const emit = defineEmits<{ select: [value: boolean]; open: []; water: []; mainte
 const { t, mergeLocaleMessage } = useI18n({ useScope: 'global' });
 registerModuleMessages(mergeLocaleMessage, { en: { plantHome: en }, fr: { plantHome: fr } });
 const { label: ageLabel, compact: ageCompact } = usePlantAge(() => props.plant);
+const title = computed(() => plantTitle(props.plant));
 const stageName = computed(() => phaseLabel(props.plant.phase, t));
 const stageDays = computed(() => {
  const { phase, phaseStartedAt, phaseDueAt, day } = props.plant;
@@ -44,10 +46,10 @@ const summaryReadings = computed(() => plantSummaryReadings(props.plant));
  <article class="photo-plant record-card" :data-selected="selected" :class="{ compact, 'batch-selectable': selectable && (plant.canManage || plant.canDelete) }">
   <RecordCardSelection v-if="selectable && (plant.canManage || plant.canDelete)" class="plant-batch-select" :selection="{ label: t('plants.batch.select', { name: plant.name }), checked: selected, disabled: loading, toggle: checked => emit('select', checked) }" />
   <div class="plant-card-opening">
-  <button type="button" class="open-plant" :aria-describedby="summaryReadings.length ? readingsId : undefined" :aria-label="registry ? t('plants.open', { name: plant.name }) : t('plantHome.openPlant', { name: plant.name, reference: plant.id.slice(0, 8) })" @click="emit('open')"></button>
+  <button type="button" class="open-plant" :aria-describedby="summaryReadings.length ? readingsId : undefined" :aria-label="registry ? t('plants.open', { name: plant.name }) : t('plantHome.openPlant', { name: title, reference: plant.id.slice(0, 8) })" @click="emit('open')"></button>
    <RecordCardMedia v-if="!compact" class="plant-image" :src="plant.photoUrl ? photoThumbnailUrl(plant.photoUrl) : null" :empty-label="t('plantHome.noPhoto')" :error-label="t('plantHome.missingPhoto')" />
    <span class="plant-card-body">
-    <RecordCardTitle :name="plant.givenName === null ? plant.strain.name : plant.name" :record-id="plant.id" />
+    <RecordCardTitle :name="title" :record-id="plant.id" />
     <PlantBadges :plant="plant" />
     <LocationTrail class="card-location" :location="plant.location" />
     <span class="card-stage" :data-delay="stageDelay(plant)?.level">

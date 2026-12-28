@@ -1,18 +1,19 @@
 # Canabicultarr
 
-A self-hosted application for tracking plants, their environment and the supplies used to care for them.
+Keep a journal for each plant. See what needs attention today, review photos and readings, and track supplies across sites.
 
-Follow each plant from sowing to archival, connect environmental sensors and keep care actions, photos and stock movements in one place. Use it manually or connect Home Assistant, Homebridge, MQTT and HTTP sources, or read nearby standard BLE sensors through Linux BlueZ or a native host relay.
+- **Use a browser** to open an existing installation. To run your own, [install Desktop](https://github.com/kinouzero/canabicultarr/wiki/desktop) on a computer or [start the server with Docker](#quick-start).
+- **Try the native apps** to keep a journal on one device or connect to a compatible server. [Compare the modes and see the screens](https://github.com/kinouzero/canabicultarr/wiki/native-start).
 
-**[User handbook](https://github.com/kinouzero/canabicultarr/wiki/Home)** · **[Installation](https://github.com/kinouzero/canabicultarr/wiki/installation)** · **[Administration](https://github.com/kinouzero/canabicultarr/wiki/settings)** · **[Development](https://github.com/kinouzero/canabicultarr/wiki/local-development)**
-
-> The latest **0.2.0** build adds a culture planner, batch plant creation, automatic seed stock issues at sowing, equipment schedules, inventory analysis, and guided integration troubleshooting.
+**[User handbook](https://github.com/kinouzero/canabicultarr/wiki/Home)** · **[Your first plant](https://github.com/kinouzero/canabicultarr/wiki/getting-started)** · **[Administration](https://github.com/kinouzero/canabicultarr/wiki/settings)** · **[Development](https://github.com/kinouzero/canabicultarr/wiki/local-development)**
 
 ![Canabicultarr dashboard with fictional demonstration data](https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/dashboard.png)
 
 Desktop installers for macOS, Windows and Debian-family Linux are built for version tags and attached to [GitHub releases](https://github.com/kinouzero/canabicultarr/releases) with SHA-256 checksums.
 
 ## Features
+
+The web app includes the following features. You can start with manual entries and add hardware later.
 
 | Area | Capabilities |
 | --- | --- |
@@ -37,7 +38,9 @@ All screenshots use fictional demonstration data. Available actions depend on pe
 
 ## Quick start
 
-You need Docker with the Compose plugin, either SMTP for local account activation or an OIDC provider that supplies verified identities.
+These steps run the web server with Docker Compose. If you already have a server address, open it and [sign in](https://github.com/kinouzero/canabicultarr/wiki/accounts).
+
+You need Docker with the Compose plugin. For sign-in, choose either SMTP for local account activation or an OIDC provider that supplies verified identities.
 
 Run these commands from the checkout for the version you want to install. Compose pulls the exact version from GHCR by default.
 
@@ -81,6 +84,25 @@ The **[illustrated handbook](https://github.com/kinouzero/canabicultarr/wiki/Hom
 
 Laravel 13 / PHP 8.5, Vue 3 / TypeScript / Naive UI, PostgreSQL 18 with TimescaleDB, and Redis. A single supervised application container runs the web interface, API and background workers. Optional RustFS supplies S3-compatible storage.
 
+## Native previews
+
+The [native apps](https://github.com/kinouzero/canabicultarr/wiki/native-start) share a Kotlin engine in `native/`. Preview builds and the public Desktop installer are separate products. The **Desktop** installer starts a local server and opens the web app. **Native** apps have their own interface and local storage.
+
+| I want to… | Start here |
+| --- | --- |
+| Keep a journal without a server | [Android walkthrough](https://github.com/kinouzero/canabicultarr/wiki/native-clients#start-on-android) · [iPhone and iPad via TestFlight invitation](https://github.com/kinouzero/canabicultarr/wiki/native-clients#install-on-iphone-or-ipad-with-testflight) |
+| Work on a Mac, Windows PC or Linux computer | [Choose a build](https://github.com/kinouzero/canabicultarr/wiki/native-clients#choose-an-installer) · [Share one site](https://github.com/kinouzero/canabicultarr/wiki/native-clients#share-a-site-journal-from-a-computer) |
+| Open an existing collection | [Connect to a compatible server](https://github.com/kinouzero/canabicultarr/wiki/accounts#connect-a-native-app) · [Prepare offline access](https://github.com/kinouzero/canabicultarr/wiki/native-clients#prepare-the-workspace-for-offline-use) |
+| Protect local records | [Export, verify and restore a backup](https://github.com/kinouzero/canabicultarr/wiki/native-clients#move-a-local-profile-to-another-device) |
+
+<img src="https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/native-android-local-dashboard.png" width="215" alt="An Android journal with one planned plant"> <img src="https://raw.githubusercontent.com/wiki/kinouzero/canabicultarr/images/native-apple-mac-linked-plants.png" width="490" alt="Mac plant cards grouped by location in dark mode">
+
+In [version 0.3.0](https://github.com/kinouzero/canabicultarr/releases/tag/v0.3.0), choose a `Canabicultarr-Native-` installer for Android, macOS on Apple Silicon, Windows x64, or Linux. On iPhone and iPad, use your TestFlight invitation. The five `Canabicultarr-Desktop-` installers still provide the desktop server. For server pairing, check that **My account → Security** offers **Connect native app** at the server’s HTTPS address.
+
+Standalone mobile profiles support [manual Bluetooth readings](https://github.com/kinouzero/canabicultarr/wiki/native-clients#read-a-nearby-bluetooth-sensor). Home automation requires a computer or server. [Light](https://github.com/kinouzero/canabicultarr/wiki/measurements#measure-light-live) needs an accessible ambient light sensor.
+
+See the [native guide](https://github.com/kinouzero/canabicultarr/wiki/native-clients) for [plant records](https://github.com/kinouzero/canabicultarr/wiki/native-clients#find-and-organize-your-plants), [stock](https://github.com/kinouzero/canabicultarr/wiki/native-clients#manage-local-inventory-on-any-device), [PDF and CSV exports](https://github.com/kinouzero/canabicultarr/wiki/native-clients#save-the-site-overview-as-pdf-or-csv) and [build instructions](https://github.com/kinouzero/canabicultarr/wiki/native-clients#build-from-source).
+
 ## Development
 
 Clone with `git clone --recurse-submodules https://github.com/kinouzero/canabicultarr.git` so the documentation wiki is available in `docs/`. For an existing checkout, run `git submodule update --init --recursive`.
@@ -92,7 +114,9 @@ sh scripts/bootstrap.sh --dev
 docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
 ```
 
-See the development guide for focused test commands and the configured CI workflow. Never run database-refresh tests against an instance containing real data.
+See the [development guide](https://github.com/kinouzero/canabicultarr/wiki/local-development) for focused test commands and the configured CI workflow. Never run database-refresh tests against an instance containing real data.
+
+The [development guide](https://github.com/kinouzero/canabicultarr/wiki/local-development#native-release-signing) explains how the release workflow builds, signs, and verifies the installers for each platform. The [TestFlight job](https://github.com/kinouzero/canabicultarr/wiki/local-development#iphone-and-ipad-preview) is separate.
 
 ## Dependencies and licensing
 

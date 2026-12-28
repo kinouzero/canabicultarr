@@ -3,6 +3,15 @@
 .env.*
 !.env.example
 
+# Apple and Android distribution keys and local signing material.
+*.p8
+*.p12
+*.jks
+*.keystore
+*.pfx
+keystore.properties
+*.mobileprovision
+
 # Installed dependencies and frontend build output.
 /backend/vendor/
 /backend/node_modules/

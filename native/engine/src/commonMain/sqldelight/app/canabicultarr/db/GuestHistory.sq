@@ -1,0 +1,27 @@
+historySite:
+SELECT site_id FROM shared_device
+WHERE id = ? AND token_digest IS NOT NULL AND expires_at > ?
+AND share_workspace = 1 AND share_plants = 1;
+
+guestSiteNotes:
+SELECT title, body, occurred_at FROM site_journal
+WHERE site_id = :site AND occurred_at BETWEEN :since AND :cutoff
+AND (:term = '' OR instr(lower(title), :term) > 0 OR instr(lower(body), :term) > 0)
+ORDER BY occurred_at DESC, id DESC LIMIT :n OFFSET :off;
+
+-- Only the timeline text is shared, never the linked document or a serialized action.
+guestPlantEvents:
+SELECT events.event_id, stage, caption, occurred_at FROM (
+    SELECT j.id AS event_id, '' AS stage, j.note AS caption, j.occurred_at, 1 AS is_note, j.ordinal AS ordinal
+    FROM current_journal j WHERE j.plant_id = :plant AND j.server_action IS NULL
+    AND j.occurred_at BETWEEN :since AND :cutoff
+    UNION ALL
+    SELECT '' AS event_id, c.stage, coalesce(c.action_name, '') ||
+        CASE WHEN c.harvest_weight_grams IS NULL THEN ''
+             WHEN c.action_name IS NULL THEN c.harvest_weight_grams || ' g'
+             ELSE ' · ' || c.harvest_weight_grams || ' g' END,
+        c.started_at, 0, c.rowid
+    FROM cycle_entry c WHERE c.plant_id = :plant AND c.started_at BETWEEN :since AND :cutoff
+) events LEFT JOIN custom_stage s ON s.id = events.stage
+WHERE :term = '' OR instr(lower(caption), :term) > 0 OR instr(lower(coalesce(s.name, stage)), :term) > 0
+ORDER BY occurred_at DESC, is_note DESC, ordinal DESC LIMIT :n OFFSET :off;

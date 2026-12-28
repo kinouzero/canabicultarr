@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { selectedRecord, useEditorHandoff } from '../../lib/editor-handoff';
 import RecordBatchAction from '../../components/RecordBatchAction.vue';
 import CollectionTable from '../../components/CollectionTable.vue';
 import CollectionViewToggle from '../../components/CollectionViewToggle.vue';
@@ -125,7 +126,20 @@ async function change(action: 'create' | 'toggle' | 'rotate' | 'revoke', source?
  finally { if (active) busy.value = false; }
 }
 function endpoint(id: string) { return `${window.location.origin}/api/v1/ingestion/http/${id}`; }
-onMounted(() => load(page.value)); onUnmounted(() => { active = false; readSequence++; clearSecret(); });
+const openSource = useEditorHandoff('source', id => selectedRecord<HttpSource>('integrations/http/sources', id), open, failure);
+const openChannel = useEditorHandoff('channel', sensorsApi.get, async sensor => {
+ await open();
+ if (!formOpen.value || rotating.value) return;
+ options.set(sensor.id, sensor);
+ selected.value = sensor;
+ baseline.value = snapshot();
+}, failure);
+onMounted(async () => {
+ await load(page.value);
+ if (!active || error.value) return;
+ await openSource();
+ if (!formOpen.value && !error.value) await openChannel();
+}); onUnmounted(() => { active = false; readSequence++; clearSecret(); });
 const dialogId = useId();
 
 const collectionQuery = useCollectionQuery({ paths: ['/integrations/http'], fields: { q: queryField.text(search, 160), state: queryField.choice(state, ['enabled', 'disabled']) }, page, pageSize, paused: () => busy.value || formOpen.value, load: target => load(target) });

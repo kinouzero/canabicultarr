@@ -1,0 +1,30 @@
+-- A stage deadline shares the current cycle entry's ID. A separate reminder can
+-- be earlier, so the first reminder in plant_dashboard is not sufficient here.
+deadlineSummary:
+SELECT count(CASE WHEN t.due_at <= :now THEN 1 END) AS overdue,
+       count(CASE WHEN t.due_at > :now THEN 1 END) AS upcoming
+FROM plant p JOIN reminder t ON t.plant_id = p.id AND t.completed_at IS NULL
+JOIN cycle_entry c ON c.id = t.id AND c.plant_id = p.id
+WHERE p.site_id = :site AND t.due_at <= :until AND c.stage NOT IN ('planned', 'archived')
+AND c.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+);
+
+stageDeadlines:
+SELECT p.id, p.name, s.name AS strain, c.stage, t.label, t.due_at, r.name AS room, z.name AS zone
+FROM plant p JOIN reminder t ON t.plant_id = p.id AND t.completed_at IS NULL
+JOIN cycle_entry c ON c.id = t.id AND c.plant_id = p.id
+JOIN strain s ON s.id = p.strain_id
+LEFT JOIN plant_placement a ON a.sequence = (
+    SELECT sequence FROM plant_placement WHERE plant_id = p.id ORDER BY sequence DESC LIMIT 1
+)
+LEFT JOIN local_room r ON r.id = a.room_id
+LEFT JOIN local_zone z ON z.id = a.zone_id
+WHERE p.site_id = :site AND t.due_at <= :until AND c.stage NOT IN ('planned', 'archived')
+AND c.rowid = (
+    SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1
+)
+AND (:term = '' OR instr(lower(p.name), :term) > 0 OR instr(s.name_key, :term) > 0
+    OR instr(p.id, :term) > 0 OR instr(lower(t.label), :term) > 0
+    OR instr(r.name_key, :term) > 0 OR instr(z.name_key, :term) > 0)
+ORDER BY t.due_at, p.id LIMIT :n OFFSET :off;

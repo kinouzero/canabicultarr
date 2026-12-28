@@ -1,0 +1,6 @@
+stagePlants:
+SELECT id, name, strain_name, stage, room, zone FROM plant_dashboard
+WHERE site_id = :site AND stage = :stage
+AND (:term = '' OR instr(lower(name), :term) > 0 OR instr(id, :term) > 0
+    OR instr(lower(strain_name), :term) > 0 OR instr(lower(room), :term) > 0 OR instr(lower(zone), :term) > 0)
+ORDER BY lower(coalesce(name, strain_name)), id LIMIT :n OFFSET :off;

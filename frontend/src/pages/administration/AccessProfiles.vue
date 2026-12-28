@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { selectedRecord, useEditorHandoff } from '../../lib/editor-handoff';
 import { useFormTabs } from '../../lib/form-tabs';
 import AppTabs from '../../components/AppTabs.vue';
 import { NTabPane } from 'naive-ui';
@@ -134,7 +135,8 @@ async function save() {
  } catch (cause) { failure(cause); }
  finally { saving.value = false; }
 }
-onMounted(() => load(page.value)); onUnmounted(() => { alive = false; sequence++; });
+const openFromLink = useEditorHandoff('edit', id => selectedRecord<AccessProfile>('permission-roles', id), edit, cause => failure(cause, false));
+onMounted(async () => { if (await load(page.value)) await openFromLink(); }); onUnmounted(() => { alive = false; sequence++; });
 const dialogId = useId();
 const collectionQuery = useCollectionQuery({ paths: ['/access-profiles'], fields: { q: queryField.text(search), status: queryField.choice(status, ['active', 'archived', 'all']), sort: queryField.choice(sort, sortOptions.profiles) }, page, pageSize, load: target => load(target) });
 const applyFilters = collectionQuery.apply;

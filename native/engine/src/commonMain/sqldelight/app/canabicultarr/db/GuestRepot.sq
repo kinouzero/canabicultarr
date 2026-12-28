@@ -1,0 +1,13 @@
+-- Filter the device's managed inventory before applying the editor's size limits.
+guestPots:
+SELECT i.id, i.name, i.balance, s.capacity_ml FROM stock_item i
+JOIN item_settings s ON s.item_id = i.id
+WHERE i.id IN :items AND s.kind = 'stockPot' AND s.capacity_ml IS NOT NULL AND i.decimals = 0 AND i.balance > 0
+ORDER BY i.name, i.id LIMIT 100;
+
+guestSubstrates:
+SELECT i.id, i.name, i.unit, i.decimals, i.balance, a.units FROM stock_item i
+JOIN item_settings s ON s.item_id = i.id
+LEFT JOIN stage_substrate a ON a.item_id = i.id AND a.stage = :stage
+WHERE i.id IN :items AND s.kind = 'stockSoil'
+ORDER BY a.units IS NULL, i.name, i.id LIMIT 100;

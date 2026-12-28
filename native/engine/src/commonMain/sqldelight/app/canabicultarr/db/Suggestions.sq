@@ -1,0 +1,24 @@
+-- One indexed lookup per visible plant, regardless of the size of its history.
+plantHighlights:
+SELECT s.* FROM plant p JOIN local_channels s ON s.id = (
+    SELECT c.id FROM suggested_channel c
+    LEFT JOIN channel_alert_policy pcy ON pcy.channel_id = c.id
+    WHERE coalesce(pcy.enabled, 1) = 1 AND c.plant_id = p.id AND c.measured_at BETWEEN :since AND :now
+    ORDER BY c.measured_at DESC, c.id LIMIT 1
+)
+WHERE p.id IN :plants;
+
+plantSuggestions:
+SELECT c.* FROM suggested_channel c
+LEFT JOIN channel_alert_policy pcy ON pcy.channel_id = c.id
+WHERE coalesce(pcy.enabled, 1) = 1 AND c.plant_id = :plant AND c.measured_at BETWEEN :since AND :now
+AND (instr(lower(c.name), :term) > 0 OR instr(lower(c.asset), :term) > 0)
+ORDER BY c.measured_at DESC, c.id LIMIT :n OFFSET :off;
+
+suggestions:
+SELECT c.* FROM suggested_channel c
+LEFT JOIN channel_alert_policy pcy ON pcy.channel_id = c.id
+WHERE coalesce(pcy.enabled, 1) = 1 AND c.site_id = :site
+AND c.measured_at BETWEEN :since AND :now
+AND (instr(lower(c.name), :term) > 0 OR instr(lower(c.asset), :term) > 0)
+ORDER BY c.measured_at DESC, c.id LIMIT :n OFFSET :off;

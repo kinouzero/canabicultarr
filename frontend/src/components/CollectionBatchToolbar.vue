@@ -103,6 +103,12 @@ const pressed = computed(() => props.count === props.total || (props.count > 0 &
   font-size: .72rem;
  }
 }
+@container (max-width: 28rem) {
+ .batch-action-row .batch-care + .batch-management:has(> .n-button:nth-child(4)) {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+ }
+}
 @container (max-width: 22rem) {
  .batch-toolbar { --list-action-size: 2.75rem; }
  :is(#workspace-content.workspace-pages, .n-card.app-dialog) .batch-action-row:has(.batch-care) .n-button {

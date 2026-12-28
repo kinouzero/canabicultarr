@@ -70,6 +70,17 @@ final class MobileJournalFeed
         ];
     }
 
+    public function transferPage(string $site, ?string $after): array
+    {
+        $notes = $this->notes([$site])->when($after !== null, fn (Builder $query) => $query->where('id', '>', $after))
+            ->orderBy('id')->limit(self::LIMIT + 1)->get();
+
+        return [
+            'notes' => $notes->take(self::LIMIT)->map(fn (EventEntry $entry) => $this->upsert($entry))->all(),
+            'hasMore' => $notes->count() > self::LIMIT,
+        ];
+    }
+
     private function notes(array $sites): Builder
     {
         return EventEntry::query()->where('category', EventCategory::Note->value)->where('subject_kind', 'site')->whereIn('site_id', $sites)

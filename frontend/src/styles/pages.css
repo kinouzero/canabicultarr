@@ -139,6 +139,7 @@
 #workspace-content.workspace-pages .cycle-defaults .duration-controls { margin-top: 0; }
 #workspace-content.workspace-pages .cycle-defaults :is(input, select) { height: 2.5rem; }
 
+.record-reference { display: block; max-width: 100%; margin-top: var(--space-1); font-family: ui-monospace, monospace; font-size: .7rem; font-weight: 400; color: var(--theme-muted); }
 /* Keep record references on one line without expanding cards or dialogs. */
 .card-reference, .record-detail .record-badge.card-reference, .resource-card .resource-facts dd.card-reference {
  display: block;
@@ -208,12 +209,3 @@
 [data-grip] { cursor: grab; touch-action: none; user-select: none; }
 [data-grip]:active { cursor: grabbing; }
 .sortable-ghost { opacity: .45; }
-
-.app-dialog .field input:is([type="date"], [type="datetime-local"], [type="time"]) {
- box-sizing: border-box;
- width: 100%;
- min-width: 0;
- max-width: 100%;
- min-height: var(--app-control-height);
-}
-.app-dialog input::-webkit-date-and-time-value { text-align: start; min-width: 0; }

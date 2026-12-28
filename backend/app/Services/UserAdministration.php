@@ -22,6 +22,9 @@ class UserAdministration
     public function search(array $criteria)
     {
         $query = User::with('permissionRoles', 'pendingEmailChange.requester');
+        if (isset($criteria['record_id'])) {
+            $query->where('uuid', $criteria['record_id']);
+        }
         $search = trim($criteria['search'] ?? '');
         if ($search !== '') {
             $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Str::lower($search)).'%';

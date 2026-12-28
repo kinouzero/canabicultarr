@@ -31,7 +31,7 @@ export interface Plant {
  phase: PlantPhase; startedAt: string | null; phaseStartedAt: string | null; phaseDueAt: string | null;
  day: number | null; week: number | null; isOverdue: boolean; nextAction: PlantAction | null;
  durationSnapshot: { durations: Durations; original_durations?: Durations; settings_version: number; strain_version: number };
- location: LocationContext; devices: { id: string; name: string; status: string; category?: string; canActivate?: boolean }[]; version: number; canManage: boolean; canDelete?: boolean; canReviewCorrections?: boolean; canConsume?: boolean;
+ location: LocationContext; devices: { id: string; name: string; status: string; category?: string; canActivate?: boolean }[]; version: number; canManage: boolean; canDelete?: boolean; canReviewCorrections?: boolean; canConsume?: boolean; canChangeContainer?: boolean;
 }
 export interface PlantInput {
  source_plant_id?: string; is_mother?: boolean;
@@ -96,6 +96,7 @@ export const plantsApi = {
  water: (plant: Plant, withProducts: boolean, requestId: string, comment: string | null, occurredAt: string | null, documentIds: string[] = [], fertilizer: FertilizerWateringInput = {}) => apiRequest<Plant>(`plants/${encodeURIComponent(plant.id)}/waterings`, { version: plant.version, request_id: requestId, with_products: withProducts, comment, occurred_at: occurredAt, document_ids: documentIds, ...fertilizer }),
  maintain: (plant: Plant, type: MaintenanceType, requestId: string, comment: string | null, occurredAt: string | null, documentIds: string[]) => apiRequest<Plant>(`plants/${encodeURIComponent(plant.id)}/maintenance`, { version: plant.version, request_id: requestId, type, comment, occurred_at: occurredAt, document_ids: documentIds }),
  events: (id: string, page = 1) => apiRequest<Page<PlantEvent>>(`plants/${encodeURIComponent(id)}/events?page=${page}`, undefined, { raw: true }),
+ changeContainer: (plant: Plant, requestId: string, container: ContainerUsage) => apiRequest<Plant>(`plants/${encodeURIComponent(plant.id)}/container`, { version: plant.version, request_id: requestId, container }),
  action: (plant: Plant, action: PlantAction, requestId: string, comment: string | null, occurredAt: string | null, documentIds: string[] = [], harvestWeightGrams?: string | number, substrates: SubstrateUsage[] = [], container: ContainerUsage | null = null) => apiRequest<Plant>(`plants/${encodeURIComponent(plant.id)}/actions`, { version: plant.version, request_id: requestId, action, comment, occurred_at: occurredAt, document_ids: documentIds, substrates, container, ...(harvestWeightGrams === undefined ? {} : { harvest_weight_grams: harvestWeightGrams }) }),
 };
 

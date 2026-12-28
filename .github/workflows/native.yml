@@ -1,0 +1,327 @@
+name: Native prototype
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - native/**
+      - frontend/package.json
+      - frontend/public/icons/app-192*.png
+      - frontend/branding/mark.png
+      - frontend/branding/palette.json
+      - frontend/public/icons/app-512.png
+      - frontend/public/favicon.ico
+      - infrastructure/desktop/windows/installer.nsi
+      - infrastructure/desktop/lan/**
+      - backend/tests/Fixtures/native/**
+      - .github/workflows/native.yml
+  push:
+    branches: [feature/native-platforms]
+    paths:
+      - native/**
+      - frontend/package.json
+      - frontend/public/icons/app-192*.png
+      - frontend/branding/mark.png
+      - frontend/branding/palette.json
+      - frontend/public/icons/app-512.png
+      - frontend/public/favicon.ico
+      - infrastructure/desktop/windows/installer.nsi
+      - infrastructure/desktop/lan/**
+      - backend/tests/Fixtures/native/**
+      - .github/workflows/native.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: native
+
+jobs:
+  android-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Prepare the disposable Android 36 emulator
+        run: bash tests/prepare_android_ci.sh
+      - name: Check Android updates, encrypted restores and local reminders
+        run: python3 -B tests/android_emulator.py
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: Test SQLite, Laravel fixtures and Ktor, then build Android
+        run: >-
+          ./gradlew :engine:jvmTest
+          :android:assembleRelease :android:lintRelease -PnativeBuildNumber="$GITHUB_RUN_NUMBER"
+      - name: Pass the unsigned APK to the release signer
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned
+          path: native/android/build/outputs/apk/release/android-release-unsigned.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Package Linux for x64 and ARM64 and test the x64 bridge
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends desktop-file-utils gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          python3 tools/build_sqlite.py linuxX64
+          CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-ar python3 tools/build_sqlite.py linuxArm64
+          ./gradlew :engine:linkReleaseSharedLinuxX64 :engine:linkReleaseSharedLinuxArm64
+          mkdir -p build/linuxX64 build/linuxArm64 build/installers
+          export GO111MODULE=off CGO_ENABLED=0
+          GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/linuxX64/desktop-lan ../infrastructure/desktop/lan
+          GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o build/linuxArm64/desktop-lan ../infrastructure/desktop/lan
+          ./linux/package.sh amd64
+          ./linux/package.sh arm64
+          cp build/linux*/*.deb build/installers/
+          dpkg-deb -x build/installers/*-amd64.deb "$RUNNER_TEMP/package"
+          lib="$RUNNER_TEMP/package/usr/lib/canabicultarr-native"
+          cc -std=c17 -Wall -Wextra -Werror -Iinclude tests/bridge.c -L"$lib" -lcanabicultarr -o "$RUNNER_TEMP/bridge"
+          LD_LIBRARY_PATH="$lib" "$RUNNER_TEMP/bridge" "$(mktemp -d)" "$(mktemp -d)"
+      - name: Install and reinstall the AMD64 package on Debian 13
+        run: sh tests/debian_install.sh build/installers/*-amd64.deb
+      - name: Pass both Debian packages to the tag release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-linux
+          path: native/build/installers/*.deb
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-install:
+    needs: linux
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-linux
+          path: ${{ runner.temp }}/packages
+      - name: Test GTK and local sharing with the installed package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-daemon xvfb xauth "$RUNNER_TEMP/packages/"*-"$(dpkg --print-architecture)".deb
+          test -x /usr/bin/canabicultarr-native
+          /usr/bin/python3 -EsB -c "import bleak, cairo, zxingcpp, PIL"
+          # The test binds only inside a new network namespace. Drop privileges before starting GTK.
+          sudo -n unshare --net bash -se -- "$(id -u)" "$(id -g)" <<'SH'
+          ip link set lo up
+          ip address add 10.77.214.2/24 dev lo
+          test -z "$(ip route list default)"
+          exec setpriv --reuid "$1" --regid "$2" --init-groups --no-new-privs --reset-env \
+            env LANG=C.UTF-8 GTK_A11Y=none GSK_RENDERER=cairo dbus-run-session -- xvfb-run -a \
+            /usr/bin/python3 tests/gtk_smoke.py /usr/lib/canabicultarr-native/libcanabicultarr.so --share
+          SH
+      - name: Test offline conflicts, replay and file recovery against the matching Docker runtime
+        working-directory: .
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/public-docker"
+          mkdir -p "$DOCKER_CONFIG" "$HOME/.docker/cli-plugins"
+          ln -s "$HOME/.docker/cli-plugins" "$DOCKER_CONFIG/cli-plugins"
+          docker build --target runtime -t canabicultarr-app:ci -f infrastructure/app/Dockerfile .
+          sh native/tests/docker_sync.sh canabicultarr-app:ci /usr/lib/canabicultarr-native/libcanabicultarr.so
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build WinUI and test the Windows x64 bridge and startup
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:GO111MODULE = 'off'
+          go test ../infrastructure/desktop/lan
+          New-Item -ItemType Directory -Force build | Out-Null
+          go build -trimpath -ldflags="-s -w -H=windowsgui" -o build/desktop-lan.exe ../infrastructure/desktop/lan
+          python tools/build_sqlite.py mingwX64
+          .\gradlew.bat :engine:linkReleaseSharedMingwX64
+          $app = Join-Path $env:RUNNER_TEMP 'native-winui'
+          $version = (Get-Content ../frontend/package.json -Raw | ConvertFrom-Json).version
+          dotnet publish windows/Canabicultarr.csproj -c Release -r win-x64 --self-contained true "-p:Version=$version" -o $app
+          if (!(Test-Path "$app/desktop-lan.exe")) { throw "Missing desktop-lan.exe" }
+          # Exercise the shipped DLL, including case-insensitive output name collisions.
+          $out = Join-Path $env:RUNNER_TEMP 'native-smoke'
+          dotnet build tests/dotnet/BridgeSmoke.csproj -o $out
+          Copy-Item "$app/canabicultarr.dll" $out
+          & "$out/BridgeSmoke.exe"
+          if ([Environment]::UserInteractive) {
+            & "$out/BridgeSmoke.exe" --window $app
+          } else {
+            Write-Host "WinUI window test skipped on a non-interactive runner"
+          }
+      - name: Keep the Windows startup test for the installed app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winui-smoke
+          path: ${{ runner.temp }}/native-smoke
+          if-no-files-found: error
+          retention-days: 1
+      - name: Pass the tested WinUI files to NSIS
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winui-payload
+          path: ${{ runner.temp }}/native-winui
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-installer:
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: winui-payload
+          path: ${{ runner.temp }}/native-winui
+      - name: Build the per-user Windows installer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis
+          ./windows/package.sh "$RUNNER_TEMP/native-winui"
+      - name: Pass the Windows installer to the installation check
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-windows
+          path: native/build/windows/*.exe
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-install:
+    needs: windows-installer
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-windows
+          path: ${{ runner.temp }}/installer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: winui-smoke
+          path: ${{ runner.temp }}/native-smoke
+      - name: Check clean installation, replacement and profile preservation
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = (Get-Content ../frontend/package.json -Raw | ConvertFrom-Json).version
+          $setup = Join-Path $env:RUNNER_TEMP "installer/Canabicultarr-Native-$version-windows-x64.exe"
+          $options = @{}
+          if ([Environment]::UserInteractive) {
+            $out = Join-Path $env:RUNNER_TEMP 'native-smoke'
+            $options.WindowTest = Join-Path $out 'BridgeSmoke.exe'
+          }
+          ./tests/windows_installer.ps1 -Installer $setup -Version $version @options
+
+  apple:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Check Apple distribution safeguards
+        run: |
+          python3 -m unittest discover -s tests -p test_ios_distribution.py -v
+          node --test tests/testflight.test.mjs
+      - name: Test Swift and build SwiftUI for Mac, iPhone and the simulator
+        run: |
+          ./gradlew :engine:linkReleaseStaticMacosArm64 :engine:linkReleaseStaticIosArm64 :engine:linkDebugStaticIosSimulatorArm64
+          xcrun swiftc -swift-version 6 -parse-as-library -I include apple/Sites.swift apple/Palette.swift apple/BleChannel.swift apple/ReminderPlan.swift apple/Connection.swift apple/KeychainStore.swift apple/PairingImage.swift apple/Sharing.swift tests/Apple*.swift \
+            engine/build/bin/macosArm64/releaseStatic/libcanabicultarr.a -Xlinker -dead_strip -lsqlite3 -lc++ -o "$RUNNER_TEMP/swift-test"
+          "$RUNNER_TEMP/swift-test"
+          xcrun swiftc -swift-version 6 -parse-as-library -target arm64-apple-macos14.0 -I include apple/ImageAnalysis.swift tests/ImageAnalysisSmoke.swift \
+            engine/build/bin/macosArm64/releaseStatic/libcanabicultarr.a -Xlinker -dead_strip -lsqlite3 -lc++ -o "$RUNNER_TEMP/image-test"
+          "$RUNNER_TEMP/image-test"
+          python3 -B tests/phone_sharing.py "$RUNNER_TEMP/swift-test" --batch
+          ./apple/build.sh macosx --dmg
+          python3 ios/distribute.py check
+          ./apple/build.sh iphonesimulator
+      - name: Verify the iPhone update and offline Desktop sharing
+        timeout-minutes: 5
+        run: ./tests/apple_simulator.sh iPhone "$RUNNER_TEMP/swift-test"
+      - name: Verify the iPad update and offline Desktop sharing for release tags
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        timeout-minutes: 5
+        run: ./tests/apple_simulator.sh iPad "$RUNNER_TEMP/swift-test"
+      - name: Pass the verified disk image to the tag release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-macos
+          path: native/build/macosArm64/*.dmg
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Pass the tested iOS engine to the protected TestFlight job
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.IOS_TESTFLIGHT_ENABLED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-engine
+          path: native/engine/build/bin/iosArm64/releaseStatic/libcanabicultarr.a
+          if-no-files-found: error
+          retention-days: 7

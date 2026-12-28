@@ -1,0 +1,24 @@
+allStages:
+SELECT id, name, position FROM custom_stage ORDER BY position, id;
+
+add:
+INSERT INTO custom_stage(id, name, name_key, position) VALUES (?, ?, ?, ?);
+
+updateStage:
+UPDATE custom_stage SET name = ?, name_key = ?, position = ? WHERE id = ?;
+
+inUse:
+SELECT EXISTS(SELECT 1 FROM cycle_entry WHERE stage = :stage)
+    OR EXISTS(SELECT 1 FROM strain_stage_rule WHERE stage = :stage)
+    OR EXISTS(SELECT 1 FROM stage_destination WHERE stage = :stage)
+    OR EXISTS(SELECT 1 FROM stage_path WHERE source = :stage OR target = :stage)
+    OR EXISTS(SELECT 1 FROM fertilizer_period WHERE stage = :stage)
+    OR EXISTS(SELECT 1 FROM stage_substrate WHERE stage = :stage)
+    OR EXISTS(SELECT 1 FROM stage_fertilizer WHERE stage = :stage)
+    OR EXISTS(SELECT 1 FROM stage_rule WHERE next_stage = :stage);
+
+remove:
+DELETE FROM custom_stage WHERE id = ?;
+
+removeRule:
+DELETE FROM stage_rule WHERE stage = ?;

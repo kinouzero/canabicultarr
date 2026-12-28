@@ -62,6 +62,12 @@ export async function downloadOfflineFiles(ids: string[], signal?: AbortSignal):
   return { ...selection, files };
 }
 
+const JOURNAL_LIMIT = 50;
+
+function journalOrder(left: OfflineJournalEntry, right: OfflineJournalEntry) {
+  return right.occurred_at.localeCompare(left.occurred_at) || right.id.localeCompare(left.id);
+}
+
 async function fetchJournal(version: string, cursor?: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ version });
   if (cursor) query.set('cursor', cursor);
@@ -95,7 +101,14 @@ export async function refreshOfflineJournal(snapshot: OfflineSitesSnapshot, pass
         const page = await fetchJournal(snapshot.version, cursor, signal);
         apply(page.changes);
         cursor = page.cursor;
-        if (!page.hasMore) return journalProjection(notes, cursor);
+        if (!page.hasMore) {
+          const result = journalProjection(notes, cursor);
+          const boundary = previous?.journal?.[JOURNAL_LIMIT - 1];
+          const last = result.journal[JOURNAL_LIMIT - 1];
+          // A removal or backdated note can expose older notes absent from the delta.
+          if (boundary && (!last || journalOrder(last, boundary) > 0)) break;
+          return result;
+        }
       }
     } catch (cause) {
       if (!(cause instanceof ApiError) || cause.status !== 409) throw cause;
@@ -130,9 +143,7 @@ export async function refreshOfflineCopy(secret: string, files: string[] = [], s
 }
 
 function journalProjection(notes: Map<string, OfflineJournalEntry>, cursor: string) {
-  const journal = [...notes.values()].sort((left, right) =>
-    right.occurred_at.localeCompare(left.occurred_at) || right.id.localeCompare(left.id),
-  ).slice(0, 50);
+  const journal = [...notes.values()].sort(journalOrder).slice(0, JOURNAL_LIMIT);
   return { journal, journalCursor: cursor };
 }
 

@@ -1,0 +1,64 @@
+-- Recheck the confirmation when the history or its associations change.
+impact:
+SELECT
+    (SELECT count(*) FROM cycle_entry WHERE plant_id = :plant) AS stages,
+    (SELECT count(*) FROM journal_entry WHERE plant_id = :plant) AS entries,
+    (SELECT max(c.sequence) FROM journal_entry j JOIN journal_correction c ON c.entry_id = j.id
+        WHERE j.plant_id = :plant) AS correction,
+    (SELECT count(*) FROM reminder WHERE plant_id = :plant) AS reminders,
+    (SELECT count(*) FROM reminder WHERE plant_id = :plant AND completed_at IS NULL) AS pending,
+    (SELECT count(*) FROM plant_file WHERE plant_id = :plant) AS links,
+    (SELECT count(*) FROM site_asset WHERE plant_id = :plant) AS devices,
+    coalesce((SELECT mother FROM plant_origin WHERE plant_id = :plant), 0) AS mother,
+    EXISTS(SELECT 1 FROM plant_origin WHERE parent_id = :plant) AS has_children;
+
+-- Detaching a document must never reactivate a previously hidden device grant.
+invalidateFileAccess:
+UPDATE shared_device SET file_revision = file_revision + 1, selection_digest = NULL, selection_until = NULL
+WHERE id IN (SELECT device_id FROM shared_file WHERE document_id IN
+    (SELECT document_id FROM plant_attachment WHERE plant_id = :plant));
+
+dropFileGrants:
+DELETE FROM shared_file WHERE document_id IN (SELECT document_id FROM plant_attachment WHERE plant_id = :plant);
+
+invalidatePlantAccess:
+UPDATE shared_device SET resource_revision = resource_revision + 1 WHERE site_id = ? AND share_plants = 1;
+
+detachReadings:
+UPDATE local_reading SET former_plant_id = plant_id, plant_id = NULL WHERE plant_id = ?;
+
+detachEquipment:
+UPDATE site_asset SET plant_id = NULL WHERE plant_id = ?;
+
+clearTiles:
+DELETE FROM channel_tile WHERE scope = ?;
+
+dropSubstrateLinks:
+DELETE FROM substrate_use WHERE entry_id IN (SELECT entry_id FROM repot_event WHERE plant_id = ?);
+
+dropRepots:
+DELETE FROM repot_event WHERE plant_id = ?;
+
+dropOrigin:
+DELETE FROM plant_origin WHERE plant_id = ?;
+
+dropPlacement:
+DELETE FROM plant_placement WHERE plant_id = ?;
+
+dropReminders:
+DELETE FROM reminder WHERE plant_id = ?;
+
+dropStages:
+DELETE FROM cycle_entry WHERE plant_id = ?;
+
+dropLinks:
+DELETE FROM plant_file WHERE plant_id = ?;
+
+dropCorrections:
+DELETE FROM journal_correction WHERE entry_id IN (SELECT id FROM journal_entry WHERE plant_id = ?);
+
+dropEntries:
+DELETE FROM journal_entry WHERE plant_id = ?;
+
+dropPlant:
+DELETE FROM plant WHERE id = ?;

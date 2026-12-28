@@ -3,9 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\Native\LocationTilePreferences;
 use App\Services\UiPreferences;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class UiPreferencesTest extends TestCase
@@ -28,6 +32,116 @@ class UiPreferencesTest extends TestCase
         $this->keys[] = app(UiPreferences::class)->key($user);
 
         return $user;
+    }
+
+    public function test_location_tiles_match_web_ranking_and_reject_unknown_or_stale_ids(): void
+    {
+        config(['database.redis.client' => 'mock']);
+        $user = User::factory()->create();
+        $tiles = app(LocationTilePreferences::class);
+        $context = 'dashboard:'.Str::uuid().':room:site';
+        $ids = array_map(fn () => (string) Str::uuid(), range(1, 4));
+        [$one, $two, $three, $four] = $ids;
+        $raw = [
+            "culture:dashboard-tile-order:$context:$two" => '0',
+            "culture:dashboard-tile-order:$context:$three" => '0',
+            "culture:dashboard-tile-order:$context:$one" => '"-1"',
+            "culture:dashboard-tiles:$context:$two" => 'false',
+            "culture:dashboard-tiles:$context:$three" => '"false"',
+        ];
+        Redis::shouldReceive('hmget')->withArgs(fn ($key, $fields) => $key === 'ui-preferences:'.$user->uuid && count($fields) === 8)
+            ->andReturnUsing(fn ($key, $fields) => array_map(fn ($field) => $raw[$field] ?? false, $fields));
+        $state = $tiles->state($user, $context, $ids);
+        $this->assertSame([$two, $three, $one, $four], $state['ordered']);
+        $this->assertSame([$three, $one, $four], $state['visible']);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{16}$/D', $state['revision']);
+        $this->assertTrue($state['custom']);
+
+        foreach ([
+            [$ids, [$one, $one], 422],
+            [$ids, [(string) Str::uuid()], 422],
+            [$ids, ['other' => $two], 422],
+            [array_reverse($ids), [], 409],
+            [array_fill(0, 101, $one), [], 422],
+        ] as [$defaults, $visible, $status]) {
+            try {
+                $tiles->save($user, $context, $defaults, $state['revision'], $visible);
+                $this->fail('Invalid tile settings were accepted.');
+            } catch (HttpException $error) {
+                $this->assertSame($status, $error->getStatusCode());
+            }
+        }
+    }
+
+    #[RequiresPhpExtension('redis')]
+    public function test_location_tiles_share_web_preferences_and_reset_only_the_authorized_context(): void
+    {
+        $user = $this->account();
+        $other = $this->account();
+        $tiles = app(LocationTilePreferences::class);
+        $preferences = app(UiPreferences::class);
+        $context = 'dashboard:zone:'.Str::uuid();
+        $ids = array_map(fn () => (string) Str::uuid(), range(1, 3));
+        [$one, $two, $three] = $ids;
+        $order = 'culture:dashboard-tile-order:'.$context.':';
+        $show = 'culture:dashboard-tiles:'.$context.':';
+        $outside = 'culture:dashboard-tiles:dashboard:zone:'.Str::uuid().':'.$two;
+        $this->actingAs($user)->patchJson('/api/v1/account/ui-preferences', ['entries' => [
+            ['key' => $order.$three, 'value' => 0],
+            ['key' => $show.$two, 'value' => false],
+            ['key' => $outside, 'value' => false],
+        ]])->assertNoContent();
+
+        $state = $tiles->state($user, $context, $ids);
+        $this->assertSame([$three, $one], $state['visible']);
+        $this->assertSame($ids, $tiles->state($other, $context, $ids)['visible']);
+        $preferences->setChannelPin($user, $two, true);
+        $tiles->save($user, $context, $ids, $state['revision'], [$one, $three]);
+        $this->getJson('/api/v1/account/ui-preferences')->assertOk()
+            ->assertJsonPath('data.'.$order.$one, 0)->assertJsonPath('data.'.$order.$three, 1)
+            ->assertJsonPath('data.'.$order.$two, 2)->assertJsonPath('data.'.$show.$two, false);
+        $state = $tiles->state($user, $context, $ids);
+        $this->assertSame([$one, $three], $state['visible']);
+        $tiles->save($user, $context, $ids, $state['revision'], []);
+        $hidden = $tiles->state($user, $context, $ids);
+        $this->assertSame([], $hidden['visible']);
+        $this->assertSame($state['ordered'], $hidden['ordered']);
+
+        $tiles->save($user, $context, $ids, $hidden['revision'], null);
+        $defaults = $tiles->state($user, $context, $ids);
+        $this->assertSame($ids, $defaults['visible']);
+        $this->assertFalse($defaults['custom']);
+        $this->assertEquals([$outside => false, 'measurements:pins' => [$two]], $preferences->read($user));
+        $bytes = strlen($outside.'false'.'measurements:pins'.json_encode([$two]));
+        $this->assertSame($bytes, (int) Redis::get($preferences->key($user).':bytes'));
+    }
+
+    #[RequiresPhpExtension('redis')]
+    public function test_location_tiles_reject_web_changes_even_between_revalidation_and_writing(): void
+    {
+        $user = $this->account();
+        $tiles = app(LocationTilePreferences::class);
+        $preferences = app(UiPreferences::class);
+        $context = 'dashboard:zone:'.Str::uuid();
+        $id = (string) Str::uuid();
+        $rank = "culture:dashboard-tile-order:$context:$id";
+        $show = "culture:dashboard-tiles:$context:$id";
+        $before = $tiles->state($user, $context, [$id]);
+        $snapshot = $preferences->snapshot($user, [$rank, $show]);
+        $preferences->update($user, [['key' => $rank, 'value' => 0]]);
+        $this->assertTrue($tiles->state($user, $context, [$id])['custom']);
+        foreach ([
+            fn () => $tiles->save($user, $context, [$id], $before['revision'], []),
+            fn () => $preferences->updateSnapshot($user, $snapshot, [$show => false]),
+        ] as $save) {
+            try {
+                $save();
+                $this->fail('A concurrent tile edit was overwritten.');
+            } catch (HttpException $error) {
+                $this->assertSame(409, $error->getStatusCode());
+            }
+            $this->assertSame([$rank => 0], $preferences->read($user));
+        }
     }
 
     public function test_accounting_recovers_after_metadata_eviction_and_does_not_drift_on_overwrite(): void

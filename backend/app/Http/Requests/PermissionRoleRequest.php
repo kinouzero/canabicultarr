@@ -27,7 +27,7 @@ class PermissionRoleRequest extends FormRequest
     public function rules(): array
     {
         if ($this->isMethod('GET')) {
-            return ['sort' => CollectionSorting::rules(PermissionRoleAdministration::SORT_COLUMNS), 'search' => ['nullable', 'string', 'max:120'], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1'], 'status' => ['sometimes', Rule::in(['active', 'archived', 'all'])]];
+            return ['record_id' => ['sometimes', 'uuid'], 'sort' => CollectionSorting::rules(PermissionRoleAdministration::SORT_COLUMNS), 'search' => ['nullable', 'string', 'max:120'], 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1'], 'status' => ['sometimes', Rule::in(['active', 'archived', 'all'])]];
         }
         $rules = ['name' => ['required', 'string', 'max:120'], 'description' => ['nullable', 'string', 'max:2000'], 'permissions' => ['present', 'array', 'list', 'max:'.count(DelegatedPermission::cases())], 'permissions.*' => ['required', 'string', 'distinct:strict', Rule::enum(DelegatedPermission::class)], 'is_archived' => ['sometimes', 'boolean']];
         if ($this->isMethod('PATCH')) {

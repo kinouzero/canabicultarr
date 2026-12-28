@@ -51,7 +51,7 @@ python3 infrastructure/desktop/macos/bundle_php.py "$(command -v php)" "$resourc
 if test -n "${CANABICULTARR_DESKTOP_LAN_BINARY:-}"; then
     install -m 0755 "$CANABICULTARR_DESKTOP_LAN_BINARY" "$resources/runtime/desktop-lan"
 else
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$resources/runtime/desktop-lan" infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$resources/runtime/desktop-lan" infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go infrastructure/desktop/lan/profile.go
 fi
 mkdir "$resources/runtime/ini"
 cp -L /etc/ssl/cert.pem "$resources/runtime/cert.pem"

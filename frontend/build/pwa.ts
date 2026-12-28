@@ -30,7 +30,7 @@ export function publicOfflineFallback(): Plugin {
     apply: 'build',
     enforce: 'post',
     generateBundle: { order: 'post', handler(_options, bundle) {
-      const script = [new URL('../src/lib/offline-sites.js', import.meta.url), new URL('../pwa/offline-sites-view.js', import.meta.url)]
+      const script = [new URL('../src/lib/plant-label.js', import.meta.url), new URL('../src/lib/offline-sites.js', import.meta.url), new URL('../pwa/offline-sites-view.js', import.meta.url)]
         .map(path => readFileSync(path, 'utf8')).join('\n');
       const scriptHash = 'sha256-' + createHash('sha256').update(script).digest('base64');
       const sections = (['en', 'fr'] as const).map(locale => {

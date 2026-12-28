@@ -1,0 +1,47 @@
+-- Extra rights belong to a live management grant and are excluded from profile exports.
+CREATE TABLE guest_privilege (
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    PRIMARY KEY (device_id, scope)
+);
+
+CREATE TABLE guest_preset_owner (
+    preset_id TEXT NOT NULL PRIMARY KEY REFERENCES workspace_preset(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    signature TEXT NOT NULL
+);
+CREATE INDEX guest_presets_by_device ON guest_preset_owner(device_id);
+
+CREATE TABLE guest_attachment (
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES document(id) ON DELETE CASCADE,
+    PRIMARY KEY (device_id, document_id)
+);
+
+CREATE TABLE guest_reminder_scope (
+    device_id TEXT NOT NULL PRIMARY KEY REFERENCES shared_device(id) ON DELETE CASCADE,
+    manual INTEGER NOT NULL CHECK (manual IN (0, 1)),
+    cycle INTEGER NOT NULL CHECK (cycle IN (0, 1))
+);
+
+-- A guest never enumerates the host's folders. A host rename or move closes that destination.
+CREATE TABLE guest_folder (
+    folder_id TEXT NOT NULL PRIMARY KEY REFERENCES document_folder(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE
+);
+CREATE INDEX guest_folders_by_device ON guest_folder(device_id);
+
+CREATE TABLE guest_plant_owner (
+    plant_id TEXT NOT NULL PRIMARY KEY REFERENCES plant(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    signature TEXT NOT NULL
+);
+CREATE INDEX guest_plants_by_device ON guest_plant_owner(device_id);
+
+CREATE TABLE guest_strain_owner (
+    strain_id TEXT NOT NULL PRIMARY KEY REFERENCES strain(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL REFERENCES shared_device(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    plan_signature TEXT NOT NULL
+);
+CREATE INDEX guest_strains_by_device ON guest_strain_owner(device_id);

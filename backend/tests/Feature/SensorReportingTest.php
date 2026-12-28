@@ -13,6 +13,7 @@ use App\Services\AssetAdministration;
 use App\Services\SensorAdministration;
 use App\Services\SensorReporting;
 use Carbon\CarbonImmutable;
+use Closure;
 use Database\Seeders\AccessProfileSeeder;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
@@ -60,6 +61,117 @@ class SensorReportingTest extends TestCase
     private function url(Sensor $sensor, string $suffix = '', array $extra = []): string
     {
         return '/api/v1/reports/sensors/'.$sensor->id.$suffix.'?'.http_build_query($this->criteria($extra));
+    }
+
+    private function nativePanel(User $admin, Sensor $sensor): Closure
+    {
+        $base = 'https://localhost/api/v1/native';
+        $token = $this->postJson($base.'/login', ['email' => $admin->email, 'password' => 'password', 'label' => 'Trends'])
+            ->assertCreated()->json('data.token');
+
+        return fn (string $screen, array $extra = []) => $this->withToken($token)->postJson($base.'/workspace', [
+            'screen' => $screen, 'id' => $sensor->id, ...$extra,
+        ]);
+    }
+
+    public function test_native_trends_distinguish_zero_gaps_and_constant_series_across_periods(): void
+    {
+        [$admin, $sensor, $link] = $this->graph();
+        $panel = $this->nativePanel($admin, $sensor);
+        $panel('serverChannel')->assertOk()->assertJsonFragment(['screen' => 'serverTrendDay']);
+        $panel('serverTrendDay')->assertOk()->assertJsonPath('data.rows.0.label', 'serverNoSamples')
+            ->assertJsonMissingPath('data.reportAsOf');
+        $this->sample($sensor, $link, '0', '2026-11-06T09:10:00Z');
+        $this->sample($sensor, $link, '100', '2026-11-06T10:00:00Z', ['quality' => 'suspect']);
+        $this->sample($sensor, $link, '20', '2026-11-06T10:45:00Z', ['received_at' => '2026-11-06T12:00:01Z']);
+        $this->sample($sensor, $link, '50', '2026-11-02T10:45:00Z');
+        $this->sample($sensor, $link, '80', '2026-10-25T10:45:00Z');
+
+        $day = $panel('serverTrendDay')->assertOk()->assertJsonPath('data.rows.1.detail', '1')
+            ->assertJsonPath('data.reportAsOf', '2026-11-06T12:00:00.000000Z')->json('data.rows.0.readingTrend');
+        $this->assertSame([0.5], array_values(array_filter($day, is_numeric(...))));
+        $this->sample($sensor, $link, '4', '2026-11-06T11:01:00Z');
+        $this->sample($sensor, $link, '8', '2026-11-06T11:09:00Z');
+        $rows = collect($panel('serverTrendDay')->assertOk()->json('data.rows'));
+        $this->assertSame('4 test', $rows->firstWhere('label', 'serverOverallMean')['detail']);
+        $means = $rows->where('label', 'serverBucketMean');
+        $this->assertSame(['6 test', '0 test'], $means->pluck('detail')->all());
+        $this->assertNotNull($rows->firstWhere('screen', 'serverPreviousDay'));
+        $this->assertLessThan($means->keys()->first(), $rows->search(fn ($row) => ($row['screen'] ?? '') === 'serverPreviousDay'));
+        $day = $rows->first()['readingTrend'];
+        $this->assertCount(25, $day);
+        $this->assertSame([0, null, 0.75, null], array_slice($day, -4));
+        $panel('serverTrendWeek')->assertOk()->assertJsonPath('data.rows.1.detail', '4')->assertJsonCount(8, 'data.rows.0.readingTrend');
+        $panel('serverTrendMonth')->assertOk()->assertJsonPath('data.rows.1.detail', '5')->assertJsonCount(31, 'data.rows.0.readingTrend');
+        $panel('serverTrendDay', ['search' => 'other'])->assertUnprocessable();
+        $panel('serverTrendDay', ['page' => 2])->assertUnprocessable();
+        $panel('serverTrendWeek', ['save' => true, 'values' => ['x' => '1']])->assertUnprocessable();
+
+        $sensor->measurementType->update(['nature' => 'binary']);
+        $panel('serverChannel')->assertOk()->assertJsonMissing(['screen' => 'serverTrendDay']);
+        $panel('serverTrendDay')->assertUnprocessable();
+    }
+
+    public function test_previous_day_uses_the_trend_cutoff_for_both_series_and_one_scale(): void
+    {
+        [$admin, $sensor, $link] = $this->graph();
+        $panel = $this->nativePanel($admin, $sensor);
+        $this->sample($sensor, $link, '0', '2026-11-05T09:10:00Z');
+        $this->sample($sensor, $link, '2', '2026-11-05T11:10:00Z');
+        $this->sample($sensor, $link, '2', '2026-11-06T09:10:00Z');
+        $this->sample($sensor, $link, '4', '2026-11-06T11:10:00Z');
+
+        $cutoff = '2026-11-06T12:00:00.000000Z';
+        $id = $sensor->id.':'.$cutoff;
+        $panel('serverTrendDay')->assertOk()->assertJsonPath('data.reportAsOf', $cutoff)
+            ->assertJsonFragment(['screen' => 'serverPreviousDay', 'id' => $id]);
+        $report = $panel('serverPreviousDay', ['id' => $id])->assertOk()->assertJsonMissingPath('data.reportAsOf')->json('data');
+        $rows = collect($report['rows'])->keyBy('label');
+        $this->assertSame('2', $rows['serverPairedIntervals']['detail']);
+        $this->assertSame('2 test', $rows['serverMeanDelta']['detail']);
+        $this->assertSame([0.5, null, 1, null], array_slice($rows['serverCurrentPeriod']['readingTrend'], -4));
+        $this->assertSame([0, null, 0.5, null], array_slice($rows['serverPreviousPeriod']['readingTrend'], -4));
+
+        $this->travel(2)->minutes();
+        $late = ['received_at' => '2026-11-06T12:01:00Z'];
+        $this->sample($sensor, $link, '10', '2026-11-05T10:15:00Z', $late);
+        $this->sample($sensor, $link, '40', '2026-11-06T10:15:00Z', $late);
+        $panel('serverPreviousDay', ['id' => $id])->assertOk()->assertJsonPath('data', $report);
+        $panel('serverPreviousDay', ['id' => $sensor->id.':'.now('UTC')->toISOString()])->assertOk()
+            ->assertJsonFragment(['label' => 'serverPairedIntervals', 'detail' => '3']);
+    }
+
+    public function test_previous_period_omits_the_mean_delta_when_no_intervals_match(): void
+    {
+        [$admin, $sensor, $link] = $this->graph();
+        $panel = $this->nativePanel($admin, $sensor);
+        $this->sample($sensor, $link, '1', '2026-11-05T09:10:00Z');
+        $this->sample($sensor, $link, '3', '2026-11-06T11:10:00Z');
+        $id = $sensor->id.':'.now('UTC')->toISOString();
+
+        foreach (['Day', 'Week', 'Month'] as $period) {
+            $panel('serverTrend'.$period)->assertOk()->assertJsonFragment(['screen' => 'serverPrevious'.$period, 'id' => $id]);
+            $rows = $panel('serverPrevious'.$period, ['id' => $id])->assertOk()
+                ->assertJsonFragment(['label' => 'serverPairedIntervals', 'detail' => '0'])
+                ->assertJsonFragment(['label' => 'serverNoMatchingIntervals'])
+                ->assertJsonMissing(['label' => 'serverMeanDelta'])->json('data.rows');
+            if ($period !== 'Day') {
+                $this->assertArrayNotHasKey('readingTrend', collect($rows)->firstWhere('label', 'serverPreviousPeriod'));
+            }
+        }
+    }
+
+    public function test_previous_period_requires_a_valid_non_future_utc_cutoff_from_the_trend(): void
+    {
+        [$admin, $sensor] = $this->graph();
+        $panel = $this->nativePanel($admin, $sensor);
+        $panel('serverPreviousDay')->assertUnprocessable();
+        foreach ([
+            '2026-02-31T12:00:00.000000Z', '2026-11-06T12:00:00.000001Z',
+            '2026-11-06T12:00:00Z', '2026-11-06T12:00:00.000000+00:00',
+        ] as $invalid) {
+            $panel('serverPreviousDay', ['id' => $sensor->id.':'.$invalid])->assertUnprocessable();
+        }
     }
 
     public function test_guests_cannot_read_reports_or_exports(): void

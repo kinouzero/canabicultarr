@@ -11,6 +11,7 @@ WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci --no-fund
 COPY frontend/ ./
+COPY backend/resources/theme-presets.json /backend/resources/theme-presets.json
 RUN npm run build
 
 FROM debian:bookworm-slim AS assets
@@ -28,7 +29,7 @@ COPY --from=assets /assets/icon_windows_amd64.syso ./
 RUN printf 'module canabicultarr-desktop\n\ngo 1.26\n' > go.mod \
  && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o /Canabicultarr.exe .
 
-COPY infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go /src/lan/
+COPY infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go infrastructure/desktop/lan/profile.go /src/lan/
 RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o /desktop-lan.exe ./lan
 
 FROM debian:bookworm-slim AS pack

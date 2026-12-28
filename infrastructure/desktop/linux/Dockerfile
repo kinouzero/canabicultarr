@@ -19,6 +19,7 @@ WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci --no-fund
 COPY frontend/ ./
+COPY backend/resources/theme-presets.json /backend/resources/theme-presets.json
 RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS launcher
@@ -27,8 +28,8 @@ WORKDIR /src
 COPY infrastructure/desktop/launcher/main.go infrastructure/desktop/launcher/platform_linux.go infrastructure/desktop/launcher/setup.html ./
 RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w" -o /launcher main.go platform_linux.go
 
-COPY infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go /src/lan/
-RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w" -o /desktop-lan lan/main.go lan/certificate.go
+COPY infrastructure/desktop/lan/main.go infrastructure/desktop/lan/certificate.go infrastructure/desktop/lan/profile.go /src/lan/
+RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w" -o /desktop-lan lan/main.go lan/certificate.go lan/profile.go
 
 FROM debian:bookworm-slim AS pack
 ARG TARGETARCH

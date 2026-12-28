@@ -125,7 +125,8 @@ class EventJournalTest extends TestCase
         foreach (['tomorrow', '2026-11-06T14:30:00', '2026-02-30T14:30:00Z', '2026-11-06T25:30:00Z', '2026-11-06T14:30:00+25:99', '2026-11-06T14:30:60Z'] as $time) {
             $this->postJson('/api/v1/events', $this->payload(['occurred_at' => $time]))->assertUnprocessable()->assertJsonPath('errors.occurred_at.0', 'events.validation.timeInvalid');
         }
-        foreach ([['title' => ' '], ['title' => str_repeat('x', 161)], ['body' => str_repeat('x', 10001)], ['category' => 'unknown'], ['severity' => 'unknown'],
+        foreach ([['title' => ' '], ['title' => str_repeat('x', 161)], ['body' => str_repeat('x', 10001)],
+            ['title' => "Site\0North"], ['body' => "A\0B"], ['category' => 'unknown'], ['severity' => 'unknown'],
             ['subject' => []], ['subject' => ['type' => 'user', 'id' => (string) Str::uuid()]], ['subject' => ['type' => 'site', 'id' => 'bad']],
             ['subject' => ['type' => 'site', 'id' => (string) Str::uuid(), 'name' => 'forged']]] as $bad) {
             $this->postJson('/api/v1/events', $this->payload($bad))->assertUnprocessable();

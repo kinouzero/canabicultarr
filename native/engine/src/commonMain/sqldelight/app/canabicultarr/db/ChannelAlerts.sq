@@ -1,0 +1,16 @@
+policy:
+SELECT * FROM channel_alert_policy WHERE channel_id = ?;
+
+setPolicy:
+INSERT OR REPLACE INTO channel_alert_policy VALUES (?, ?, ?, ?, ?);
+
+openAlerts:
+SELECT * FROM channel_alert_state
+WHERE site_id = :site AND (outside_limits = 1 OR missing_at <= :at)
+AND (instr(lower(name), :term) > 0 OR instr(lower(asset), :term) > 0)
+ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'info' THEN 2 ELSE 1 END,
+         favorite_rank IS NULL, favorite_rank, asset, name, id
+LIMIT :n OFFSET :off;
+
+missingSince:
+SELECT missing_at FROM channel_alert_state WHERE id = ? AND missing_at <= ?;

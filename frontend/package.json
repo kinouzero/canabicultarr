@@ -1,7 +1,7 @@
 {
   "name": "canabicultarr-frontend",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "version": "python3 ../scripts/release-metadata.py --sync-compose",
@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test:pwa": "node --test tests/pwa/worker.test.mjs",
     "test:pwa:e2e": "playwright test --config playwright.pwa.config.ts",
+    "icons:apple": "node scripts/generate-apple-icons.mjs",
     "icons:generate": "node scripts/generate-icons.mjs",
     "build:coverage": "npm run typecheck && vite build --sourcemap --outDir dist-coverage",
     "test:unit:coverage": "node --experimental-test-coverage --test tests/*.test.ts",

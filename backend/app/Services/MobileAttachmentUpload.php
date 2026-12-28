@@ -28,7 +28,9 @@ final readonly class MobileAttachmentUpload
         abort_unless($actor->is_active && (! $actor->email_activation_required || $actor->email_verified_at)
             && $actor->session_version === $this->sessionVersion
             && DB::table('mobile_devices')->where('id', $this->deviceId)->where('user_id', $actor->id)
-                ->whereNotNull('paired_at')->lockForUpdate()->first(['id']), 403);
+                ->whereNotNull('paired_at')
+                ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+                ->lockForUpdate()->first(['id']), 403);
         $plant = Plant::whereKey($this->plantId)->lockForUpdate()->firstOrFail();
         Gate::forUser($actor)->authorize('update', $plant);
 

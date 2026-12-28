@@ -16,7 +16,7 @@ class HttpSourceRequest extends FormRequest
     public function rules(): array
     {
         if ($this->isMethod('GET')) {
-            return [...IntegrationChannelFilters::rules(), 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1']];
+            return ['record_id' => ['sometimes', 'uuid'], ...IntegrationChannelFilters::rules(), 'per_page' => CollectionPagination::rules(), 'page' => ['sometimes', 'integer', 'min:1']];
         }
         if ($this->routeIs('http-sources.store')) {
             return ['sensor_id' => ['required', 'uuid'], 'expires_days' => ['required', 'integer', 'min:1', 'max:365']];

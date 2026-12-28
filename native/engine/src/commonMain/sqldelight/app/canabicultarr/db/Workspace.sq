@@ -1,0 +1,244 @@
+siteName:
+SELECT name FROM site WHERE id = ?;
+
+siteStages:
+SELECT stage, category, count(*) AS total, count(CASE WHEN due_at <= :now THEN 1 END) AS due
+FROM plant_dashboard WHERE site_id = :site GROUP BY stage, category;
+
+siteActivity:
+SELECT count(*), max(e.occurred_at) FROM journal_entry e JOIN plant p ON e.plant_id=p.id
+WHERE p.site_id = ?;
+
+sitePlaces:
+SELECT r.id, r.name, count(DISTINCT z.id) FROM local_room r LEFT JOIN local_zone z ON z.room_id = r.id
+WHERE r.site_id = ? AND instr(r.name_key, ?) > 0
+GROUP BY r.id ORDER BY r.name_key LIMIT ? OFFSET ?;
+
+room:
+SELECT * FROM local_room WHERE id = ?;
+
+zone:
+SELECT * FROM local_zone WHERE id = ?;
+
+zones:
+SELECT id, name FROM local_zone WHERE room_id = ? AND instr(name_key, ?) > 0
+ORDER BY name_key LIMIT ? OFFSET ?;
+
+history:
+SELECT e.id, e.plant_id, coalesce(p.name, s.name), e.note, e.occurred_at, e.can_review
+FROM (
+    SELECT j.id, j.plant_id,
+           CASE WHEN imported.harvest_weight_grams IS NULL THEN j.note
+                ELSE imported.harvest_weight_grams || ' g' || CASE WHEN j.note = '' THEN '' ELSE ' · ' || j.note END
+           END AS note, j.occurred_at, 1 AS can_review
+    FROM current_journal j
+    LEFT JOIN cycle_entry imported ON j.server_action IS NOT NULL AND imported.id = j.id AND imported.plant_id = j.plant_id
+    WHERE (:plant IS NULL OR j.plant_id = :plant)
+    UNION ALL
+    SELECT c.id, c.plant_id, coalesce(c.action_name || ' · ', '') || c.harvest_weight_grams || ' g', c.started_at, 0 AS can_review
+    FROM cycle_entry c
+    WHERE c.harvest_weight_grams IS NOT NULL AND (:plant IS NULL OR c.plant_id = :plant)
+    AND NOT EXISTS (SELECT 1 FROM journal_entry j WHERE j.id = c.id AND j.plant_id = c.plant_id)
+) e JOIN plant p ON p.id = e.plant_id JOIN strain s ON s.id = p.strain_id
+WHERE p.site_id = :site AND (:plant IS NULL OR p.id = :plant)
+AND e.occurred_at BETWEEN :since AND :cutoff
+AND (instr(lower(e.note), :term) > 0 OR instr(lower(coalesce(p.name,s.name)), :term) > 0)
+ORDER BY e.occurred_at DESC, e.id LIMIT :n OFFSET :off;
+
+measurementNames:
+SELECT id, name FROM workspace_preset WHERE kind = 'measureTypes' AND id IN :ids;
+
+presets:
+SELECT * FROM workspace_preset WHERE kind = ? AND instr(name_key, ?) > 0
+ORDER BY name_key LIMIT ? OFFSET ?;
+
+preset:
+SELECT * FROM workspace_preset WHERE id = ? AND kind = ?;
+
+otherPreset:
+SELECT EXISTS(SELECT 1 FROM workspace_preset WHERE kind = ? AND name_key = ? AND id <> ?);
+
+insertPreset:
+INSERT INTO workspace_preset VALUES (?, ?, ?, ?, ?);
+
+editPreset:
+UPDATE workspace_preset SET name = ?, name_key = ?, body = ? WHERE id = ? AND kind = ?;
+
+deleteJournalPreset:
+DELETE FROM workspace_preset WHERE id = ? AND kind = ? AND kind IN ('eventTypes', 'templates');
+
+carePlants:
+SELECT id, coalesce(name, strain_name) AS title, stage, room, zone FROM plant_dashboard
+WHERE site_id = :site AND id IN :ids ORDER BY title, id;
+
+fertilizers:
+SELECT i.id, i.name, i.unit, i.decimals, i.balance FROM stock_item i
+JOIN item_settings s ON s.item_id = i.id
+WHERE s.kind = 'stockFertilizer' AND i.balance > 0
+ORDER BY i.name, i.id LIMIT 101;
+
+items:
+SELECT i.*, s.kind, s.minimum, l.name AS place
+FROM stock_item i LEFT JOIN item_settings s ON s.item_id = i.id
+LEFT JOIN workspace_preset l ON l.id = s.location_id
+WHERE instr(lower(i.name), :term) > 0 OR instr(l.name_key, :term) > 0 OR EXISTS (
+    SELECT 1 FROM stock_allocation a JOIN workspace_preset p ON p.id = a.place_id
+    WHERE a.item_id = i.id AND instr(p.name_key, :term) > 0
+)
+ORDER BY i.name, i.id LIMIT :n OFFSET :off;
+
+itemSettings:
+SELECT * FROM item_settings WHERE item_id = ?;
+
+saveItem:
+INSERT OR REPLACE INTO item_settings VALUES (:item, :kind, :place, :minimum,
+    CASE WHEN :kind = 'stockPot' THEN (SELECT capacity_ml FROM item_settings WHERE item_id = :item) END);
+
+strainStock:
+SELECT s.id, s.name, i.name AS item_name, i.balance FROM strain s
+LEFT JOIN seed_stock a ON a.strain_id = s.id LEFT JOIN stock_item i ON i.id = a.item_id
+WHERE instr(s.name_key, ?) > 0 ORDER BY s.name_key LIMIT ? OFFSET ?;
+
+seedLink:
+SELECT item_id FROM seed_stock WHERE strain_id = ?;
+
+stockStrain:
+SELECT strain_id FROM seed_stock WHERE item_id = ?;
+
+seedOptions:
+SELECT i.id, i.name, i.balance FROM stock_item i JOIN item_settings s ON s.item_id = i.id
+LEFT JOIN seed_stock l ON i.id = l.item_id
+WHERE s.kind = 'stockSeed' AND i.decimals = 0 AND (l.strain_id IS NULL OR l.strain_id = ?)
+ORDER BY i.name,i.id LIMIT 101;
+
+unlinkStock:
+DELETE FROM seed_stock WHERE strain_id = ?;
+
+linkStock:
+INSERT INTO seed_stock VALUES (?, ?);
+
+stageDeadline:
+SELECT label, due_at, completed_at FROM reminder WHERE id = ? AND plant_id = ?;
+
+setDeadline:
+UPDATE reminder SET label = ?, due_at = ?, completed_at = NULL WHERE id = ? AND plant_id = ?;
+
+everSown:
+SELECT EXISTS(SELECT 1 FROM cycle_entry WHERE plant_id = ? AND stage = 'sowing');
+
+origin:
+SELECT * FROM plant_origin WHERE plant_id = ?;
+
+originSave:
+INSERT OR REPLACE INTO plant_origin VALUES (?, ?, ?, ?);
+
+children:
+SELECT p.id, coalesce(p.name, p.strain_name) AS title, p.stage, p.created_at
+FROM plant_origin o JOIN plant_dashboard p ON o.plant_id=p.id
+WHERE o.parent_id = ? ORDER BY p.created_at DESC, p.id LIMIT ? OFFSET ?;
+
+rules:
+SELECT * FROM stage_rule;
+
+rule:
+SELECT * FROM stage_rule WHERE stage = ?;
+
+ruleSave:
+INSERT OR REPLACE INTO stage_rule(stage, days, next_stage, reminder, icon, watering, maintenance, water_ml, flush_days)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+windowForAsset:
+SELECT * FROM equipment_window WHERE asset_id = ?;
+
+setWindow:
+INSERT OR REPLACE INTO equipment_window VALUES (?, ?, ?);
+
+clearWindow:
+DELETE FROM equipment_window WHERE asset_id = ?;
+
+siteSchedule:
+SELECT a.id, a.name, a.kind, a.enabled, w.start_minute, w.end_minute
+FROM site_asset a LEFT JOIN equipment_window w ON w.asset_id = a.id
+WHERE a.site_id = ? AND a.kind <> 'sensor' AND instr(lower(a.name), ?) > 0
+ORDER BY w.start_minute IS NULL, w.start_minute, a.name, a.id LIMIT ? OFFSET ?;
+
+assets:
+SELECT a.id, a.name, a.kind, a.enabled, r.name AS room, z.name AS zone, coalesce(p.name, s.name) AS plant_name
+FROM site_asset a
+LEFT JOIN asset_place d ON d.asset_id = a.id
+LEFT JOIN local_room r ON r.id = d.room_id
+LEFT JOIN local_zone z ON z.id = d.zone_id
+LEFT JOIN plant p ON p.id = a.plant_id LEFT JOIN strain s ON s.id = p.strain_id
+WHERE a.site_id = :site AND (:plant IS NULL OR a.plant_id = :plant)
+AND instr(lower(a.name), :term) > 0 ORDER BY a.name, a.id LIMIT :n OFFSET :off;
+
+assetPlace:
+SELECT r.name AS room, z.name AS zone FROM asset_place d
+JOIN local_room r ON r.id = d.room_id LEFT JOIN local_zone z ON z.id = d.zone_id
+WHERE d.asset_id = ?;
+
+removePlace:
+DELETE FROM asset_place WHERE asset_id = ?;
+
+assignPlace:
+INSERT INTO asset_place VALUES (?, ?, ?);
+
+asset:
+SELECT * FROM site_asset WHERE id = ?;
+
+insertAsset:
+INSERT INTO site_asset VALUES (?, ?, ?, ?, ?, ?);
+
+updateAsset:
+UPDATE site_asset SET plant_id = ?, name = ?, kind = ?, enabled = ? WHERE id = ?;
+
+channels:
+SELECT * FROM asset_channel WHERE asset_id = ? AND instr(lower(name), ?) > 0
+ORDER BY favorite_rank IS NULL, favorite_rank, name, id LIMIT ? OFFSET ?;
+
+channel:
+SELECT * FROM asset_channel WHERE id = ?;
+
+insertChannel:
+INSERT INTO asset_channel VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+editChannel:
+UPDATE asset_channel SET name = ?, low = ?, high = ?, enabled = ?, favorite_rank = ? WHERE id = ?;
+
+latest:
+SELECT * FROM local_channels c
+WHERE site_id = :site AND (:plant IS NULL OR c.plant_id = :plant)
+AND (:onlyFavorites = 0 OR c.favorite_rank IS NOT NULL)
+AND (instr(lower(name), :term) > 0 OR instr(lower(asset), :term) > 0)
+ORDER BY favorite_rank IS NULL, favorite_rank, asset, name, id LIMIT :n OFFSET :off;
+
+alertReading:
+SELECT m.id, m.channel_id, r.acknowledged_at FROM local_reading m
+JOIN channel_alert_state c ON c.id = m.channel_id AND c.measured_at = m.measured_at
+LEFT JOIN alert_receipt r ON r.reading_id = m.id
+WHERE c.id = ? AND m.source = 'manual' AND (c.value < c.low OR c.value > c.high);
+
+acknowledge:
+INSERT INTO alert_receipt VALUES (?, ?);
+
+historyData:
+SELECT m.*, r.acknowledged_at FROM local_reading m LEFT JOIN alert_receipt r ON m.id = r.reading_id
+WHERE m.channel_id = ? AND m.measured_at BETWEEN ? AND ?
+ORDER BY measured_at DESC, id LIMIT ? OFFSET ?;
+
+recordReading:
+INSERT INTO local_reading (id, channel_id, plant_id, measured_at, received_at, value, source, quality)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+readingExists:
+SELECT EXISTS(SELECT 1 FROM local_reading WHERE channel_id = ? AND measured_at = ? AND source = ?);
+
+stats:
+SELECT count(*), min(value), avg(value), max(value) FROM local_reading WHERE channel_id = ? AND measured_at BETWEEN ? AND ?;
+
+plantChoices:
+SELECT id, coalesce(name,strain_name) FROM plant_dashboard
+WHERE site_id = ? AND stage <> 'archived' ORDER BY created_at DESC,id LIMIT 101;
+
+currentChannel:
+SELECT * FROM local_channels WHERE id = ?;

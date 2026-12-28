@@ -90,6 +90,8 @@ onMounted(() => {
   }
  }, options);
  document.addEventListener('pointerdown', hide, options);
+ // Focus may reopen a hint between pointerdown and activation, even if the click removes the button.
+ document.addEventListener('click', hide, options);
  document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); }, options);
  window.addEventListener('scroll', hide, options);
  window.addEventListener('resize', hide, options);

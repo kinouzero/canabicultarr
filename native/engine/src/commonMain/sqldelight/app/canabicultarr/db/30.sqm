@@ -1,0 +1,22 @@
+CREATE TABLE location_photo (
+    sequence INTEGER PRIMARY KEY,
+    site_id TEXT REFERENCES site(id),
+    room_id TEXT REFERENCES local_room(id),
+    zone_id TEXT REFERENCES local_zone(id),
+    document_id TEXT NOT NULL REFERENCES document(id),
+    CHECK ((site_id IS NOT NULL) + (room_id IS NOT NULL) + (zone_id IS NOT NULL) = 1),
+    UNIQUE (site_id, document_id),
+    UNIQUE (room_id, document_id),
+    UNIQUE (zone_id, document_id)
+);
+CREATE INDEX location_photo_document ON location_photo(document_id);
+
+CREATE VIEW location_gallery AS
+SELECT 'site' AS kind, s.id AS location_id, s.name_key, f.document_id
+FROM location_photo f JOIN site s ON s.id = f.site_id
+UNION ALL
+SELECT 'room', r.id, r.name_key, f.document_id
+FROM location_photo f JOIN local_room r ON r.id = f.room_id
+UNION ALL
+SELECT 'zone', z.id, z.name_key, f.document_id
+FROM location_photo f JOIN local_zone z ON z.id = f.zone_id;

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ChangePlantContainerRequest;
 use App\Http\Requests\CorrectPlantEventRequest;
 use App\Http\Requests\ListPlantsRequest;
 use App\Http\Requests\RecordPlantActionRequest;
@@ -72,6 +73,11 @@ class PlantController extends Controller
     public function action(RecordPlantActionRequest $request, Plant $plant, PlantTracking $tracking)
     {
         return new PlantResource($tracking->action($request->user(), $plant, $request->validated()));
+    }
+
+    public function changeContainer(ChangePlantContainerRequest $request, Plant $plant, PlantTracking $tracking)
+    {
+        return new PlantResource($tracking->changeContainer($request->user(), $plant, $request->validated()));
     }
 
     public function consumables(Request $request, Plant $plant, PlantInventory $inventory)

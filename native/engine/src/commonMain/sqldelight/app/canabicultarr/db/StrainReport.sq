@@ -1,0 +1,19 @@
+-- Compute the denominator before filtering so a search never changes a strain's share.
+activeStrains:
+WITH grouped AS (
+    SELECT strain_id, count(*) AS active FROM plant_dashboard
+    WHERE site_id = :site AND category = 'active'
+    GROUP BY strain_id
+)
+SELECT s.id, s.name, g.active, totals.strains, totals.plants
+FROM grouped g JOIN strain s ON s.id = g.strain_id
+CROSS JOIN (SELECT count(*) AS strains, coalesce(sum(active), 0) AS plants FROM grouped) totals
+WHERE :term = '' OR instr(s.name_key, :term) > 0
+ORDER BY g.active DESC, s.id LIMIT :n OFFSET :off;
+
+strainPlants:
+SELECT id, name, stage, room, zone FROM plant_dashboard
+WHERE site_id = :site AND strain_id = :strain AND category = 'active'
+AND (:term = '' OR instr(lower(name), :term) > 0 OR instr(id, :term) > 0
+    OR instr(lower(room), :term) > 0 OR instr(lower(zone), :term) > 0)
+ORDER BY lower(coalesce(name, strain_name)), id LIMIT :n OFFSET :off;

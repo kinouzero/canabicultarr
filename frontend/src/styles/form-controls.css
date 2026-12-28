@@ -22,6 +22,23 @@
 :is(#workspace-content.workspace-pages, .n-card.app-dialog) .n-input input { width: 100%; }
 :is(#workspace-content.workspace-pages, .n-card.app-dialog) .app-tree-select { min-height: var(--app-control-height); }
 
+/* Keep the native picker, but don't let its intrinsic width size a grid track on iOS. */
+:is(#workspace-content.workspace-pages, .n-card.app-dialog) input:is([type="date"], [type="datetime-local"], [type="time"]) {
+ width: 100%;
+ min-width: 0;
+ max-width: 100%;
+}
+.n-card.app-dialog.form-dialog .dialog-form .field:has(> input:is([type="date"], [type="datetime-local"], [type="time"])) {
+ grid-template-columns: minmax(0, 1fr);
+}
+@supports (-webkit-touch-callout: none) {
+ :is(#workspace-content.workspace-pages, .n-card.app-dialog) input:is([type="date"], [type="datetime-local"], [type="time"]) {
+  -webkit-appearance: none;
+  appearance: none;
+ }
+}
+input::-webkit-date-and-time-value { text-align: start; min-width: 0; }
+
 /* iOS magnifies focused fields below 16px. Keep pinch zoom available. */
 @media (any-pointer: coarse), (max-width: 700px) {
  html :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="color"], [type="range"], [type="button"], [type="submit"]), textarea, select, [contenteditable="true"], .n-input) {

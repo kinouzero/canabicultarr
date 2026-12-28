@@ -1,0 +1,2 @@
+-- Older clients allowed the same document on multiple actions. Preserve their history.
+CREATE INDEX care_receipt ON care_upload(scope, document_id) WHERE document_id IS NOT NULL;

@@ -25,3 +25,5 @@ frontend/dist-coverage
 *.tar.age.part
 
 .desktop-build*
+/native/
+/android/

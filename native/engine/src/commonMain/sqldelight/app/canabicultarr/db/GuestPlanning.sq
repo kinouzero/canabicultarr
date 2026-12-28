@@ -1,0 +1,39 @@
+-- SQLite evaluates localtime and utc on the host. Convert each midnight independently for DST.
+planningWindow:
+WITH anchor AS (
+    SELECT CASE WHEN :day = '' THEN date(CAST(:atMillis AS INTEGER) / 1000, 'unixepoch', 'localtime')
+                ELSE :day END AS selected_day
+), boundaries AS (
+    SELECT selected_day, CASE CAST(:span AS TEXT)
+        WHEN 'week' THEN date(selected_day, 'weekday 0', '-6 days')
+        WHEN 'month' THEN date(selected_day, 'start of month')
+        ELSE selected_day END AS first_day
+    FROM anchor
+)
+SELECT selected_day, first_day,
+       date(first_day, CAST(:previous AS TEXT)) AS previous_day,
+       date(first_day, CAST(:following AS TEXT)) AS next_day,
+       CAST(strftime('%s', first_day, 'utc') AS INTEGER) * 1000 AS from_ms,
+       CAST(strftime('%s', first_day, :following, 'utc') AS INTEGER) * 1000 AS until_ms
+FROM boundaries;
+
+planningDays:
+SELECT date(t.due_at / 1000, 'unixepoch', 'localtime') AS due_day, count(*) AS total
+FROM reminder t JOIN plant p ON p.id = t.plant_id
+JOIN cycle_entry c ON c.plant_id = p.id AND c.id = t.id
+WHERE p.site_id = :site AND t.completed_at IS NULL AND t.due_at >= :since AND t.due_at < :until
+AND c.stage NOT IN ('planned', 'archived')
+AND NOT EXISTS (SELECT 1 FROM plant_origin o WHERE o.plant_id = p.id AND o.mother = 1)
+AND c.rowid = (SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1)
+GROUP BY due_day ORDER BY due_day;
+
+planningEntries:
+SELECT p.id, coalesce(p.name, s.name) AS title, c.stage, t.label, t.due_at
+FROM reminder t JOIN plant p ON p.id = t.plant_id JOIN strain s ON s.id = p.strain_id
+JOIN cycle_entry c ON c.plant_id = p.id AND c.id = t.id
+WHERE p.site_id = :site AND t.completed_at IS NULL AND t.due_at >= :since AND t.due_at < :until
+AND c.stage NOT IN ('planned', 'archived')
+AND NOT EXISTS (SELECT 1 FROM plant_origin o WHERE o.plant_id = p.id AND o.mother = 1)
+AND c.rowid = (SELECT rowid FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1)
+AND (:term = '' OR instr(lower(coalesce(p.name, s.name)), :term) OR instr(lower(t.label), :term) OR instr(p.id, :term))
+ORDER BY t.due_at, p.id LIMIT :n OFFSET :off;

@@ -1,0 +1,8 @@
+settings:
+SELECT manual, cycle FROM site_notifications WHERE site_id = ?;
+
+setPreferences:
+INSERT OR REPLACE INTO site_notifications (site_id, manual, cycle) VALUES (?, ?, ?);
+
+resetPreferences:
+DELETE FROM site_notifications WHERE site_id = ?;

@@ -1,0 +1,333 @@
+strainByKey:
+SELECT id, name, created_at FROM strain WHERE name_key = ?;
+
+insertStrain:
+INSERT INTO strain (id, name, name_key, created_at) VALUES (?, ?, ?, ?);
+
+strainCount:
+SELECT count(*) FROM strain
+WHERE NOT EXISTS (SELECT 1 FROM archived_strain a WHERE a.strain_id = strain.id)
+AND (:term = '' OR instr(name_key, :term) > 0 OR instr(id, :term) > 0);
+
+strains:
+SELECT id, name, created_at, version, traits FROM strain
+WHERE NOT EXISTS (SELECT 1 FROM archived_strain a WHERE a.strain_id = strain.id)
+AND (:term = '' OR instr(name_key, :term) > 0 OR instr(id, :term) > 0)
+ORDER BY CASE WHEN :ordering = 'recent' THEN created_at END DESC,
+         CASE WHEN :ordering = 'oldest' THEN created_at END,
+         name_key
+LIMIT :count OFFSET :start;
+
+strainById:
+SELECT id, name, created_at, version, traits FROM strain WHERE id = ?;
+
+selectedStrains:
+SELECT id, name, created_at, version, traits FROM strain WHERE id IN :ids;
+
+setStrain:
+UPDATE strain SET name = ?, name_key = ?, version = ?, traits = ? WHERE id = ? AND version = ?;
+
+insertPlant:
+INSERT INTO plant VALUES (?, ?, ?, ?, ?);
+
+plantExists:
+SELECT EXISTS(SELECT 1 FROM plant WHERE id = ?);
+
+plants:
+SELECT p.id, p.site_id, p.strain_id, s.name AS strain_name, p.name, p.created_at,
+       (SELECT stage FROM cycle_entry WHERE plant_id = p.id ORDER BY started_at DESC, rowid DESC LIMIT 1) AS stage
+FROM plant p JOIN strain s ON s.id = p.strain_id
+WHERE p.site_id = ?
+ORDER BY p.created_at DESC, p.id
+LIMIT :count OFFSET :start;
+
+standalonePlants:
+SELECT p.id, p.name, s.name AS strain_name, l.name AS site_name
+FROM plant p JOIN strain s ON s.id = p.strain_id JOIN site l ON l.id = p.site_id
+WHERE NOT EXISTS (SELECT 1 FROM journal_entry e WHERE e.plant_id = p.id AND e.server_action IS NOT NULL)
+ORDER BY p.created_at DESC, p.id LIMIT 101;
+
+standaloneNotes:
+SELECT e.id, e.occurred_at, e.created_at, e.note, e.document_id,
+       d.name AS file_name, d.mime_type, d.byte_count, d.created_at AS file_created
+FROM current_journal e LEFT JOIN document d ON d.id = e.document_id
+WHERE e.plant_id = ? ORDER BY e.occurred_at, e.ordinal LIMIT 501;
+
+adjacentStages:
+SELECT stage FROM (
+    SELECT stage FROM cycle_entry WHERE plant_id = :plantId AND started_at <= :atTime
+    ORDER BY started_at DESC, rowid DESC LIMIT 1
+)
+UNION ALL
+SELECT stage FROM (
+    SELECT stage FROM cycle_entry WHERE plant_id = :plantId AND started_at > :atTime
+    ORDER BY started_at, rowid LIMIT 1
+);
+
+insertStage:
+INSERT INTO cycle_entry(id, plant_id, stage, started_at, created_at) VALUES (?, ?, ?, ?, ?);
+
+setHarvestWeight:
+UPDATE cycle_entry SET harvest_weight_grams = ? WHERE id = ? AND harvest_weight_grams IS NULL;
+
+latestHarvestWeight:
+SELECT harvest_weight_grams FROM cycle_entry
+WHERE plant_id = ? AND harvest_weight_grams IS NOT NULL
+ORDER BY started_at DESC, rowid DESC LIMIT 1;
+
+stageAt:
+SELECT stage FROM cycle_entry WHERE plant_id = ? AND started_at <= ?
+ORDER BY started_at DESC, rowid DESC LIMIT 1;
+
+currentStage:
+SELECT stage FROM cycle_entry WHERE plant_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1;
+
+stages:
+SELECT id, plant_id, stage, started_at, created_at FROM cycle_entry WHERE plant_id = ?
+ORDER BY started_at DESC, rowid DESC LIMIT :count OFFSET :start;
+
+stagesWithDeadlines:
+SELECT c.id, c.plant_id, c.stage, c.started_at, c.created_at, r.due_at, c.action_name, c.harvest_weight_grams
+FROM cycle_entry c
+LEFT JOIN reminder r ON r.id = c.id AND r.plant_id = c.plant_id AND r.completed_at IS NULL
+WHERE c.plant_id = ?
+ORDER BY c.started_at DESC, c.rowid DESC LIMIT :count OFFSET :start;
+
+closeStageReminder:
+UPDATE reminder SET completed_at = ?
+WHERE id = ? AND plant_id = ? AND completed_at IS NULL;
+
+insertJournal:
+INSERT INTO journal_entry(id, plant_id, note, document_id, occurred_at, created_at, server_action, local_care, watering_kind)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+existingEntry:
+SELECT id, plant_id, note, document_id, occurred_at, created_at, server_action, local_care
+FROM journal_entry WHERE id = ?;
+
+availableItems:
+SELECT * FROM stock_item WHERE balance > 0 ORDER BY name, id LIMIT 101;
+
+plantIdentity:
+SELECT site_id, strain_id, name, created_at FROM plant WHERE id = ?;
+
+nameInUse:
+SELECT EXISTS(SELECT 1 FROM plant WHERE site_id = ? AND name = ? COLLATE NOCASE);
+
+importedEntries:
+SELECT id, plant_id, note, document_id, occurred_at, created_at, server_action
+FROM journal_entry WHERE plant_id = ? AND server_action IS NOT NULL
+ORDER BY occurred_at, id LIMIT 501;
+
+entryCollision:
+SELECT EXISTS(SELECT 1 FROM journal_entry WHERE id IN :ids AND (plant_id <> ? OR server_action IS NULL));
+
+stageCollision:
+SELECT EXISTS(SELECT 1 FROM cycle_entry WHERE id IN :ids AND plant_id <> ?);
+
+linkPlantFile:
+INSERT INTO plant_file(plant_id, document_id, event_id) VALUES (?, ?, ?);
+
+plantFiles:
+SELECT plant_id, document_id, event_id FROM plant_file
+WHERE plant_id = :plant AND document_id IN :documents;
+
+entries:
+SELECT e.id, e.plant_id, e.note, d.id AS document_id, e.occurred_at, e.created_at, e.server_action, e.local_care,
+       d.byte_count, e.revision, pot.entry_id AS pot_event,
+       EXISTS(SELECT 1 FROM substrate_use WHERE entry_id = pot.entry_id) AS used_substrate,
+       (SELECT count(*) FROM plant_file f WHERE f.plant_id = e.plant_id AND f.event_id = e.id
+        AND f.document_id IS NOT e.document_id) + CASE WHEN e.document_id IS NULL THEN 0 ELSE 1 END AS file_count
+FROM current_journal e
+LEFT JOIN repot_event pot ON pot.entry_id = e.id AND pot.plant_id = e.plant_id
+LEFT JOIN document d ON d.id = coalesce(e.document_id, (
+    SELECT f.document_id FROM plant_file f JOIN document image ON image.id = f.document_id
+    WHERE f.plant_id = e.plant_id AND f.event_id = e.id AND image.mime_type LIKE 'image/%'
+    ORDER BY f.document_id LIMIT 1
+))
+-- Page the history index before resolving corrections and documents for each entry.
+WHERE e.id IN (
+    SELECT id FROM journal_entry WHERE plant_id = ?
+    ORDER BY occurred_at DESC, id LIMIT :count OFFSET :start
+)
+ORDER BY e.occurred_at DESC, e.id;
+
+insertReminder:
+INSERT INTO reminder (id, plant_id, label, due_at, created_at) VALUES (?, ?, ?, ?, ?);
+
+stageReminderStart:
+SELECT c.started_at FROM reminder r
+JOIN cycle_entry c ON c.id = r.id AND c.plant_id = r.plant_id
+WHERE r.id = ? AND r.completed_at IS NULL;
+
+updateReminder:
+UPDATE reminder SET label = ?, due_at = ? WHERE id = ? AND completed_at IS NULL;
+
+completeReminder:
+UPDATE reminder SET completed_at = ? WHERE id = ? AND completed_at IS NULL;
+
+reminders:
+SELECT id, plant_id, label, due_at, created_at, reminder_stage FROM pending_reminder
+WHERE plant_id = ? ORDER BY due_at, id LIMIT :count OFFSET :start;
+
+calendarDueTimes:
+SELECT due_at FROM reminder r
+WHERE completed_at IS NULL AND due_at >= :since AND due_at < :until
+AND (:site IS NULL OR EXISTS (SELECT 1 FROM plant p WHERE p.id = r.plant_id AND p.site_id = :site))
+ORDER BY due_at;
+
+agenda:
+SELECT r.id, r.plant_id, r.label, r.due_at, r.created_at, p.name AS plant_name,
+       s.name AS strain_name, site.name AS site_name, r.reminder_stage
+FROM pending_reminder r
+JOIN plant p ON p.id = r.plant_id
+JOIN strain s ON s.id = p.strain_id
+JOIN site ON site.id = p.site_id
+WHERE r.due_at >= :since AND r.due_at < :until
+AND (:site IS NULL OR p.site_id = :site)
+AND (:notificationsOnly = 0 OR NOT EXISTS (
+    SELECT 1 FROM site_notifications n WHERE n.site_id = p.site_id
+    AND CASE WHEN r.reminder_stage IS NULL THEN n.manual ELSE n.cycle END = 0
+))
+ORDER BY r.due_at, r.id LIMIT :count OFFSET :start;
+
+insertItem:
+INSERT INTO stock_item (id, name, unit, decimals, created_at) VALUES (?, ?, ?, ?, ?);
+
+importCandidates:
+SELECT id, name FROM stock_item WHERE id NOT IN :linked ORDER BY name, id LIMIT 101;
+
+items:
+SELECT * FROM stock_item ORDER BY name, id LIMIT :count OFFSET :start;
+
+item:
+SELECT * FROM stock_item WHERE id = ?;
+
+itemSummary:
+SELECT i.*, s.kind, s.minimum, l.name AS place
+FROM stock_item i LEFT JOIN item_settings s ON s.item_id = i.id
+LEFT JOIN workspace_preset l ON l.id = s.location_id
+WHERE i.id = ?;
+
+careStock:
+SELECT * FROM stock_item WHERE id IN :ids;
+
+otherItemNamed:
+SELECT EXISTS(SELECT 1 FROM stock_item WHERE name = ? COLLATE NOCASE AND id <> ?);
+
+balance:
+SELECT balance FROM stock_item WHERE id = ?;
+
+setBalance:
+UPDATE stock_item SET balance = ? WHERE id = ?;
+
+insertMovement:
+INSERT INTO stock_movement VALUES (?, ?, ?, ?);
+
+movementHistory:
+SELECT * FROM stock_movement WHERE item_id = ? ORDER BY rowid LIMIT 501;
+
+movements:
+SELECT * FROM stock_movement WHERE item_id = ?
+ORDER BY created_at DESC, rowid DESC LIMIT :count OFFSET :start;
+
+insertDocument:
+INSERT INTO document VALUES (?, ?, ?, ?, ?);
+
+documents:
+SELECT * FROM local_document
+WHERE (:photosOnly = 0 OR mime_type IN ('image/jpeg', 'image/png', 'image/webp'))
+AND id NOT IN (SELECT document_id FROM historical_document)
+ORDER BY created_at DESC, id LIMIT :count OFFSET :start;
+
+linkLocationPhoto:
+INSERT INTO location_photo(site_id, room_id, zone_id, document_id) VALUES (?, ?, ?, ?);
+
+locationDocuments:
+SELECT * FROM local_document WHERE id IN (
+    SELECT document_id FROM location_gallery WHERE kind = :kind AND location_id = :location
+)
+ORDER BY id = (
+    SELECT document_id FROM location_photo
+    WHERE (:kind = 'site' AND site_id = :location)
+       OR (:kind = 'room' AND room_id = :location)
+       OR (:kind = 'zone' AND zone_id = :location)
+    ORDER BY sequence LIMIT 1
+) DESC, created_at DESC, id LIMIT :count OFFSET :start;
+
+hasLocationPhoto:
+SELECT EXISTS(SELECT 1 FROM location_gallery WHERE kind = ? AND location_id = ? AND document_id = ?);
+
+linkStrainPhoto:
+INSERT INTO strain_photo(strain_id, document_id) VALUES (?, ?);
+
+strainDocuments:
+SELECT * FROM local_document WHERE id IN (SELECT document_id FROM strain_photo WHERE strain_id = :strain)
+ORDER BY created_at DESC, id LIMIT :count OFFSET :start;
+
+plantDocuments:
+SELECT * FROM local_document WHERE id IN (SELECT document_id FROM visible_plant_document WHERE plant_id = :plant)
+AND (:photosOnly = 0 OR mime_type IN ('image/jpeg', 'image/png', 'image/webp'))
+ORDER BY created_at DESC, id LIMIT :count OFFSET :start;
+
+photoLibrary:
+WITH matching_strain AS (
+    SELECT id FROM strain WHERE instr(name_key, :term) > 0
+), matching_plant AS (
+    SELECT id, strain_id FROM plant WHERE instr(lower(name), :term) > 0 OR instr(id, :term) > 0
+)
+SELECT * FROM local_document
+WHERE id NOT IN (SELECT document_id FROM archived_document)
+AND id NOT IN (SELECT document_id FROM historical_document)
+AND mime_type IN ('image/jpeg', 'image/png', 'image/webp')
+AND (:plant IS NULL OR id NOT IN (SELECT document_id FROM visible_plant_document WHERE plant_id = :plant))
+AND (:strain IS NULL OR id NOT IN (SELECT document_id FROM strain_photo WHERE strain_id = :strain))
+AND (:location IS NULL OR id NOT IN (
+    SELECT document_id FROM location_gallery WHERE location_id = :location AND kind = :kind
+))
+AND ((:plant IS NULL AND :strain IS NULL AND :location IS NULL) OR id NOT IN (
+    SELECT f.document_id FROM shared_file f JOIN shared_device d ON d.id = f.device_id WHERE d.expires_at > :now
+))
+AND (:term = '' OR instr(lower(name), :term) > 0 OR id IN (
+    SELECT document_id FROM document_info WHERE instr(search_key, :term) > 0
+    UNION ALL
+    SELECT document_id FROM plant_attachment WHERE plant_id IN (
+        SELECT id FROM matching_plant
+        UNION ALL SELECT id FROM plant WHERE strain_id IN (SELECT id FROM matching_strain)
+    )
+    UNION ALL
+    SELECT document_id FROM location_gallery WHERE instr(name_key, :term) > 0
+    UNION ALL
+    SELECT document_id FROM strain_photo WHERE strain_id IN (
+        SELECT id FROM matching_strain
+        UNION ALL SELECT strain_id FROM matching_plant
+    )
+))
+ORDER BY created_at DESC, id LIMIT :count OFFSET :start;
+
+hasPlantPhoto:
+SELECT EXISTS (SELECT 1 FROM visible_plant_document WHERE plant_id = ? AND document_id = ?);
+
+hasStrainPhoto:
+SELECT EXISTS (SELECT 1 FROM strain_photo WHERE strain_id = ? AND document_id = ?);
+
+sharedPhoto:
+SELECT EXISTS (
+    SELECT 1 FROM shared_file f JOIN shared_device d ON d.id = f.device_id
+    WHERE f.document_id = ? AND d.expires_at > ?
+);
+
+localDocument:
+SELECT * FROM local_document WHERE id = ?;
+
+findDocument:
+SELECT * FROM document WHERE id = ?;
+
+reserveFile:
+INSERT INTO pending_file VALUES (?);
+
+pending:
+SELECT id FROM pending_file LIMIT 32;
+
+releaseFile:
+DELETE FROM pending_file WHERE id = ?;

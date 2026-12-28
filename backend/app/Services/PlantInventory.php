@@ -118,7 +118,6 @@ class PlantInventory
         }
         $items = InventoryItem::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $current = $issue = null;
-        $location = ['id' => $previous['storageLocationId'] ?? null];
         if (! $remove) {
             $item = $items->get($selection['inventory_item_id']);
             if (! $item || $item->type !== 'container' || $item->unit !== 'piece' || ! $item->capacity_liters || $item->is_archived) {
@@ -128,18 +127,17 @@ class PlantInventory
             if (! $balance) {
                 throw ValidationException::withMessages(['container' => 'plants.stock.invalidSource']);
             }
-            $location = ['id' => $balance->storage_location_id];
-            $issue = $this->record($actor, $item, ['kind' => 'issue', 'quantity' => '1', 'version' => $item->version, 'request_id' => (string) Str::uuid(), 'source' => $location, 'reason' => 'Pot change: '.$plant->displayName().' ('.$plant->id.')']);
+            $issue = $this->record($actor, $item, ['kind' => 'issue', 'quantity' => '1', 'version' => $item->version, 'request_id' => (string) Str::uuid(), 'source' => ['id' => $balance->storage_location_id], 'reason' => 'Pot change: '.$plant->displayName().' ('.$plant->id.')']);
             $current = ['inventoryItemId' => $item->id, 'name' => $item->name, 'capacityLiters' => $item->capacity_liters, 'storageLocationId' => $balance->storage_location_id];
         }
         $return = null;
         if ($previous && $selection['previous'] === 'recover') {
             $old = $items->get($previous['inventoryItemId']);
-            if (! $old || $old->type !== 'container' || $old->unit !== 'piece' || $old->is_archived) {
+            if (! $old || $old->type !== 'container' || $old->unit !== 'piece' || $old->is_archived || empty($previous['storageLocationId'])) {
                 throw ValidationException::withMessages(['container' => 'plants.containers.returnUnavailable']);
             }
             $old->refresh();
-            $return = $this->record($actor, $old, ['kind' => 'receipt', 'quantity' => '1', 'version' => $old->version, 'request_id' => (string) Str::uuid(), 'destination' => $location, 'reason' => 'Recovered pot: '.$plant->displayName().' ('.$plant->id.')']);
+            $return = $this->record($actor, $old, ['kind' => 'receipt', 'quantity' => '1', 'version' => $old->version, 'request_id' => (string) Str::uuid(), 'destination' => ['id' => $previous['storageLocationId']], 'reason' => 'Recovered pot: '.$plant->displayName().' ('.$plant->id.')']);
         }
         $plant->container_snapshot = $current;
 

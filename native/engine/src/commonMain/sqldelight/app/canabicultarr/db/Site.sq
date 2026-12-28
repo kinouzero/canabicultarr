@@ -1,0 +1,29 @@
+insertSite:
+INSERT INTO site(id, name, name_key, created_at)
+VALUES (?, ?, ?, ?);
+
+siteByKey:
+SELECT id FROM site WHERE name_key = ?;
+
+listSites:
+SELECT id, name FROM site
+ORDER BY name_key, id
+LIMIT :pageSize OFFSET :pageOffset;
+
+siteExists:
+SELECT EXISTS(SELECT 1 FROM site WHERE id = ?);
+
+siteOverview:
+SELECT name, overview_layout FROM site WHERE id = ?;
+
+setOverviewLayout:
+UPDATE site SET overview_layout = ? WHERE id = ?;
+
+siteLocationCounts:
+SELECT count(DISTINCT r.id) AS rooms, count(z.id) AS zones
+FROM local_room r LEFT JOIN local_zone z ON z.room_id = r.id
+WHERE r.site_id = ?;
+
+siteChannelCounts:
+SELECT count(*) AS channels, count(measured_at) AS measured
+FROM local_channels WHERE site_id = ?;

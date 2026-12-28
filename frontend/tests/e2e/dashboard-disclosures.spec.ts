@@ -5,7 +5,7 @@ import { registerInsightRoutes, insightMeta } from './insights-fixture';
 
 async function dashboard(page: Page, zoneCount = 60, kind: 'zone' | 'room' | 'site' = 'zone', withReadings = false, controlKind: 'switch' | 'pump' = 'switch', extraChannels = 7, totalTiles = extraChannels + 1) {
  const state = await registerInsightRoutes(page);
- const transport = { previews: [] as string[][], metadataCards: [] as number[], fail: '', hold: '', release: () => {}, readingValue: '0' as string | null, readingObservedAt: '2026-11-16T12:00:00Z' as string | null, sourceRevision: null as string | null };
+ const transport = { previews: [] as string[][], metadataCards: [] as number[], fail: '', failStatus: 503, hold: '', release: () => {}, readingValue: '0' as string | null, readingObservedAt: '2026-11-16T12:00:00Z' as string | null, sourceRevision: null as string | null };
  const plants = Array.from({ length: zoneCount * 10 }, (_, index) => {
   const zone = Math.floor(index / 10); const room = Math.floor(zone / 30);
   return {
@@ -21,7 +21,7 @@ async function dashboard(page: Page, zoneCount = 60, kind: 'zone' | 'room' | 'si
   const url = new URL(route.request().url()); const keys = url.searchParams.getAll('preview_groups[]');
   if (keys.length) {
    transport.previews.push(keys);
-   if (keys.includes(transport.fail)) return route.fulfill({ status: 503, json: { error: { code: 'untrustedProviderError' } } });
+   if (keys.includes(transport.fail)) return route.fulfill({ status: transport.failStatus, json: { error: { code: 'untrustedProviderError' } } });
    if (keys.includes(transport.hold)) await new Promise<void>(resolve => { transport.release = resolve; });
   }
   const matching = url.searchParams.get('status') === 'planned' ? [] : plants;
@@ -38,8 +38,82 @@ async function dashboard(page: Page, zoneCount = 60, kind: 'zone' | 'room' | 'si
  });
  await page.goto('/');
  await expect(page.getByTestId('home-plants')).toHaveText(String(plants.length));
- return { ...state, transport };
+ return { ...state, transport, plants };
 }
+
+test('background refresh preserves cards, focus and scroll while updating visible results', async ({ page }) => {
+ await page.clock.install();
+ const { transport, plants } = await dashboard(page, 2);
+ const card = page.getByTestId('plant-card-plant-0');
+ await expect(card).toBeVisible();
+ const gallery = page.locator('.zone-gallery').first();
+ await gallery.focus();
+ await gallery.evaluate(element => { element.scrollLeft = 400; });
+ await card.evaluate(element => element.setAttribute('data-original', 'true'));
+ transport.hold = 'zone:zone-0';
+ plants[0]!.name = 'Updated plant';
+ await page.clock.fastForward(60_000);
+ await expect.poll(() => transport.previews.length).toBe(2);
+ await expect(card).toHaveAttribute('data-original', 'true');
+ await page.clock.fastForward(60_000);
+ expect(transport.previews).toHaveLength(2);
+ transport.release();
+ await expect(card).toContainText('Updated plant');
+ await expect(card).toHaveAttribute('data-original', 'true');
+ await expect(gallery).toBeFocused();
+ expect(await gallery.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+ expect(transport.previews).toEqual([['zone:zone-0'], ['zone:zone-0']]);
+});
+
+test('a selection started during a background refresh takes priority over the response', async ({ page }) => {
+ await page.clock.install();
+ const { transport, plants } = await dashboard(page, 2);
+ const card = page.getByTestId('plant-card-plant-0');
+ const checkbox = card.getByRole('checkbox');
+ await expect(card).toBeVisible();
+ transport.hold = 'zone:zone-0';
+ plants[0]!.name = 'Remote edit';
+ await page.clock.fastForward(60_000);
+ await expect.poll(() => transport.previews.length).toBe(2);
+ await (await revealTabbedControl(checkbox)).check();
+ const response = page.waitForResponse(reply => reply.url().includes('preview_groups'));
+ transport.release();
+ await (await response).finished();
+ await page.clock.fastForward(60_000);
+ await expect(checkbox).toBeChecked();
+ await expect(card).toContainText('Plant 0');
+ expect(transport.metadataCards).toHaveLength(2);
+});
+
+test('revoked dashboard access clears cards even during a background preview', async ({ page }) => {
+ await page.clock.install();
+ const { transport } = await dashboard(page, 2);
+ const card = page.getByTestId('plant-card-plant-0');
+ await expect(card).toBeVisible();
+ transport.fail = 'zone:zone-0';
+ transport.failStatus = 403;
+ await page.clock.fastForward(60_000);
+ await expect(card).toHaveCount(0);
+});
+
+test('a failed background preview keeps the last cards and retries next minute', async ({ page }) => {
+ await page.clock.install();
+ const { transport, plants } = await dashboard(page, 2);
+ const card = page.getByTestId('plant-card-plant-0');
+ await expect(card).toBeVisible();
+ plants[0]!.name = 'Recovered plant';
+ transport.fail = 'zone:zone-0';
+ const failed = page.waitForResponse(response => response.status() === 503);
+ await page.clock.fastForward(60_000);
+ await (await failed).finished();
+ const timestamp = page.locator('.metric-updated');
+ await expect(timestamp).toContainText('Échec');
+ await expect(card).toContainText('Plant 0');
+ transport.fail = '';
+ await page.clock.fastForward(60_000);
+ await expect(card).toContainText('Recovered plant');
+ await expect(timestamp).not.toContainText('Échec');
+});
 
 test('back to top appears after scrolling and returns focus to the main content', async ({ page }) => {
  await page.setViewportSize({ width: 390, height: 844 });

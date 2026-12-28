@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { selectedRecord, useEditorHandoff } from '../../lib/editor-handoff';
 import AppSwitch from '../../components/AppSwitch.vue';
 import AppTabs from '../../components/AppTabs.vue';
 import EmailChangeNotice from '../../components/EmailChangeNotice.vue';
@@ -215,7 +216,11 @@ async function profilePage(search: string, page: number) {
 }
 function chooseProfile(id: string) { const profile = selectedProfiles.get(id); if (profile && !form.profiles.some(selected => selected.id === id)) form.profiles.push(profile); }
 function chooseLocation(value: import('../../api/types').LocationContext) { if (!locationGrants.value.some(grant => grant.type === value.type && grant.id === value.id)) locationGrants.value.push({ type: value.type, id: value.id, name: (value.type === 'zone' ? value.zone : value.type === 'room' ? value.room : value.site)!.name }); }
-onMounted(() => load(page.value));
+const openFromLink = useEditorHandoff('edit', id => selectedRecord<ManagedUser>('users', id), open, showError);
+onMounted(async () => {
+ await load(page.value);
+ if (!error.value && alive) await openFromLink();
+});
 onUnmounted(() => { alive = false; listSequence++; form.password = form.confirmation = ''; });
 const dialogId = useId();
 const collectionQuery = useCollectionQuery({ paths: ['/users'], fields: { q: queryField.text(search), administrators: queryField.boolean(administratorsOnly), status: queryField.choice(statusFilter, ['', 'active', 'inactive']), profile: queryField.identifier(profileFilter), sort: queryField.choice(sort, sortOptions.users) }, page, pageSize, load: target => load(target) });

@@ -106,7 +106,7 @@ class CultureOverview
         $today = $now->setTimezone($timezone)->startOfDay();
         $from = $today->subDays($days - 1)->startOfDay();
         $events = PlantEvent::whereIn('plant_id', $query->select('plants.id'))
-            ->whereBetween('occurred_at', [$from->utc(), $now])->whereNotIn('kind', ['created', 'updated'])->toBase();
+            ->whereBetween('occurred_at', [$from->utc(), $now])->whereNotIn('kind', ['created', 'updated', 'container_changed'])->toBase();
         CalendarDays::select($events, 'occurred_at', $from, $today->addDay()->startOfDay());
         $events = $events
             ->selectRaw('COUNT(CASE WHEN kind = ? THEN 1 END) AS waterings', ['watered'])

@@ -1,0 +1,58 @@
+[
+  {
+    "field": "title",
+    "text": "\tÉtage  1\u00a0",
+    "status": 201,
+    "normalized": "Étage  1"
+  },
+  {
+    "field": "body",
+    "text": "  Feuille 🌿\nDeuxième ligne  ",
+    "status": 201,
+    "normalized": "Feuille 🌿\nDeuxième ligne"
+  },
+  {
+    "field": "title",
+    "text": "🌿",
+    "repeat": 160,
+    "status": 201
+  },
+  {
+    "field": "title",
+    "text": "🌿",
+    "repeat": 161,
+    "status": 422
+  },
+  {
+    "field": "body",
+    "text": "🪴",
+    "repeat": 2000,
+    "status": 201
+  },
+  {
+    "field": "body",
+    "text": "🪴",
+    "repeat": 2001,
+    "status": 422
+  },
+  {
+    "field": "title",
+    "text": "\u200b\ufeff",
+    "status": 422
+  },
+  {
+    "field": "body",
+    "text": "\n \t\u00a0",
+    "status": 422
+  },
+  {
+    "field": "title",
+    "text": "Site\u0000Nord",
+    "status": 422
+  },
+  {
+    "field": "body",
+    "text": "A\u0000B",
+    "status": 422
+  }
+]

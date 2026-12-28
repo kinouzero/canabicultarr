@@ -1,0 +1,26 @@
+-- The guest sees only this channel's current assignment, including unassigned site equipment.
+guestSamples:
+SELECT m.measured_at, m.value AS reading_value, r.acknowledged_at FROM local_reading m
+LEFT JOIN alert_receipt r ON r.reading_id = m.id
+WHERE m.channel_id = :channel AND m.plant_id IS :plant AND m.former_plant_id IS NULL
+  AND m.measured_at >= :start AND m.measured_at <= CAST(:endAt AS INTEGER)
+  AND m.source = 'manual' AND m.quality = 'good'
+ORDER BY m.measured_at DESC, m.id LIMIT :n OFFSET :off;
+
+guestStats:
+SELECT count(*) AS samples, min(value) AS lowest, avg(value) AS mean, max(value) AS highest,
+       min(measured_at) AS first_at, max(measured_at) AS last_at
+FROM local_reading
+WHERE channel_id = :channel AND plant_id IS :plant AND former_plant_id IS NULL
+  AND measured_at >= :start AND measured_at <= CAST(:endAt AS INTEGER)
+  AND source = 'manual' AND quality = 'good';
+
+guestTrend:
+SELECT CAST((measured_at - CAST(:start AS INTEGER) -
+             CASE WHEN measured_at = CAST(:boundary AS INTEGER) THEN 1 ELSE 0 END) / CAST(:width AS INTEGER) AS INTEGER) AS bucket,
+       avg(value) AS sample
+FROM local_reading
+WHERE channel_id = :channel AND plant_id IS :plant AND former_plant_id IS NULL
+  AND measured_at >= :start AND measured_at <= CAST(:endAt AS INTEGER)
+  AND source = 'manual' AND quality = 'good'
+GROUP BY bucket;

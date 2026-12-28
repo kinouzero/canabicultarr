@@ -32,6 +32,12 @@ test('a paired browser saves, unlocks, and retries offline notes and drops a rev
   const oldNote = { type: 'upsert', id, site_id: id, title: 'First downloaded note', body: 'Private <script>note</script>',
     occurred_at: '2026-11-19T12:00:00.000000Z' };
   const newNote = { ...oldNote, id: '00000000-0000-4000-8000-000000000002', title: 'New downloaded note' };
+  const olderNote = { ...oldNote, id: '00000000-0000-4000-8000-000000000052', title: 'Previously outside the latest 50',
+    occurred_at: '2026-11-18T12:00:00.000000Z' };
+  const unchangedNotes = Array.from({ length: 49 }, (_, i) => ({
+    ...oldNote, id: '00000000-0000-4000-8000-' + String(i + 3).padStart(12, '0'),
+    title: 'Unchanged note ' + i, body: 'Saved content',
+  }));
   const version = 'fixture-1';
   let plantVersion = 'fixture-plants-1';
   const plantName = 'Fictional saved plant <script>private</script>';
@@ -136,7 +142,10 @@ test('a paired browser saves, unlocks, and retries offline notes and drops a rev
     if (endpoint.startsWith('account/mobile-devices/offline-plants?')) {
       const query = new URLSearchParams(endpoint.split('?')[1]);
       const plants = plantVersion === 'fixture-plants-1'
-        ? [{ id, name: plantName, strain: 'Fixture strain', location: [site], phase: 'growth', phaseName: null, version: 7, canPhotograph: true, canMaintain: true }]
+        ? [
+          { id, name: plantName, strain: 'Fixture strain', location: [site], phase: 'growth', phaseName: null, version: 7, canPhotograph: true, canMaintain: true },
+          { id: '12345678-0000-4000-8000-000000000002', name: 'Fixture strain · #12345678', strain: 'Fixture strain', location: [site], phase: 'growth', phaseName: null, version: 1 },
+        ]
         : [];
       const data = query.has('check') ? { version: plantVersion } : { version: plantVersion, plants, truncated: false };
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -152,7 +161,11 @@ test('a paired browser saves, unlocks, and retries offline notes and drops a rev
         setTimeout(() => response.destroy(), 100);
         return;
       }
-      const changes = cursor ? [{ id, type: 'remove' }, newNote] : [oldNote];
+      let changes;
+      if (journalRequests.length === 1) changes = [...unchangedNotes, oldNote];
+      else if (journalRequests.length === 3) changes = [{ id, type: 'remove' }, newNote];
+      else if (cursor) changes = [{ id: unchangedNotes[0]!.id, type: 'remove' }];
+      else changes = [...unchangedNotes.slice(1), newNote, olderNote];
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify({ data: { changes, cursor: 'fixture-cursor', hasMore: false } }));
       return;
@@ -231,6 +244,9 @@ test('a paired browser saves, unlocks, and retries offline notes and drops a rev
     await english.getByText('Plant records', { exact: true }).click();
     await expect(english.getByRole('listitem').getByText(plantName, { exact: true })).toBeVisible();
     const plantFilter = english.getByLabel('Filter saved plants');
+    await plantFilter.fill('#12345678');
+    const unnamed = english.getByRole('listitem').filter({ hasText: '#12345678' });
+    await expect(unnamed.getByText('Fixture strain', { exact: true })).toBeVisible();
     await plantFilter.fill('absent');
     await expect(english.getByRole('listitem').getByText(plantName, { exact: true })).toHaveCount(0);
     await plantFilter.fill('fixture strain');
@@ -253,12 +269,20 @@ test('a paired browser saves, unlocks, and retries offline notes and drops a rev
     await page.getByRole('button', { name: 'Save offline copy' }).click();
     await expect.poll(() => journalRequests).toEqual([null, 'fixture-cursor', 'fixture-cursor']);
     await expect(page.getByLabel('Offline passphrase')).toBeEnabled();
+
+    // Removing a second note without replacing it exposes the 51st note.
+    await page.getByLabel('Offline passphrase').fill(passphrase);
+    await page.getByRole('button', { name: 'Save offline copy' }).click();
+    await expect.poll(() => journalRequests).toEqual([null, 'fixture-cursor', 'fixture-cursor', 'fixture-cursor', null]);
+    await expect(page.getByLabel('Offline passphrase')).toBeEnabled();
     await context.setOffline(true);
     await page.goto(origin + '/');
     await english.getByLabel('Offline passphrase').fill(passphrase);
     await english.getByRole('button', { name: 'Unlock sites' }).click();
     await expect(english.getByText(newNote.title)).toBeVisible();
     await expect(english.getByText(oldNote.title)).toHaveCount(0);
+    await expect(english.getByText(olderNote.title)).toBeVisible();
+    await expect(english.locator('[data-offline-journal-copy] li')).toHaveCount(50);
     const title = 'Morning observation';
     const body = 'Draft while offline';
     await english.getByLabel('Note title').fill(title);

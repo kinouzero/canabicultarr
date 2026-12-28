@@ -1,0 +1,3 @@
+ALTER TABLE stage_rule ADD COLUMN icon TEXT;
+ALTER TABLE stage_rule ADD COLUMN watering INTEGER;
+ALTER TABLE stage_rule ADD COLUMN maintenance INTEGER;

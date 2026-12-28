@@ -1,0 +1,104 @@
+getFolder:
+SELECT id, name, parent_id, version, created_at FROM document_folder WHERE id = ?;
+
+folderPath:
+WITH RECURSIVE tree(id, parent_id, depth) AS (
+    SELECT id, parent_id, 1 FROM document_folder WHERE id = :id
+    UNION ALL SELECT f.id, f.parent_id, t.depth + 1 FROM tree t JOIN document_folder f ON f.id = t.parent_id
+    WHERE t.depth < :limitDepth
+)
+SELECT f.id, f.name, f.parent_id, f.version, f.created_at FROM tree t JOIN document_folder f ON f.id = t.id
+ORDER BY t.depth DESC;
+
+childFolders:
+SELECT id, name, parent_id, version, created_at FROM document_folder
+WHERE parent_id IS :parent AND (:term = '' OR instr(name_key, :term) > 0)
+ORDER BY name_key LIMIT :size OFFSET :start;
+
+folderCount:
+SELECT count(*) FROM document_folder
+WHERE parent_id IS :parent AND (:term = '' OR instr(name_key, :term) > 0);
+
+-- Keep the recent root page on document_time. A single metadata scan also
+-- avoids a lookup per document when a search has few or no matches.
+rootFiles:
+SELECT d.* FROM local_document d
+WHERE d.id NOT IN (SELECT document_id FROM document_location)
+AND d.id NOT IN (SELECT document_id FROM historical_document)
+AND (d.id IN (SELECT document_id FROM archived_document)) = :archived
+AND d.mime_type LIKE :mime
+AND (:term = '' OR instr(lower(d.name), :term) > 0 OR d.id IN (
+    SELECT document_id FROM document_info WHERE instr(search_key, :term) > 0
+))
+ORDER BY d.created_at DESC, d.id LIMIT :size OFFSET :start;
+
+orderedFiles:
+SELECT d.* FROM local_document d
+WHERE d.id IN (
+    SELECT document_id FROM document_location WHERE folder_id IS :folder
+    UNION ALL
+    SELECT id FROM document WHERE :folder IS NULL
+    AND id NOT IN (SELECT document_id FROM document_location)
+    AND id NOT IN (SELECT document_id FROM historical_document)
+)
+AND (d.id IN (SELECT document_id FROM archived_document)) = :archived
+AND d.mime_type LIKE :mime
+AND (:term = '' OR instr(lower(d.name), :term) > 0 OR EXISTS (
+    SELECT 1 FROM document_info i WHERE i.document_id = d.id AND instr(i.search_key, :term) > 0
+))
+ORDER BY CASE WHEN :ordering = 'name' THEN lower(coalesce(d.title, d.name)) END,
+         CASE WHEN :ordering = 'size' THEN d.byte_count END DESC,
+         CASE WHEN :ordering = 'oldest' THEN d.created_at END,
+         d.created_at DESC, d.id
+LIMIT :size OFFSET :start;
+
+folderNameInUse:
+SELECT EXISTS(SELECT 1 FROM document_folder WHERE parent_id IS :parent AND name_key = :key AND id <> :id);
+
+insertFolder:
+INSERT INTO document_folder(id, name, parent_id, version, created_at, name_key) VALUES (?, ?, ?, ?, ?, ?);
+
+updateFolder:
+UPDATE document_folder SET name = ?, name_key = ?, parent_id = ?, version = version + 1
+WHERE id = ? AND version = ?;
+
+notEmpty:
+SELECT EXISTS(SELECT 1 FROM document_folder WHERE parent_id = :id)
+    OR EXISTS(SELECT 1 FROM document_location WHERE folder_id = :id);
+
+deleteFolder:
+DELETE FROM document_folder WHERE id = ? AND version = ?;
+
+subtreeDepth:
+WITH RECURSIVE tree(id, depth) AS (
+    SELECT id, 1 FROM document_folder WHERE id = :id
+    UNION ALL SELECT f.id, t.depth + 1 FROM tree t JOIN document_folder f ON f.parent_id = t.id
+    WHERE t.depth < :limitDepth
+)
+SELECT max(depth) FROM tree;
+
+filePositions:
+SELECT d.id, l.folder_id, a.document_id AS archive_id
+FROM document d
+LEFT JOIN document_location l ON d.id = l.document_id
+LEFT JOIN archived_document a ON d.id = a.document_id
+WHERE d.id IN :ids AND NOT EXISTS (SELECT 1 FROM historical_document h WHERE h.document_id = d.id);
+
+placeFile:
+INSERT INTO document_location(document_id, folder_id) VALUES (?, ?);
+
+placeFiles:
+INSERT INTO document_location(document_id, folder_id)
+SELECT id, :folder FROM document WHERE id IN :ids;
+
+unfile:
+DELETE FROM document_location WHERE document_id IN :ids;
+
+archiveFiles:
+INSERT INTO archived_document(document_id) SELECT id FROM document WHERE id IN :ids;
+
+restoreFiles:
+DELETE FROM archived_document WHERE document_id IN :ids;
+
+isArchived:
+SELECT EXISTS(SELECT 1 FROM archived_document WHERE document_id = ?);

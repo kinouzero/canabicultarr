@@ -815,7 +815,7 @@ test('operational planning groups overdue work by day and location and restores 
   const tasks = [
    { id: 'plant-one', name: 'Overdue fixture', phase: 'growth', dueAt: '2026-12-07T10:00:00Z', kind: 'lifecycle', location, action: { id: 'repotted', name: 'Repot', icon: 'pot' } },
    { id: 'plant-one', name: 'Overdue fixture', phase: 'growth', dueAt: '2026-12-08T10:00:00Z', kind: 'watering', location },
-   { id: 'plant-two', name: 'Upcoming fixture', phase: 'growth', dueAt: '2026-12-12T19:00:00Z', kind: 'lifecycle', location },
+   { id: 'plant-two', name: 'Upcoming fixture · #plant-tw', phase: 'growth', dueAt: '2026-12-12T19:00:00Z', kind: 'lifecycle', location },
   ];
   const data = tasks.filter(task => filter === 'all' || task.kind === filter);
   return route.fulfill({ json: { data, asOf: '2026-12-08T10:00:00Z', meta: { current_page: 1, last_page: 1, total: data.length, per_page: 20 } } });
@@ -832,7 +832,9 @@ test('operational planning groups overdue work by day and location and restores 
  await expect(planning.getByRole('heading', { name: 'En retard' })).toBeVisible();
  await expect(planning.getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
  await expect(planning.getByRole('heading', { name: /Work zone/ })).toHaveCount(3);
- await expect(planning.getByRole('button', { name: 'Upcoming fixture' })).toBeVisible();
+ const upcoming = planning.getByRole('button', { name: /Upcoming fixture/ });
+ await expect(upcoming.getByText('Upcoming fixture', { exact: true })).toBeVisible();
+ await expect(upcoming.getByText('#plant-tw', { exact: true })).toBeVisible();
  await expect(planning.getByRole('heading', { name: /13 décembre 2026/ })).toBeVisible();
  await expect(planning.locator('time[datetime="2026-12-12T19:00:00Z"]')).toHaveText('13/12/2026 00:45');
  await planning.locator('#planning-kind').selectOption('watering');

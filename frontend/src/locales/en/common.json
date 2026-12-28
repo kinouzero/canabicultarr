@@ -820,6 +820,10 @@
     "lock": "Lock copy"
   },
   "mobilePairing": {
+    "native": "Native app",
+    "nativeIssue": "Connect native app",
+    "nativeHelp": "Scan this QR code or paste the link in your native app. Anyone with the link can access your account. Keep it private. It works once and expires in five minutes.",
+    "reauthenticate": "Sign in again before connecting a native app.",
     "useLink": "Use a pairing link",
     "invalidLink": "Enter a pairing link for this server.",
     "continue": "Continue",
